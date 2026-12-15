@@ -1,7 +1,7 @@
 import Oystehr, { BatchInputDeleteRequest } from '@oystehr/sdk';
 import { Claim, FhirResource, Organization, Patient, Person, Practitioner } from 'fhir/r4b';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
-import { SearchBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { SearchBillingClaimsRequest } from 'utils/lib/types/data/billing/billing.schemas';
 import { SearchBillingClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
 import { AR_STAGE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -68,7 +68,8 @@ describe('search-billing-claims search text', () => {
       name: [
         {
           family: renderingFamily,
-          given: ['Rendering'],
+          // Several words in one given name, as create-billing-provider stores them.
+          given: ['Ann Marie'],
         },
       ],
     });
@@ -196,7 +197,7 @@ describe('search-billing-claims search text', () => {
     await cleanup();
   }, 120_000);
 
-  const search = async (input: SearchBillingClaimsInput): Promise<SearchBillingClaimsResponse> =>
+  const search = async (input: SearchBillingClaimsRequest): Promise<SearchBillingClaimsResponse> =>
     (await oystehr.zambda.execute({ id: 'search-billing-claims', ...input }))
       .output as unknown as SearchBillingClaimsResponse;
 
@@ -218,6 +219,20 @@ describe('search-billing-claims search text', () => {
 
   it('finds the claim by the rendering provider last name', async () => {
     expect(await idsFor(renderingFamily)).toEqual([createdClaimIds[0]]);
+  }, 60_000);
+
+  it('filters by a rendering provider whose first name holds several words', async () => {
+    const rendered = async (...labels: string[]): Promise<string[]> =>
+      (
+        await search({
+          filters: [{ field: 'renderingProvider', op: 'anyOf', values: labels.map((label) => ({ label })) }],
+        })
+      ).claims.map((claim) => claim.id);
+
+    expect(await rendered(`Ann Marie ${renderingFamily}`)).toEqual([createdClaimIds[0]]);
+    expect(await rendered(`${renderingFamily}, Marie`)).toEqual([createdClaimIds[0]]);
+    // The search finds "arie" inside "Marie", but no word of the name starts with it.
+    expect(await rendered(`arie ${renderingFamily}`)).toEqual([]);
   }, 60_000);
 
   it('finds the claim by its resource id', async () => {

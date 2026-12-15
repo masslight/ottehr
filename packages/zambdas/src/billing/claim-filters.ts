@@ -461,8 +461,8 @@ const nameWords = (text: string): string[] =>
 // A person's name, given in parts (family, given names, ...): every typed word starts a word of one of
 // the parts, case ignored, in any order, so "Smith, John", "John Smith" and "jo smi" all match John
 // Smith. A part may hold several words (a given name stored as "Ann Marie", a family name as "Van Der
-// Berg"), so "Smith, Ann Marie" matches too. This is what the search does with one `name` param per
-// word (see namedReferenceSearch).
+// Berg"), so "Smith, Ann Marie" matches too. The search can't express this, so it finds more and this
+// decides (see namedReferenceSearch).
 const personNameMatcher =
   (parts: string[]): NameMatcher =>
   (typed) => {
@@ -507,11 +507,13 @@ function referenceNameMatcher(resource: FhirResource): NameMatcher {
 
 // The search for the claims whose reference has one of the names: one param set per resource type the
 // reference may point at (see SearchAlternatives), whatever the names. An Organization's or a
-// Location's name is searched whole, any of the names in one param. A Practitioner's is searched a
-// word at a time: one typed name exactly, a param per word, ANDed; several share one param, with the
-// longest word of each, which finds every claim the names match but may find others, so `exact` is
-// false and the in-memory check narrows them. A search per multi-word name instead would multiply
-// with each condition's.
+// Location's name is searched whole, any of the names in one param, exactly as wholeNameMatcher
+// matches it. A Practitioner's is searched a word at a time, anywhere in a name part (:contains): a
+// plain search matches only the start of a part, so "marie" would miss a given name stored as "Ann
+// Marie". One typed name is a param per word, ANDed; several share one param, with the longest word of
+// each (a search per multi-word name instead would multiply with each condition's). Either finds every
+// claim the names match but may find others ("ann" is in "Joanna"), so `exact` is false and the
+// in-memory check narrows them.
 function namedReferenceSearch(
   field: ClaimNamedReferenceField,
   names: string[]
@@ -526,13 +528,12 @@ function namedReferenceSearch(
     }
     const wordsOfNames = names.map(nameWords).filter((words) => words.length > 0);
     if (wordsOfNames.length === 0) return;
-    if (wordsOfNames.length === 1) {
-      byType[resourceType] = wordsOfNames[0].map((word) => param(chain, escapeSearchValue(word)));
-      return;
-    }
-    if (wordsOfNames.some((words) => words.length > 1)) exact = false;
+    exact = false;
     const longest = (words: string[]): string => words.reduce((a, b) => (b.length > a.length ? b : a));
-    byType[resourceType] = [param(chain, [...new Set(wordsOfNames.map(longest))].map(escapeSearchValue).join(','))];
+    byType[resourceType] =
+      wordsOfNames.length === 1
+        ? wordsOfNames[0].map((word) => param(`${chain}:contains`, escapeSearchValue(word)))
+        : [param(`${chain}:contains`, [...new Set(wordsOfNames.map(longest))].map(escapeSearchValue).join(','))];
   });
   return { byType, exact };
 }

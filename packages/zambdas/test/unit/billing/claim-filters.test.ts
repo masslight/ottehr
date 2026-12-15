@@ -1,5 +1,5 @@
 import Oystehr from '@oystehr/sdk';
-import { Claim, ClaimItem, ClaimResponse, FhirResource, PaymentNotice } from 'fhir/r4b';
+import { Claim, ClaimItem, ClaimResponse, FhirResource, PaymentNotice, Practitioner } from 'fhir/r4b';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
@@ -287,7 +287,7 @@ describe('compileClaimFilters: provider and facility names', () => {
     role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code }] },
   });
 
-  it('searches a billing provider by name, as a Practitioner and as an Organization, with no lookup', async () => {
+  it('searches a billing provider by name, as a Practitioner and as an Organization, then checks the names', async () => {
     const compiled = await compile([
       { field: 'billingProvider', op: 'anyOf', values: [named('Smith'), named('Lee'), named('Ann Jones')] },
     ]);
@@ -295,7 +295,7 @@ describe('compileClaimFilters: provider and facility names', () => {
     const branches = claimSearchBranches(compiled);
     expect(branches.map((branch) => branch.filter((p) => p.name.startsWith('provider:')))).toEqual([
       // A Practitioner's names in one param, the longest word of each: wider than the names.
-      [{ name: 'provider:Practitioner.name', value: 'smith,lee,jones' }],
+      [{ name: 'provider:Practitioner.name:contains', value: 'smith,lee,jones' }],
       // An Organization's name whole.
       [{ name: 'provider:Organization.name', value: 'Smith,Lee,Ann Jones' }],
     ]);
@@ -305,24 +305,74 @@ describe('compileClaimFilters: provider and facility names', () => {
     expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['referenceNames']);
   });
 
-  it('reads nothing more when the search matches the names exactly', async () => {
+  it('checks a billing provider in memory even for one name: the search matches inside words', async () => {
     const oneWordNames = await compile([
       { field: 'billingProvider', op: 'anyOf', values: [named('Smith'), named('Lee')] },
     ]);
     const oneName = await compile([{ field: 'billingProvider', op: 'anyOf', values: [named('Ann Jones')] }]);
 
     expect(
-      claimSearchBranches(oneWordNames).map((branch) => paramsNamed(branch, 'provider:Practitioner.name'))
+      claimSearchBranches(oneWordNames).map((branch) => paramsNamed(branch, 'provider:Practitioner.name:contains'))
     ).toEqual([['smith,lee'], []]);
-    expect(claimSearchBranches(oneName).map((branch) => paramsNamed(branch, 'provider:Practitioner.name'))).toEqual([
-      ['ann', 'jones'],
-      [],
-    ]);
+    expect(
+      claimSearchBranches(oneName).map((branch) => paramsNamed(branch, 'provider:Practitioner.name:contains'))
+    ).toEqual([['ann', 'jones'], []]);
     [oneWordNames, oneName].forEach((compiled) => {
-      expect(compiled.lookups).toEqual([]);
-      expect(compiled.claimMatchers).toEqual([]);
+      expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['referenceNames']);
     });
   });
+
+  it.each(['billingProvider', 'renderingProvider'] as const)(
+    'finds a %s by the later words of a name part, and no one whose name only contains them',
+    async (field) => {
+      const practitioners = [
+        { resourceType: 'Practitioner', id: 'ann-marie', name: [{ family: 'Smith', given: ['Ann Marie'] }] },
+        { resourceType: 'Practitioner', id: 'joanna', name: [{ family: 'Smith', given: ['Joanna Rosemarie'] }] },
+        { resourceType: 'Practitioner', id: 'van-der-berg', name: [{ family: 'Van Der Berg', given: ['Pat'] }] },
+      ] as Practitioner[];
+      const claims = practitioners.map(({ id }) =>
+        claim(`by-${id}`, {
+          provider: { reference: `Practitioner/${id}` },
+          careTeam: [rendering(`Practitioner/${id}`)],
+        })
+      );
+      // Applies the Practitioner name params as the FHIR server does: each of them against every name
+      // part, from its start or (:contains) anywhere in it, commas meaning "or".
+      const search = vi.fn(
+        async ({ resourceType, params }: { resourceType: string; params: { name: string; value: string }[] }) => {
+          if (resourceType !== 'Claim') return bundleOf(practitioners);
+          const nameParams = params.filter((p) => p.name.includes(':Practitioner.name'));
+          if (nameParams.length === 0) return bundleOf([]);
+          return bundleOf(
+            claims.filter((_, index) => {
+              const { family, given } = practitioners[index].name![0];
+              const parts = [family!, ...given!].map((part) => part.toLowerCase());
+              return nameParams.every((p) =>
+                p.value
+                  .split(',')
+                  .some((value) =>
+                    parts.some((part) => (p.name.endsWith(':contains') ? part.includes(value) : part.startsWith(value)))
+                  )
+              );
+            })
+          );
+        }
+      );
+      const oystehr = { fhir: { search } } as unknown as Oystehr;
+      const found = async (...labels: string[]): Promise<(string | undefined)[]> => {
+        const { claims: kept } = await scanMatchingClaims({
+          oystehr,
+          params: { filters: [{ field, op: 'anyOf', values: labels.map(named) }] },
+        });
+        return kept.map((c) => c.id).sort();
+      };
+
+      expect(await found('Ann Marie Smith')).toEqual(['by-ann-marie']);
+      expect(await found('marie')).toEqual(['by-ann-marie']);
+      expect(await found('Pat Berg')).toEqual(['by-van-der-berg']);
+      expect(await found('Ann Marie Smith', 'Van Der Berg, Pat')).toEqual(['by-ann-marie', 'by-van-der-berg']);
+    }
+  );
 
   it('searches once per resource type however many conditions a field has', async () => {
     const twenty = Array.from({ length: 20 }, (_, index) => ({
@@ -335,10 +385,10 @@ describe('compileClaimFilters: provider and facility names', () => {
     const branches = claimSearchBranches(compiled);
     expect(branches).toHaveLength(2);
     // Each condition's params AND together within its type's search.
-    expect(paramsNamed(branches[0], 'provider:Practitioner.name')).toEqual(twenty.map((_, i) => `name${i}`));
+    expect(paramsNamed(branches[0], 'provider:Practitioner.name:contains')).toEqual(twenty.map((_, i) => `name${i}`));
     expect(paramsNamed(branches[0], 'provider:Organization.name')).toEqual([]);
     expect(paramsNamed(branches[1], 'provider:Organization.name')).toEqual(twenty.map((_, i) => `Name${i}`));
-    expect(paramsNamed(branches[1], 'provider:Practitioner.name')).toEqual([]);
+    expect(paramsNamed(branches[1], 'provider:Practitioner.name:contains')).toEqual([]);
   });
 
   it('searches at most once per combination of the fields’ resource types, whatever the names', async () => {
@@ -370,7 +420,7 @@ describe('compileClaimFilters: provider and facility names', () => {
       ({ resourceType: 'Practitioner', id, name: [{ family, given: [given] }] }) as FhirResource;
     const search = vi.fn(async ({ resourceType, params }: { resourceType: string; params: { name: string }[] }) => {
       if (resourceType === 'Claim') {
-        if (!params.some((p) => p.name === 'provider:Practitioner.name')) return bundleOf([]);
+        if (!params.some((p) => p.name === 'provider:Practitioner.name:contains')) return bundleOf([]);
         return bundleOf([
           claim('by-john-smith', { provider: { reference: 'Practitioner/john-smith' } }),
           claim('by-mary-smith', { provider: { reference: 'Practitioner/mary-smith' } }),
@@ -410,8 +460,8 @@ describe('compileClaimFilters: provider and facility names', () => {
   it('splits a typed person name into words, whatever the order or punctuation', async () => {
     const searched = async (label: string): Promise<string[][]> =>
       claimSearchBranches(await compile([{ field: 'billingProvider', op: 'anyOf', values: [named(label)] }]))
-        .filter((branch) => branch.some((p) => p.name === 'provider:Practitioner.name'))
-        .map((branch) => paramsNamed(branch, 'provider:Practitioner.name'));
+        .filter((branch) => branch.some((p) => p.name === 'provider:Practitioner.name:contains'))
+        .map((branch) => paramsNamed(branch, 'provider:Practitioner.name:contains'));
 
     expect(await searched('Smith, John')).toEqual([['smith', 'john']]);
     expect(await searched('  John   Smith ')).toEqual([['john', 'smith']]);
@@ -438,7 +488,7 @@ describe('compileClaimFilters: provider and facility names', () => {
     expect(
       claimSearchBranches(compiled).map((branch) => branch.filter((p) => p.name.startsWith('care-team:')))
     ).toEqual([
-      [{ name: 'care-team:Practitioner.name', value: 'smith' }],
+      [{ name: 'care-team:Practitioner.name:contains', value: 'smith' }],
       [{ name: 'care-team:Organization.name', value: 'Smith' }],
     ]);
     expect(compiled.lookups.map((filter) => filter.lookup)).toEqual(['referenceNames']);
@@ -457,7 +507,7 @@ describe('compileClaimFilters: provider and facility names', () => {
       ({ resourceType: 'Practitioner', id, name: [{ family, given: ['Pat'] }] }) as FhirResource;
     const search = vi.fn(async ({ resourceType, params }: { resourceType: string; params: { name: string }[] }) => {
       if (resourceType === 'Claim') {
-        if (!params.some((p) => p.name === 'care-team:Practitioner.name')) return bundleOf([]);
+        if (!params.some((p) => p.name === 'care-team:Practitioner.name:contains')) return bundleOf([]);
         return bundleOf([
           claim('by-smith', { careTeam: [rendering('Practitioner/smith-copy')] }),
           claim('smith-refers', {
