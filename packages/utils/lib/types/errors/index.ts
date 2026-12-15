@@ -84,6 +84,7 @@ export enum APIErrorCode {
   FORM_TEMPLATE_DYNAMIC_XFA = 4415,
   FORM_TEMPLATE_UNREADABLE = 4416,
   OCR_SOURCE_IMAGE_UNAVAILABLE = 4417,
+  UNSOLICITED_RESULTS_REJECTED = 4418,
 
   // 45xx
   STRIPE_PAYMENT_ERROR_GENERIC = 4500,
@@ -591,6 +592,13 @@ export const EXTERNAL_LAB_ERROR = (message: string): APIError => {
 export const EXTERNAL_LAB_UNSOLICITED_RESULTS_ALREADY_MATCHED = (message: string): APIError => {
   return {
     code: APIErrorCode.UNSOLICITED_RESULTS_ALREADY_MATCHED,
+    message,
+  };
+};
+
+export const EXTERNAL_LAB_UNSOLICITED_RESULTS_REJECTED = (message: string): APIError => {
+  return {
+    code: APIErrorCode.UNSOLICITED_RESULTS_REJECTED,
     message,
   };
 };
