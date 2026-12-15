@@ -305,7 +305,8 @@
         }
       ],
       "roles": [
-        "#{ref/roles/PROVIDER/id}"
+        "#{ref/roles/PROVIDER/id}",
+        "#{ref/roles/CUSTOMER_SUPPORT/id}"
       ]
     },
     "PACS_POLL": {
