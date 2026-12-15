@@ -271,7 +271,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(createUpdateOrder.mock.calls[0][0].administrationDetails).toEqual({ expDate: '2030-01-01' });
   });
 
-  it('fills the order and its administration details from a quick pick picked in the immunization menu', async () => {
+  it('fills the order and the CPT codes from a quick pick picked in the immunization menu, and none of its lot details', async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);
 
@@ -280,9 +280,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       within(screen.getByRole('listbox', { name: 'Quick picks' })).getByRole('option', { name: 'Adult booster' })
     );
     expect(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine)).toHaveTextContent('Tdap');
-    expect(screen.getByTestId(dataTestIds.orderVaccinePage.administrationSummary)).toHaveTextContent(
-      /Lot QP-LOT .* NDC 49281-0400-10 · Sanofi Pasteur · CPT 90715/
-    );
+    expect(screen.getByTestId(dataTestIds.orderVaccinePage.administrationSummary)).toHaveTextContent(/^CPT 90715$/);
     await user.click(orderButton());
 
     await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
@@ -293,14 +291,9 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
         medication: TDAP,
         dose: '0.5',
         units: 'ml',
-        manufacturer: 'Sanofi Pasteur',
         orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
       },
       administrationDetails: {
-        lot: 'QP-LOT',
-        expDate: '2027-01-31',
-        mvx: 'PMC',
-        ndc: '49281-0400-10',
         cptCodes: [{ code: '90715', display: 'Tdap' }],
       },
     });

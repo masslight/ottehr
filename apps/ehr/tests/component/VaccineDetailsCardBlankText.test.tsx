@@ -100,6 +100,9 @@ vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
       data-lot={values.administrationDetails.lot ?? ''}
       data-mvx={values.administrationDetails.mvx ?? ''}
       data-given={values.administrationDetails.administeredDateTime ?? ''}
+      data-cpt={(values.administrationDetails.cptCodes ?? [])
+        .map((cptCode: { code: string }) => cptCode.code)
+        .join(',')}
       data-need-administration={String(Boolean(needAdministration))}
     >
       {errors.length > 0 && <p data-testid="sentences-errors">{errors.join('. ')}</p>}
@@ -113,6 +116,7 @@ vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
             manufacturer: 'Merck and Co., Inc.',
             mvx: 'MSD',
             lot: 'QP-LOT',
+            cptCodes: [{ code: '90707', display: 'MMR' }],
           })
         }
       >
@@ -232,14 +236,15 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(Math.abs(given - Date.now())).toBeLessThan(60_000);
   });
 
-  it('a quick pick fills only what is recorded at administration: the order stays as it was placed', async () => {
+  it('a quick pick fills only the CPT codes: the order and its lot details stay as they were', async () => {
     renderCard('L1');
 
     await userEvent.click(screen.getByRole('button', { name: 'Pick the quick pick' }));
 
-    expect(sentences()).toHaveAttribute('data-lot', 'QP-LOT');
-    expect(sentences()).toHaveAttribute('data-manufacturer', 'Merck and Co., Inc.');
-    expect(sentences()).toHaveAttribute('data-mvx', 'MSD');
+    expect(sentences()).toHaveAttribute('data-cpt', '90707');
+    expect(sentences()).toHaveAttribute('data-lot', 'L1');
+    expect(sentences()).toHaveAttribute('data-manufacturer', 'GlaxoSmithKline');
+    expect(sentences()).toHaveAttribute('data-mvx', 'SKB');
     expect(sentences()).toHaveAttribute('data-vaccine', 'Tdap');
     expect(sentences()).toHaveAttribute('data-dose', '0.5');
     expect(sentences()).toHaveAttribute('data-instructions', 'After consent');

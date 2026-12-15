@@ -5,11 +5,7 @@ import { useApiClients } from 'src/hooks/useAppClients';
 import { sortQuickPicks, useMergedImmunizationQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { BASE_ROUTE_OPTIONS } from 'src/shared/utils/options';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
-import {
-  ImmunizationFormValues,
-  immunizationQuickPickFrom,
-  UNFINISHED_DATE_ERRORS,
-} from '../components/immunizationForm';
+import { ImmunizationFormValues, immunizationQuickPickFrom } from '../components/immunizationForm';
 
 interface UseImmunizationQuickPickManagementProps {
   getValues: () => ImmunizationFormValues;
@@ -44,10 +40,6 @@ export const useImmunizationQuickPickManagement = ({
 
   const openQuickPickDialog = async (): Promise<void> => {
     if (!oystehrZambda) return;
-    if (getValues().unfinishedDates?.expDate) {
-      enqueueSnackbar(UNFINISHED_DATE_ERRORS.expDate, { variant: 'error' });
-      return;
-    }
     try {
       const response = await getImmunizationQuickPicks(oystehrZambda);
       setExistingQuickPicks([...response.quickPicks].sort(sortQuickPicks));
@@ -55,7 +47,7 @@ export const useImmunizationQuickPickManagement = ({
       console.error('Failed to load existing quick picks:', error);
       setExistingQuickPicks(mergedQuickPicks);
     }
-    const { details, administrationDetails } = getValues();
+    const { details } = getValues();
     const parts: string[] = [];
     if (details.medication?.name) parts.push(details.medication.name);
     if (details.dose) parts.push(details.dose);
@@ -66,8 +58,6 @@ export const useImmunizationQuickPickManagement = ({
       parts.push(routeName ?? route);
     }
     if (details.location?.name) parts.push(details.location.name);
-    if (administrationDetails.lot) parts.push(`lot: ${administrationDetails.lot}`);
-    if (administrationDetails.expDate) parts.push(`exp: ${administrationDetails.expDate}`);
     setQuickPickName(parts.join(' | '));
     setQuickPickDialogOpen(true);
   };

@@ -82,6 +82,7 @@ export const applyImmunizationQuickPick = (
   applyOrderDetails: boolean,
   catalog?: OrderVaccine[]
 ): ImmunizationFormValues => ({
+  ...values,
   details: {
     ...values.details,
     ...(applyOrderDetails && {
@@ -93,17 +94,11 @@ export const applyImmunizationQuickPick = (
       location: quickPick.location,
       instructions: quickPick.instructions,
     }),
-    manufacturer: manufacturerName(quickPick.manufacturer, quickPick.mvx),
   },
   administrationDetails: {
     ...values.administrationDetails,
-    lot: quickPick.lot,
-    expDate: quickPick.expDate,
-    mvx: quickPick.mvx,
     cptCodes: quickPick.cptCodes ?? [],
-    ndc: quickPick.ndc,
   },
-  unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
 });
 
 export const immunizationQuickPickFrom = (
@@ -116,14 +111,9 @@ export const immunizationQuickPickFrom = (
   units: details.units,
   route: details.route,
   location: details.location,
-  manufacturer: details.manufacturer,
   instructions: details.instructions,
   cvx: findCvxVaccine(details.medication?.id)?.cvx,
-  mvx: administrationDetails.mvx,
   cptCodes: administrationDetails.cptCodes,
-  ndc: administrationDetails.ndc,
-  lot: administrationDetails.lot,
-  expDate: administrationDetails.expDate,
 });
 
 export const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
