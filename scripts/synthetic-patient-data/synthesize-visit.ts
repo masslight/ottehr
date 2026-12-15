@@ -2267,6 +2267,9 @@ async function phase8_immunizations(ctx: SynthesisContext): Promise<void> {
   for (const imm of s.modules.immunizations) {
     const vaccine = findVaccineByName(imm.vaccineName);
 
+    const catalogBody = { vaccine: { cvx: vaccine?.cvx ?? '<unresolved>' } };
+    logCall('create-in-house-medication', catalogBody);
+
     const orderBody = {
       encounterId: ctx.encounterId,
       details: {
@@ -2285,7 +2288,21 @@ async function phase8_immunizations(ctx: SynthesisContext): Promise<void> {
         console.warn(`  ⚠ vaccine "${imm.vaccineName}" is not in the CVX list — skipping immunization order`);
         continue;
       }
-      const res = await zambdaPost(ctx, 'create-update-immunization-order', orderBody);
+      const catalogRes = await zambdaPost(ctx, 'create-in-house-medication', catalogBody);
+      if (!catalogRes.ok) {
+        logWarn(
+          `create-in-house-medication failed for ${vaccine.name}: ${catalogRes.status} ${(
+            await catalogRes.text()
+          ).slice(0, 200)} — skipping immunization order`
+        );
+        continue;
+      }
+      const catalogJson = (await catalogRes.json()) as { output?: { id?: string }; id?: string };
+      const catalogId = catalogJson.output?.id ?? catalogJson.id;
+      const res = await zambdaPost(ctx, 'create-update-immunization-order', {
+        ...orderBody,
+        details: { ...orderBody.details, medication: { ...orderBody.details.medication, catalogId } },
+      });
       if (!res.ok) {
         logWarn(`create-update-immunization-order failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
         continue;
