@@ -215,17 +215,21 @@ function checkMedications(actions: PlannedAction[], expectations: EvalExpectatio
     }));
   const notes = actions.filter((a) => a.kind === 'provider-note').map((a) => (a.text ?? '').toLowerCase());
   const aliasesOf = (name: string): string[] => name.toLowerCase().split('|');
+  const names = (text: string, aliases: string[]): boolean =>
+    aliases.some((alias) =>
+      new RegExp(`(?<![a-z])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z])`).test(text)
+    );
 
   for (const planned of expectations.plannedPrescriptions ?? []) {
     const aliases = aliasesOf(planned);
-    const match = charted.find((medication) => aliases.some((alias) => medication.haystack.includes(alias)));
+    const match = charted.find((medication) => names(medication.haystack, aliases));
     if (match) {
       violations.push({
         rule: 'planned-prescription-charted',
         detail: `"${planned}" is prescribed today, but "${match.display}" was charted as a medication the patient takes`,
       });
     }
-    if (!notes.some((note) => aliases.some((alias) => note.includes(alias)))) {
+    if (!notes.some((note) => names(note, aliases))) {
       violations.push({
         rule: 'planned-prescription-missing',
         detail: `"${planned}" is prescribed today, but no provider note names it`,
@@ -234,7 +238,7 @@ function checkMedications(actions: PlannedAction[], expectations: EvalExpectatio
   }
   for (const current of expectations.currentMedications ?? []) {
     const aliases = aliasesOf(current);
-    if (!charted.some((medication) => aliases.some((alias) => medication.haystack.includes(alias)))) {
+    if (!charted.some((medication) => names(medication.haystack, aliases))) {
       violations.push({
         rule: 'current-medication-missing',
         detail: `the patient takes "${current}", but it was not charted as a medication`,

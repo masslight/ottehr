@@ -153,6 +153,14 @@ describe('scorePlan', () => {
     expect(rules(envelope(CLEAN_PLAN), { plannedPrescriptions: ['amoxicillin'] })).not.toContain(
       'planned-prescription-missing'
     );
+    const otherSteroid = envelope([{ kind: 'provider-note', text: 'Prescribe methylprednisolone dose pack via eRx.' }]);
+    expect(rules(otherSteroid, { plannedPrescriptions: ['prednisolone'] })).toContain('planned-prescription-missing');
+    const combination = envelope([
+      { kind: 'provider-note', text: 'Prescribe amoxicillin-clavulanate 875 mg via eRx.' },
+    ]);
+    expect(rules(combination, { plannedPrescriptions: ['clavulanate|augmentin'] })).not.toContain(
+      'planned-prescription-missing'
+    );
   });
 
   it('catches a medication the patient takes that was not charted', () => {
@@ -167,6 +175,9 @@ describe('scorePlan', () => {
         currentMedications: ['fluticasone|flonase'],
       })
     ).not.toContain('current-medication-missing');
+    expect(
+      rules(envelope([{ kind: 'add-medication', display: 'Levalbuterol HFA' }]), { currentMedications: ['albuterol'] })
+    ).toContain('current-medication-missing');
   });
 
   it('catches a skipped step with no reason', () => {

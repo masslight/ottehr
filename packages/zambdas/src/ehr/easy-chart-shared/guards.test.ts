@@ -648,6 +648,14 @@ describe('deterministic backstops', () => {
     expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(2);
   });
 
+  it('reminds about eRx for an uncontracted send commitment next to a home med', async () => {
+    const { actions } = await run(
+      [{ kind: 'add-medication', display: 'Lisinopril 10 mg tablet' }],
+      'I will send amoxicillin to your pharmacy.'
+    );
+    expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(1);
+  });
+
   it('recognises a prescribing note that says "prescriptions"', async () => {
     const { actions } = await run(
       [{ kind: 'provider-note', text: 'Prescribing amoxicillin 500 mg TID; send both prescriptions to CVS.' }],

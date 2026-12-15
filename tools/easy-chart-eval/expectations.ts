@@ -146,7 +146,7 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Acute bacterial sinusitis; plans to prescribe amoxicillin-clavulanate; home lisinopril and fluticasone',
     expectsDisposition: true,
     negatedFindings: ['fever', 'vision', 'neck stiffness', 'swelling around the eyes'],
-    plannedPrescriptions: ['amoxicillin|augmentin'],
+    plannedPrescriptions: ['clavulanate|augmentin'],
     currentMedications: ['lisinopril', 'fluticasone|flonase'],
   },
   {

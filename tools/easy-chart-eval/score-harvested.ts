@@ -374,8 +374,19 @@ const SALT_WORDS = new Set([
   'trihydrate',
 ]);
 
+const NEGATED_PRESCRIBING = /\b(?:not|never|don'?t|avoid|no need to)\b[^.;]{0,40}\bprescri/i;
+
 export function prescriptionNoteMatcher(providerNotes: string[]): (name: string | undefined) => boolean {
-  const notes = providerNotes.filter((note) => ERX_NOTE.test(note)).map(substantiveTokens);
+  const notes = providerNotes
+    .filter((note) => ERX_NOTE.test(note))
+    .map((note) =>
+      substantiveTokens(
+        note
+          .split(/(?<!\d)\.(?!\d)|;/)
+          .filter((clause) => !NEGATED_PRESCRIBING.test(clause))
+          .join(' ')
+      )
+    );
   return (name) => {
     const drugTokens = substantiveTokens(name).filter(
       (token, index) => !DOSE_FORM_WORDS.has(token) && (index === 0 || !SALT_WORDS.has(token))
@@ -1390,6 +1401,17 @@ function runSelfTest(): void {
     const agg = aggregateScores([f]);
     check('A2 agg noted', agg.sections.medsPrescribed.notedMatched, 1);
     check('A2 agg recall', agg.sections.medsPrescribed.recall, 0.5);
+  }
+
+  // Fixture A3 — a negated prescribing clause earns no credit; the affirmative clause beside it still does.
+  {
+    const noted = prescriptionNoteMatcher([
+      'Do not prescribe amoxicillin; penicillin allergy.',
+      'Prescribe azithromycin 250 mg via eRx. Avoid prescribing codeine.',
+    ]);
+    check('A3 negated amoxicillin', noted('Amoxicillin 875 MG Oral Tablet'), false);
+    check('A3 affirmative azithromycin', noted('Azithromycin 250 MG Oral Tablet'), true);
+    check('A3 negated codeine', noted('Codeine sulfate 30 MG Oral Tablet'), false);
   }
 
   // Fixture B — exam: a field charted twice counts once on both sides, so recall stays within 1.

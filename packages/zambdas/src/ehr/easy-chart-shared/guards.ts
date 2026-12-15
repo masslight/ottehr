@@ -505,7 +505,7 @@ function enforceDiagnosisInvariants(actions: PlannedAction[], rejected: Rejected
 }
 
 const PRESCRIPTION_COMMITMENT =
-  /(?<!\bnot |n't |\bnever )\b(?:i'?ll send|send that over|let me get you on|we'?ll start|i'?m going to treat|(?:i'?ll|we'?ll|going to|will|plan is to) (?:be )?prescrib)/i;
+  /(?<!\bnot |n't |\bnever )\b(?:i(?:'?ll| will) send|send that over|let me get you on|we(?:'?ll| will) start|i'?m going to treat|(?:i'?ll|we'?ll|going to|will|plan is to) (?:be )?prescrib)/i;
 const ERX_REMINDER = 'Send the prescription via eRx — AutoChart does not transmit prescriptions.';
 
 /**
