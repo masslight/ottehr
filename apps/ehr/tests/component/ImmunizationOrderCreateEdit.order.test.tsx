@@ -87,7 +87,17 @@ vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility',
 }));
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' } } }),
+  useAppointmentData: () => ({
+    resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' }, location: { id: 'loc-1' } },
+  }),
+}));
+
+const { lotsQueries } = vi.hoisted(() => ({ lotsQueries: [] as unknown[] }));
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: (query: unknown) => {
+    lotsQueries.push(query);
+    return { data: undefined };
+  },
 }));
 
 vi.mock('../../src/features/visits/in-person/components/RoundedButton', () => ({
@@ -220,6 +230,17 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
       administrationDetails: {},
     });
     expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
+  });
+
+  it("asks for the lots of the picked vaccine at the visit's location once Administration is opened", async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    await pickVaccine(user, 'Tdap');
+    lotsQueries.length = 0;
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+
+    expect(lotsQueries).toContainEqual({ catalogMedicationId: 'catalog-115', locationId: 'loc-1', enabled: true });
   });
 
   it('does not order while a date is half-typed, and orders once it is finished', async () => {

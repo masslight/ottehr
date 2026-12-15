@@ -4,6 +4,7 @@ import type { BlankOption } from 'src/features/visits/in-person/components/proce
 import { cleanupProperties } from 'src/helpers/misc.helper';
 import { getMedicationName } from 'utils/lib/fhir/medication-administration';
 import { getMedicationCvx, isVaccineCatalogMedication } from 'utils/lib/fhir/medication-inventory';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
@@ -276,6 +277,39 @@ export const pickManufacturer = (values: ImmunizationFormValues, mvx: string | u
     ...values,
     details: { ...values.details, manufacturer: manufacturer?.name ?? '' },
     administrationDetails: { ...values.administrationDetails, mvx: manufacturer?.mvx ?? '' },
+  };
+};
+
+export const isPickedLot = ({ administrationDetails }: ImmunizationFormValues, lot: InventoryLot): boolean =>
+  lot.lotNumber === administrationDetails.lot &&
+  lot.expirationDate === (administrationDetails.expDate ?? '').slice(0, 10);
+
+export const pickLot = (values: ImmunizationFormValues, lot: InventoryLot): ImmunizationFormValues => {
+  const listed = getMvxManufacturer(lot.mvx);
+  return {
+    ...values,
+    details: { ...values.details, manufacturer: listed?.name ?? lot.manufacturer ?? '' },
+    administrationDetails: {
+      ...values.administrationDetails,
+      lot: lot.lotNumber,
+      expDate: lot.expirationDate,
+      ndc: lot.ndc ?? '',
+      mvx: listed?.mvx ?? '',
+    },
+    unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
+  };
+};
+
+export const typeLot = (values: ImmunizationFormValues, lot: string, lots: InventoryLot[]): ImmunizationFormValues => {
+  const overPicked = lots.some((listed) => isPickedLot(values, listed));
+  return {
+    ...values,
+    details: overPicked ? { ...values.details, manufacturer: '' } : values.details,
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...(overPicked ? { expDate: '', ndc: '', mvx: '' } : {}),
+      lot,
+    },
   };
 };
 

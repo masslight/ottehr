@@ -37,7 +37,10 @@ vi.mock('src/features/visits/shared/hooks/useGetAppointmentAccessibility', () =>
   useGetAppointmentAccessibility: () => ({ isAppointmentReadOnly: false }),
 }));
 vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ mappedData: {}, resources: { patient: { resourceType: 'Patient', id: 'patient-1' } } }),
+  useAppointmentData: () => ({
+    mappedData: {},
+    resources: { patient: { resourceType: 'Patient', id: 'patient-1' }, location: { id: 'loc-1' } },
+  }),
 }));
 vi.mock('src/features/visits/shared/hooks/useOystehrAPIClient', () => ({ useOystehrAPIClient: () => ({}) }));
 vi.mock('src/hooks/useGetPatient', () => ({
@@ -86,9 +89,10 @@ vi.mock('src/features/immunization/components/OrderStatusChip', () => ({ OrderSt
 // sentence (the emergency contact) renders inside.
 vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
   ImmunizationSectionLabel: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3>,
-  ImmunizationSentences: ({ values, errors, onQuickPick, needAdministration, children }: any) => (
+  ImmunizationSentences: ({ values, errors, onQuickPick, needAdministration, locationId, children }: any) => (
     <div
       data-testid="immunization-sentences"
+      data-location-id={locationId}
       data-vaccine={values.details.medication?.name ?? ''}
       data-dose={values.details.dose ?? ''}
       data-instructions={values.details.instructions ?? ''}
@@ -213,6 +217,12 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(sentences()).toHaveAttribute('data-vaccine', 'Tdap');
     expect(sentences()).toHaveAttribute('data-lot', 'L1');
     expect(sentences()).toHaveAttribute('data-need-administration', 'true');
+  });
+
+  it("lists the lots on hand at the visit's location", () => {
+    renderCard('L1');
+
+    expect(sentences()).toHaveAttribute('data-location-id', 'loc-1');
   });
 
   it('takes the dose as given now when the order has no administered date', () => {

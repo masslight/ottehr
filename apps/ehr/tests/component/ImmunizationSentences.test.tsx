@@ -17,6 +17,16 @@ vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
   useVaccineCatalog: () => catalog.state,
 }));
 
+type LotsQuery = { catalogMedicationId?: string; locationId?: string; enabled?: boolean };
+const inventory = vi.hoisted(() => ({ lots: {} as Record<string, unknown[]>, queries: [] as LotsQuery[] }));
+
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: (query: LotsQuery) => {
+    inventory.queries.push(query);
+    return { data: inventory.lots[`${query.catalogMedicationId}@${query.locationId}`] };
+  },
+}));
+
 vi.mock('src/features/immunization/hooks/useImmunizationDiagnosisOptions', () => ({
   useImmunizationDiagnosisOptions: () => [{ resourceId: 'cond-1', display: 'Z23 - Encounter for immunization' }],
 }));
@@ -54,6 +64,8 @@ const CATALOG = ['20', '03', '115', '21', '52', '141']
 
 beforeEach(() => {
   catalog.state = { data: CATALOG, isError: false };
+  inventory.lots = {};
+  inventory.queries = [];
 });
 const MERCK = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'MSD')!;
 
@@ -664,5 +676,127 @@ describe('ImmunizationSentences - Administration on the order page', () => {
 
     expect(screen.queryByTestId(dataTestIds.orderVaccinePage.administrationToggle)).not.toBeInTheDocument();
     expect(screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber)).toBeInTheDocument();
+  });
+});
+
+describe('ImmunizationSentences - the lot from stock', () => {
+  const TDAP_IN_CATALOG = { ...TDAP, catalogId: 'catalog-115' };
+  const SKB = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'SKB')!;
+  const stockLot = (lotNumber: string, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: `lot-${lotNumber}`,
+    catalogMedicationId: 'catalog-115',
+    locationId: 'loc-1',
+    lotNumber,
+    expirationDate: '2099-01-31',
+    ndc: '58160-0842-11',
+    manufacturer: SKB.name,
+    mvx: 'SKB',
+    fundingSource: 'private',
+    onHand: 5,
+    unit: 'dose',
+    status: 'active',
+    ...overrides,
+  });
+  const ordered = (
+    administrationDetails: ImmunizationFormValues['administrationDetails'] = {}
+  ): ImmunizationFormValues => form({ medication: TDAP_IN_CATALOG, dose: '0.5', units: 'ml' }, administrationDetails);
+  const lotBlank = (): HTMLElement => screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber);
+
+  beforeEach(() => {
+    inventory.lots = {
+      'catalog-115@loc-1': [stockLot('A1'), stockLot('B2', { expirationDate: '2099-06-30', ndc: '58160-0842-52' })],
+    };
+  });
+
+  it("asks for the lots of the order's catalog vaccine at the visit's location", () => {
+    renderSentences(ordered(), { locationId: 'loc-1' });
+
+    expect(inventory.queries).toContainEqual({
+      catalogMedicationId: 'catalog-115',
+      locationId: 'loc-1',
+      enabled: true,
+    });
+  });
+
+  it('offers the lots on hand in the lot blank', async () => {
+    renderSentences(ordered(), { locationId: 'loc-1' });
+
+    await userEvent.setup().click(lotBlank());
+
+    expect(within(screen.getByRole('listbox', { name: 'Lots on hand' })).getAllByRole('option')).toHaveLength(2);
+  });
+
+  it.each([
+    ['nothing of the vaccine is on hand there', ordered(), 'loc-2'],
+    ['the order was placed before the catalog', form({ medication: TDAP }), 'loc-1'],
+    ['the visit has no location', ordered(), undefined],
+  ])('keeps the lot a blank to type in when %s', async (_case, values, locationId) => {
+    inventory.lots['catalog-115@loc-2'] = [];
+    const { saved } = renderWithState(values, { locationId });
+
+    await userEvent.setup().type(lotBlank(), 'T-9');
+
+    expect(saved().administrationDetails.lot).toBe('T-9');
+  });
+
+  it('shows the lot as plain text on a read-only visit, even with lots on hand', () => {
+    renderSentences(ordered({ lot: 'A1' }), { locationId: 'loc-1', readOnly: true });
+
+    expect(lotBlank()).toHaveTextContent('A1');
+    expect(lotBlank()).not.toHaveAttribute('role');
+    expect(inventory.queries).toContainEqual({
+      catalogMedicationId: 'catalog-115',
+      locationId: 'loc-1',
+      enabled: false,
+    });
+  });
+
+  it('a picked lot fills its number, expiration date, NDC and manufacturer, and nothing else', async () => {
+    const start = ordered({ cptCodes: [{ code: '90715', display: 'Tdap' }] });
+    const { saved } = renderWithState(start, { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(lotBlank());
+    await user.click(screen.getByRole('option', { name: /^Lot B2/ }));
+
+    expect(saved()).toEqual({
+      details: { ...start.details, manufacturer: SKB.name },
+      administrationDetails: {
+        ...start.administrationDetails,
+        lot: 'B2',
+        expDate: '2099-06-30',
+        ndc: '58160-0842-52',
+        mvx: 'SKB',
+      },
+      unfinishedDates: {},
+    });
+    expect(lotBlank()).toHaveTextContent('B2');
+  });
+
+  it('a lot typed over a picked one drops what came with the picked lot', async () => {
+    const picked = form(
+      { medication: TDAP_IN_CATALOG, dose: '0.5', units: 'ml', manufacturer: SKB.name },
+      { lot: 'A1', expDate: '2099-01-31', ndc: '58160-0842-11', mvx: 'SKB' }
+    );
+    const { saved } = renderWithState(picked, { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(lotBlank());
+    await user.type(screen.getByRole('textbox', { name: "Or type a lot that isn't listed" }), 'Z9');
+
+    expect(saved().administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
+    expect(saved().details.manufacturer).toBe('');
+  });
+
+  it("asks for the other vaccine's lots once the vaccine is changed, and keeps the lot details", async () => {
+    const { saved } = renderWithState(ordered({ lot: 'A1' }), { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.type(screen.getByRole('combobox', { name: 'Immunization' }), 'MMR');
+    await user.click(within(screen.getByRole('listbox', { name: 'Vaccines' })).getAllByRole('option')[0]);
+
+    expect(inventory.queries.at(-1)).toEqual({ catalogMedicationId: 'catalog-03', locationId: 'loc-1', enabled: true });
+    expect(saved().administrationDetails.lot).toBe('A1');
   });
 });

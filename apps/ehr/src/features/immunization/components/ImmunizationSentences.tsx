@@ -14,6 +14,7 @@ import { FC, ReactNode, useState } from 'react';
 import { CptCodesInput } from 'src/components/input/CptCodesInput';
 import { EmployeeOption, useEmployeeOptions } from 'src/components/input/EmployeeSelectInput';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useInventoryLotsOnHand } from 'src/features/admin/inventory/inventory.queries';
 import {
   BlankButton,
   DateTimeBlank,
@@ -36,11 +37,15 @@ import {
   administrationSummary,
   DateBlank,
   ImmunizationFormValues,
+  isPickedLot,
   manufacturerBlank,
   pickDate,
+  pickLot,
   pickManufacturer,
+  typeLot,
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
+import { VaccineLotBlank } from './VaccineLotBlank';
 
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
@@ -119,6 +124,43 @@ const OptionSearch = <T,>({
   </Box>
 );
 
+const LotBlank: FC<{
+  values: ImmunizationFormValues;
+  onChange: (next: ImmunizationFormValues) => void;
+  locationId: string | undefined;
+  readOnly: boolean;
+  need: boolean | undefined;
+}> = ({ values, onChange, locationId, readOnly, need }) => {
+  const { data: lots } = useInventoryLotsOnHand({
+    catalogMedicationId: values.details.medication?.catalogId,
+    locationId,
+    enabled: !readOnly,
+  });
+  if (readOnly || !lots?.length) {
+    return (
+      <TextBlank
+        label="lot number"
+        value={values.administrationDetails.lot}
+        onChange={(lot) => onChange({ ...values, administrationDetails: { ...values.administrationDetails, lot } })}
+        readOnly={readOnly}
+        need={need}
+        dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
+      />
+    );
+  }
+  return (
+    <VaccineLotBlank
+      lots={lots}
+      value={values.administrationDetails.lot}
+      isPicked={(lot) => isPickedLot(values, lot)}
+      need={need}
+      onPick={(lot) => onChange(pickLot(values, lot))}
+      onType={(lot) => onChange(typeLot(values, lot, lots))}
+      dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
+    />
+  );
+};
+
 interface ImmunizationSentencesProps {
   values: ImmunizationFormValues;
   onChange: (next: ImmunizationFormValues) => void;
@@ -130,6 +172,7 @@ interface ImmunizationSentencesProps {
   readOnly: boolean;
   needAdministration?: boolean;
   collapseAdministration?: boolean;
+  locationId?: string;
   children?: ReactNode;
 }
 
@@ -144,6 +187,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   readOnly,
   needAdministration,
   collapseAdministration,
+  locationId,
   children,
 }) => {
   const { details, administrationDetails } = values;
@@ -417,13 +461,12 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
           </Sentence>
           <Sentence>
             Lot{' '}
-            <TextBlank
-              label="lot number"
-              value={administrationDetails.lot}
-              onChange={(lot) => updateAdministration({ lot })}
+            <LotBlank
+              values={values}
+              onChange={onChange}
+              locationId={locationId}
               readOnly={readOnly}
               need={needAdministration}
-              dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
             />
             , expires{' '}
             <DateTimeBlank

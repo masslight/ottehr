@@ -60,7 +60,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const { id: appointmentId, orderId: orderIdFromUrl } = useParams();
   const orderId = orderIdProp ?? orderIdFromUrl;
   const {
-    resources: { encounter, patient },
+    resources: { encounter, patient, location },
   } = useAppointmentData(appointmentId);
 
   const isCreating = !orderId;
@@ -262,6 +262,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               errors={orderAttempted ? immunizationOrderErrors(values) : []}
               readOnly={isReadOnly}
               collapseAdministration
+              locationId={location?.id}
             />
             <WarningBlock
               title="Safety Alert"

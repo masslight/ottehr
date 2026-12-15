@@ -1,5 +1,6 @@
 import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import {
   CVX_CODE_SYSTEM_URL,
   INVENTORY_MEDICATION_TYPE_CODE,
@@ -26,8 +27,10 @@ import {
   manufacturerBlank,
   mergeAdministeredDateTime,
   pickDate,
+  pickLot,
   pickManufacturer,
   SAVED_MANUFACTURER,
+  typeLot,
 } from './immunizationForm';
 
 const TDAP = { id: '115', name: 'Tdap' };
@@ -644,5 +647,106 @@ describe('administrationSummary', () => {
     expect(administrationSummary(form({ manufacturer: 'example' }, { mvx: '1111fff' }))).toEqual([
       'example (MVX 1111fff)',
     ]);
+  });
+});
+
+describe('pickLot and typeLot', () => {
+  const SKB = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'SKB')!;
+  const stockLot = (overrides: Partial<InventoryLot> = {}): InventoryLot => ({
+    id: 'lot-a1',
+    catalogMedicationId: 'catalog-115',
+    locationId: 'loc-1',
+    lotNumber: 'A1',
+    expirationDate: '2027-07-31',
+    ndc: '58160-0842-52',
+    manufacturer: SKB.name,
+    mvx: 'SKB',
+    fundingSource: 'vfc',
+    onHand: 4,
+    unit: 'dose',
+    status: 'active',
+    ...overrides,
+  });
+  const typing = form(
+    { ...ORDERABLE, medication: CATALOG_TDAP, manufacturer: MERCK.name },
+    {
+      lot: 'L-42',
+      expDate: '2026-01-01',
+      ndc: '00006-4047-41',
+      mvx: 'MSD',
+      cptCodes: [{ code: '90715', display: 'Tdap' }],
+    }
+  );
+
+  it('a picked lot fills the lot number, its expiration date, NDC, MVX code and manufacturer name, and nothing else', () => {
+    expect(pickLot(typing, stockLot({ manufacturer: 'GSK' }))).toEqual({
+      details: { ...typing.details, manufacturer: SKB.name },
+      administrationDetails: {
+        ...typing.administrationDetails,
+        lot: 'A1',
+        expDate: '2027-07-31',
+        ndc: '58160-0842-52',
+        mvx: 'SKB',
+      },
+      unfinishedDates: {},
+    });
+  });
+
+  it('drops an expiration date still being typed, and keeps the other dates being typed', () => {
+    const given = DateTime.fromISO('0002-01-01');
+    const picked = pickLot({ ...typing, unfinishedDates: { expDate: given, givenDate: given } }, stockLot());
+
+    expect(picked.unfinishedDates).toEqual({ givenDate: given });
+  });
+
+  it("names the lot's manufacturer as the lot does, with no MVX code, when its MVX code is not in the list", () => {
+    const picked = pickLot(typing, stockLot({ mvx: 'ZZZ', manufacturer: 'Old Maker' }));
+
+    expect(picked.details.manufacturer).toBe('Old Maker');
+    expect(picked.administrationDetails.mvx).toBe('');
+  });
+
+  it('leaves blank what the lot does not have', () => {
+    const picked = pickLot(
+      typing,
+      stockLot({ expirationDate: '', ndc: undefined, mvx: undefined, manufacturer: undefined })
+    );
+
+    expect(picked.details.manufacturer).toBe('');
+    expect(picked.administrationDetails).toMatchObject({ lot: 'A1', expDate: '', ndc: '', mvx: '' });
+  });
+
+  it('a lot typed over a picked one keeps only the typed number of the lot details', () => {
+    const lots = [stockLot()];
+    const typed = typeLot(pickLot(typing, lots[0]), 'Z9', lots);
+
+    expect(typed.details).toEqual({ ...typing.details, manufacturer: '' });
+    expect(typed.administrationDetails).toEqual({
+      ...typing.administrationDetails,
+      lot: 'Z9',
+      expDate: '',
+      ndc: '',
+      mvx: '',
+    });
+  });
+
+  it('takes a lot saved with the time of its expiration date, as the earlier form saved it, as that listed lot', () => {
+    const lots = [stockLot()];
+    const saved = { ...pickLot(typing, lots[0]) };
+    saved.administrationDetails = { ...saved.administrationDetails, expDate: '2027-07-31T00:00:00.000-04:00' };
+
+    expect(typeLot(saved, 'Z9', lots).administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '' });
+  });
+
+  it.each([
+    ['a typed lot', 'L-42', '2026-01-01'],
+    ['a listed lot number with another expiration date', 'A1', '2026-01-01'],
+  ])('a lot typed over %s changes only the lot number', (_case, lot, expDate) => {
+    const values = { ...typing, administrationDetails: { ...typing.administrationDetails, lot, expDate } };
+
+    expect(typeLot(values, 'Z9', [stockLot()])).toEqual({
+      ...values,
+      administrationDetails: { ...values.administrationDetails, lot: 'Z9' },
+    });
   });
 });
