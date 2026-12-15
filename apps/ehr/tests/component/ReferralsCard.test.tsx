@@ -85,10 +85,14 @@ const progressNoteConfig = vi.hoisted(() => ({
   current: { data: undefined as { specialtyTransferOptions: string[] } | undefined, isLoading: false },
 }));
 const enqueueSnackbar = vi.hoisted(() => vi.fn());
+type ChartDiagnosis = { code: string; display: string; isPrimary: boolean; resourceId?: string };
+type ChartUpdater = (state: { chartData: { diagnosis: ChartDiagnosis[] } }) => {
+  chartData?: { diagnosis?: ChartDiagnosis[] };
+};
 const chart = vi.hoisted(() => ({
-  diagnosis: [] as { code: string; display: string; isPrimary: boolean; resourceId?: string }[],
+  diagnosis: [] as ChartDiagnosis[],
+  cache: undefined as ChartDiagnosis[] | undefined,
   save: vi.fn(),
-  setPartial: vi.fn(),
 }));
 const icdSearch = vi.hoisted(() => ({ codes: [] as { code: string; display: string }[] }));
 const flags = vi.hoisted(() => ({ sendgridEnabled: false }));
@@ -107,7 +111,16 @@ vi.mock('src/constants/feature-flags', async (importOriginal) => {
 });
 vi.mock('src/features/referrals/referrals.api', () => api);
 vi.mock('src/features/visits/shared/hooks/useChartData', () => ({
-  useChartData: () => ({ chartData: { diagnosis: chart.diagnosis }, setPartialChartData: chart.setPartial }),
+  useChartData: () => ({
+    chartData: { diagnosis: chart.diagnosis },
+    chartDataSetState: (updater: ChartUpdater) => {
+      chart.cache = updater({ chartData: { diagnosis: chart.cache ?? chart.diagnosis } }).chartData?.diagnosis;
+    },
+  }),
+}));
+vi.mock('src/features/visits/shared/hooks/legacyChartData', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/shared/hooks/legacyChartData')>()),
+  readLegacyChartData: () => ({ diagnosis: chart.cache ?? chart.diagnosis }),
 }));
 vi.mock('src/features/visits/shared/stores/appointment/appointment.queries', () => ({
   useICD10SearchNew: ({ search }: { search: string }) => ({
@@ -177,6 +190,7 @@ describe('ReferralsCard', () => {
     packetPreview.calls = [];
     progressNoteConfig.current = { data: undefined, isLoading: false };
     chart.diagnosis = [];
+    chart.cache = undefined;
     icdSearch.codes = [];
     api.listReferrals.mockResolvedValue({ referrals });
     api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
@@ -719,12 +733,47 @@ describe('ReferralsCard', () => {
       await searchForKnee(user, form);
       await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
 
-      await waitFor(() => expect(chart.setPartial).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(chart.cache).toEqual([chart.diagnosis[0], { ...KNEE, isPrimary: false, resourceId: 'cond-2' }])
+      );
       expect(api.saveReferral.mock.calls[0][1].diagnoses).toEqual([OTITIS, KNEE]);
       expect(chart.save.mock.calls).toEqual([[{ diagnosis: [{ ...KNEE, isPrimary: false }] }]]);
-      expect(chart.setPartial).toHaveBeenCalledWith({
-        diagnosis: [chart.diagnosis[0], { ...KNEE, isPrimary: false, resourceId: 'cond-2' }],
-      });
+    });
+
+    it('does not add a diagnosis again that an earlier save put in the Assessment after the card last rendered', async () => {
+      const user = userEvent.setup();
+      renderCard();
+
+      let form = await addNewReferralWithKnee(user);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+      await waitFor(() => expect(chart.cache).toEqual([{ ...KNEE, isPrimary: false, resourceId: 'cond-2' }]));
+      await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+
+      form = await addNewReferralWithKnee(user);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+      await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+
+      expect(api.saveReferral).toHaveBeenCalledTimes(2);
+      expect(chart.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('adds the diagnosis to the Assessment as it is when the update returns, keeping one added meanwhile', async () => {
+      const FEVER = { code: 'R50.9', display: 'Fever, unspecified', isPrimary: false, resourceId: 'cond-3' };
+      chart.diagnosis = [{ ...OTITIS, isPrimary: true, resourceId: 'cond-1' }];
+      let finishChartSave: (value: unknown) => void = () => undefined;
+      chart.save.mockImplementation(() => new Promise((resolve) => (finishChartSave = resolve)));
+      const user = userEvent.setup();
+      renderCard();
+
+      const form = await addNewReferralWithKnee(user);
+      await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+      await waitFor(() => expect(chart.save).toHaveBeenCalledTimes(1));
+      chart.cache = [...chart.diagnosis, FEVER];
+      finishChartSave({ chartData: { diagnosis: [{ ...KNEE, isPrimary: false, resourceId: 'cond-2' }] } });
+
+      await waitFor(() =>
+        expect(chart.cache).toEqual([chart.diagnosis[0], FEVER, { ...KNEE, isPrimary: false, resourceId: 'cond-2' }])
+      );
     });
 
     it('adds only the diagnoses a save puts on the referral, not the ones it already had', async () => {
@@ -766,7 +815,7 @@ describe('ReferralsCard', () => {
 
       await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledWith(CHART_DIAGNOSES_ERROR, { variant: 'error' }));
       expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
-      expect(chart.setPartial).not.toHaveBeenCalled();
+      expect(chart.cache).toBeUndefined();
     });
   });
 

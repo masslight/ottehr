@@ -1,6 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useRef } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { readLegacyChartData } from 'src/features/visits/shared/hooks/legacyChartData';
 import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData, useSaveChartData } from 'src/features/visits/shared/stores/appointment/appointment.store';
@@ -11,8 +13,9 @@ import { useReferralsQuery } from './referrals.queries';
 import { ReferralsPanel } from './ReferralsPanel';
 
 export const ReferralsCard: FC = () => {
+  const queryClient = useQueryClient();
   const { appointment, encounter, resources } = useAppointmentData();
-  const { chartData, setPartialChartData } = useChartData();
+  const { chartData, chartDataSetState } = useChartData();
   const { isAppointmentReadOnly } = useGetAppointmentAccessibility();
   const { mutateAsync: saveChartData } = useSaveChartData();
   const addingToChart = useRef(new Set<string>());
@@ -22,14 +25,24 @@ export const ReferralsCard: FC = () => {
   const diagnosisQuickPicks = chartData?.diagnosis;
 
   const addDiagnosesToChart = (diagnoses: ReferralDiagnosis[]): void => {
-    const charted = chartData?.diagnosis ?? [];
+    if (isAppointmentReadOnly) return;
+    const latest = encounterId ? readLegacyChartData(queryClient, encounterId) : undefined;
+    const charted = (latest ?? chartData)?.diagnosis ?? [];
     const missing = diagnoses.filter(
       ({ code }) => !charted.some((diagnosis) => diagnosis.code === code) && !addingToChart.current.has(code)
     );
-    if (isAppointmentReadOnly || !missing.length) return;
+    if (!missing.length) return;
     missing.forEach(({ code }) => addingToChart.current.add(code));
     saveChartData({ diagnosis: missing.map(({ code, display }) => ({ code, display, isPrimary: false })) })
-      .then(({ chartData: saved }) => setPartialChartData({ diagnosis: [...charted, ...(saved.diagnosis ?? [])] }))
+      .then(({ chartData: saved }) =>
+        chartDataSetState(({ chartData: current }) => {
+          const currentDiagnoses = current?.diagnosis ?? [];
+          const added = (saved.diagnosis ?? []).filter(
+            ({ code }) => !currentDiagnoses.some((diagnosis) => diagnosis.code === code)
+          );
+          return { chartData: current && { ...current, diagnosis: [...currentDiagnoses, ...added] } };
+        })
+      )
       .catch((error) => {
         console.error(error);
         enqueueSnackbar(CHART_DIAGNOSES_ERROR, { variant: 'error' });
