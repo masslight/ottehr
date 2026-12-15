@@ -1,68 +1,107 @@
+import Oystehr from '@oystehr/sdk';
 import { CoverageEligibilityResponse } from 'fhir/r4b';
+import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  parseEligibilityCheckResponsePromiseResult,
-  performEligibilityCheck,
-} from '../../src/patient/get-eligibility/helpers';
+import { parseEligibilityCheckResponsePromiseResult } from '../../src/patient/get-eligibility/helpers';
+import { prevalidationHandler } from '../../src/patient/get-eligibility/prevalidation-handler';
 
-const json = (body: unknown, status = 200): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+vi.mock('../../src/patient/get-eligibility/validation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/patient/get-eligibility/validation')>()),
+  validateInsuranceRequirements: vi.fn(),
+  complexBillingProviderValidation: vi.fn(async () => ({
+    primary: { resourceType: 'Organization', id: 'billing-provider-1' },
+    secondary: { resourceType: 'Organization', id: 'billing-provider-2' },
+  })),
+}));
 
-const coverageEligibilityResponse = { resourceType: 'CoverageEligibilityResponse', id: 'cer-response-1' };
+vi.mock('../../src/shared/insurances', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shared/insurances')>()),
+  createInsurancePlanDto: vi.fn(() => ({})),
+}));
 
-describe('performEligibilityCheck', () => {
-  const fetchMock = vi.fn(async (_request: Request) => json(coverageEligibilityResponse));
+describe('prevalidationHandler', () => {
+  const eligibilityCheck = vi.fn();
+  // Each stored CoverageEligibilityRequest comes back with an id, in the order the requests were sent.
+  const batch = vi.fn(async ({ requests }: { requests: unknown[] }) => ({
+    resourceType: 'Bundle',
+    type: 'batch-response',
+    entry: requests.map((_request, i) => ({
+      resource: { resourceType: 'CoverageEligibilityRequest', id: `cer-${i + 1}` },
+    })),
+  }));
+  const oystehr = {
+    rcm: {
+      getPayer: vi.fn(async ({ id }: { id: string }) => ({ resourceType: 'Organization', id })),
+      eligibilityCheck,
+    },
+    fhir: { batch },
+  } as unknown as Oystehr;
+
+  const response: CoverageEligibilityResponse = {
+    resourceType: 'CoverageEligibilityResponse',
+    id: 'cer-response-1',
+    status: 'active',
+    purpose: ['benefits'],
+    patient: { reference: 'Patient/patient-1' },
+    created: '2026-01-01T00:00:00.000Z',
+    request: { reference: 'CoverageEligibilityRequest/cer-1' },
+    outcome: 'complete',
+    insurer: { reference: 'Organization/payer-1' },
+  };
+  const policyHolder = { isPatient: false, firstName: 'Pat', lastName: 'Holder', relationship: 'Parent' };
 
   beforeEach(() => {
-    fetchMock.mockReset();
-    fetchMock.mockImplementation(async () => json(coverageEligibilityResponse));
-    vi.stubGlobal('fetch', fetchMock);
+    eligibilityCheck.mockReset();
+    batch.mockClear();
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it('asks the RCM API for a check of the stored request', async () => {
-    await expect(performEligibilityCheck('cer-1', 'm2m-token')).resolves.toEqual(coverageEligibilityResponse);
+  it('has RCM check each stored request with the client it was given', async () => {
+    eligibilityCheck.mockResolvedValue(response);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [request] = fetchMock.mock.calls[0];
-    expect(request.url).toBe('https://rcm-api.zapehr.com/v1/eligibility-check');
-    expect(request.method).toBe('POST');
-    expect(request.headers.get('authorization')).toBe('Bearer m2m-token');
-    expect(request.headers.get('content-type')).toBe('application/json');
-    expect(await request.json()).toEqual({ eligibilityRequestId: 'cer-1' });
+    const result = await prevalidationHandler(
+      {
+        type: 'prevalidation',
+        patientId: 'patient-1',
+        primaryInsuranceData: { insuranceId: 'payer-1', memberId: 'member-1' },
+        primaryPolicyHolder: { isPatient: true },
+        secrets: null,
+      },
+      oystehr
+    );
+
+    expect(eligibilityCheck.mock.calls).toEqual([[{ eligibilityRequestId: 'cer-1' }]]);
+    expect(result).toEqual({ primary: { ...parseCoverageEligibilityResponse(response), dateISO: expect.any(String) } });
   });
 
-  it('rejects when the service refuses', async () => {
-    fetchMock.mockResolvedValueOnce(json({ message: 'payer not found', code: 4004 }, 400));
+  it('reports a check RCM refuses as not checked, and still reports the other coverage', async () => {
+    eligibilityCheck.mockRejectedValueOnce(new Error('payer not found')).mockResolvedValueOnce(response);
 
-    await expect(performEligibilityCheck('cer-1', 'm2m-token')).rejects.toMatchObject({
-      message: 'payer not found',
-    });
-  });
+    const result = await prevalidationHandler(
+      {
+        type: 'prevalidation',
+        patientId: 'patient-1',
+        primaryInsuranceData: { insuranceId: 'payer-1', memberId: 'member-1' },
+        primaryPolicyHolder: policyHolder,
+        secondaryInsuranceData: { insuranceId: 'payer-2', memberId: 'member-2' },
+        secondaryPolicyHolder: policyHolder,
+        secrets: null,
+      },
+      oystehr
+    );
 
-  // Each attempt is a transaction with the payer, so a failed check is not sent again.
-  it('does not repeat a check the service failed', async () => {
-    fetchMock.mockResolvedValue(json({ message: 'Service unavailable' }, 503));
-
-    await expect(performEligibilityCheck('cer-1', 'm2m-token')).rejects.toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('sends the request the way it is told to', async () => {
-    const seen: number[] = [];
-    const send = async (request: Request): Promise<Response> => {
-      const response = await fetch(request);
-      seen.push(response.status);
-      return response;
-    };
-
-    await performEligibilityCheck('cer-1', 'm2m-token', send);
-
-    expect(seen).toEqual([200]);
+    expect(eligibilityCheck.mock.calls).toEqual([
+      [{ eligibilityRequestId: 'cer-1' }],
+      [{ eligibilityRequestId: 'cer-2' }],
+    ]);
+    expect(result.primary?.status).toBe(InsuranceEligibilityCheckStatus.eligibilityNotChecked);
+    expect(result.secondary?.status).toBe(parseCoverageEligibilityResponse(response).status);
   });
 });
 

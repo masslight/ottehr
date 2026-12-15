@@ -23,6 +23,7 @@ import {
   MANAGED_QUESTIONNAIRE_ERROR,
   NO_READ_ACCESS_TO_PATIENT_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getUser, userHasAccessToPatient } from '../../../shared/auth';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -77,7 +78,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   }
 
   console.log(`getting related questionnaire for QuestionnaireResponse/${questionnaireResponseId}`);
-  const questionnaire = await getQuestionnaireForQR(questionnaireResponse, oystehr);
+  const [questionnaireResult, resourcesResult] = await Promise.allSettled([
+    getQuestionnaireForQR(questionnaireResponse, oystehr),
+    getResources(oystehr, questionnaireResponse),
+  ]);
+  const questionnaire = settledValueOrThrow(questionnaireResult);
 
   const isManaged = hasTag(questionnaire, PRACTICE_MANAGED_QUESTIONNAIRE_TAG);
   if (!isManaged) {
@@ -90,7 +95,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   const allItems = mapQuestionnaireAndValueSetsToItemsList(questionnaire.item ?? [], []);
 
-  const resources = await getResources(oystehr, questionnaireResponse);
+  const resources = settledValueOrThrow(resourcesResult);
   const partialAppointment = getPaperworkSupportingInfoForUserWithAccess(resources);
 
   const updateTimestamp = getLastUpdateTimestampForResource(questionnaireResponse);

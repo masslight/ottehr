@@ -23,11 +23,12 @@ import { expectAddPatientPage } from '../page/AddPatientPage';
 import { expectVisitsPage } from '../page/VisitsPage';
 
 const PATIENT_PREFILL_NAME = PATIENT_FIRST_NAME + ' ' + PATIENT_LAST_NAME;
+const RUN_SUFFIX = DateTime.now().toMillis().toString(36);
 
 // todo: remove hardcoded values, use constants from resource-handler
-const NEW_PATIENT_1_LAST_NAME = 'new_1' + PATIENT_LAST_NAME;
-const NEW_PATIENT_2_LAST_NAME = 'new_2' + PATIENT_LAST_NAME;
-const NEW_PATIENT_3_LAST_NAME = 'new_3' + PATIENT_LAST_NAME;
+const NEW_PATIENT_1_LAST_NAME = `new_1_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_2_LAST_NAME = `new_2_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
+const NEW_PATIENT_3_LAST_NAME = `new_3_${RUN_SUFFIX}_${PATIENT_LAST_NAME}`;
 const PATIENT_INPUT_GENDER = 'Male';
 
 const VISIT_TYPES = {

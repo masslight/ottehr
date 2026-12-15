@@ -23,29 +23,40 @@ let m2mToken: string;
 
 interface ComplexValidationOutput extends RecordBillingManualPaymentParams {
   submitterRef?: Reference;
+  encounterHasAppointment: boolean;
 }
 
 const complexValidation = async (
   input: ZambdaInput,
   params: RecordBillingManualPaymentParams,
-  oystehr: Oystehr
+  oystehr: Oystehr,
+  clinicalOystehr: Oystehr
 ): Promise<ComplexValidationOutput> => {
+  const [submitterRef, encounterHasAppointment] = await Promise.all([
+    resolveSubmitterRef(input, params, oystehr),
+    hasAppointment(clinicalOystehr, params.encounterId),
+  ]);
+  return { ...params, submitterRef, encounterHasAppointment };
+};
+
+const resolveSubmitterRef = async (
+  input: ZambdaInput,
+  params: RecordBillingManualPaymentParams,
+  oystehr: Oystehr
+): Promise<Reference | undefined> => {
   // TODO: Should every payment have a submitter?
   // For now we keep going if the caller has no profile or the lookup fails.
   // The name is stamped on the reference so payment lists show who took it without a Practitioner lookup.
-  let submitterRef: Reference | undefined;
   const authorization = input.headers?.Authorization;
-  if (authorization) {
-    try {
-      const user = await getUser(authorization.replace('Bearer ', ''), params.secrets);
-      // The billing client cannot read Practitioners, so the name comes from the EHR's zambda.
-      if (user.profile) submitterRef = await practitionerRefForBillingUser(user, oystehr);
-    } catch (error) {
-      console.log('could not resolve caller profile for submitter', error);
-    }
+  if (!authorization) return undefined;
+  try {
+    const user = await getUser(authorization.replace('Bearer ', ''), params.secrets);
+    // The billing client cannot read Practitioners, so the name comes from the EHR's zambda.
+    return user.profile ? await practitionerRefForBillingUser(user, oystehr) : undefined;
+  } catch (error) {
+    console.log('could not resolve caller profile for submitter', error);
+    return undefined;
   }
-
-  return { ...params, submitterRef };
 };
 
 const performEffect = async (
@@ -84,7 +95,7 @@ const performEffect = async (
   // Scheduled here rather than in recordBillingPatientPayment, which the Task's own subscription calls
   // to copy older EHR notices into billing. Also scheduled on a replay, so a first attempt that wrote
   // the notice but died before this point still gets its receipt and Candid sync on retry.
-  if (await hasAppointment(clinicalOystehr, effectInput.encounterId)) {
+  if (effectInput.encounterHasAppointment) {
     await ensurePaymentTaskForNotice(clinicalOystehr, notice, effectInput.encounterId);
   }
   return { paymentNoticeId: notice.id, claimId };
@@ -109,7 +120,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const oystehr = createBillingClient(m2mToken, params.secrets);
   // eslint-disable-next-line ottehr/billing-fhir-client-only -- reads the visit's Encounter and schedules the payment Task, a clinical work item
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
-  const effectInput = await complexValidation(input, params, oystehr);
+  const effectInput = await complexValidation(input, params, oystehr, clinicalOystehr);
   const response = await performEffect(oystehr, clinicalOystehr, effectInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });

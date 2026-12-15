@@ -1,4 +1,5 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { wrapHandler } from '../../../shared/sentry';
 import { getStripeClient } from '../../../shared/stripeIntegration';
@@ -49,7 +50,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
     const stripeClient = getStripeClient(secrets);
 
-    const account = await stripeClient.accounts.retrieve(stripeAccountId);
+    const [accountResult, terminalLocationsResult] = await Promise.allSettled([
+      stripeClient.accounts.retrieve(stripeAccountId),
+      stripeClient.terminal.locations.list({ limit: 100 }, { stripeAccount: stripeAccountId }),
+    ]);
+    const account = settledValueOrThrow(accountResult);
 
     const businessName = account.business_profile?.name ?? null;
     const dbaName = account.settings?.dashboard?.display_name ?? null;
@@ -68,10 +73,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
         }
       : null;
 
-    const terminalLocationsResponse = await stripeClient.terminal.locations.list(
-      { limit: 100 },
-      { stripeAccount: stripeAccountId }
-    );
+    const terminalLocationsResponse = settledValueOrThrow(terminalLocationsResult);
 
     const terminalLocations: StripeTerminalLocationInfo[] = terminalLocationsResponse.data.map((loc) => ({
       id: loc.id,
