@@ -5,6 +5,7 @@ import { withVersionConflictRetries } from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { SaveNoteOutput, UpdateNoteRequest } from 'utils/lib/types/api/patient-notes/patient-notes.types';
 import { FHIR_RESOURCE_NOT_FOUND, FHIR_RESOURCE_VALIDATION_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import {
@@ -42,20 +43,26 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
-  let existing: Communication;
-  try {
-    existing = await oystehr.fhir.get<Communication>({ resourceType: 'Communication', id: note.resourceId });
-  } catch (error) {
-    if (error && typeof error === 'object' && (error as { code?: unknown }).code === 404) {
-      throw FHIR_RESOURCE_NOT_FOUND('Communication');
-    }
-    throw error;
-  }
-
+  const [existingResult, callerResult] = await Promise.allSettled([
+    (async () => {
+      try {
+        return await oystehr.fhir.get<Communication>({ resourceType: 'Communication', id: note.resourceId });
+      } catch (error) {
+        if (error && typeof error === 'object' && (error as { code?: unknown }).code === 404) {
+          throw FHIR_RESOURCE_NOT_FOUND('Communication');
+        }
+        throw error;
+      }
+    })(),
+    (async () => {
+      const callerId = await getMyPractitionerId(userToken, secrets);
+      const callerPractitioner = await oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: callerId });
+      return { callerId, callerPractitioner };
+    })(),
+  ]);
+  const existing = settledValueOrThrow(existingResult);
   assertNoteEditable(existing, note);
-
-  const callerId = await getMyPractitionerId(userToken, secrets);
-  const callerPractitioner = await oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: callerId });
+  const { callerId, callerPractitioner } = settledValueOrThrow(callerResult);
   const editor: Extension = {
     url: NOTE_EDITOR_EXTENSION_URL,
     valueReference: { reference: `Practitioner/${callerId}`, display: getPractitionerName(callerPractitioner) },

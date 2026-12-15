@@ -8,6 +8,7 @@ import { getPatchOperationToUpdateExtension } from 'utils/lib/fhir/resourcePatch
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { UpdateRadiologyOrderZambdaInput, UpdateRadiologyOrderZambdaOutput } from 'utils/lib/types/api/radiology';
 import { RADIOLOGY_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { makeCptModifierExtension } from '../../../shared/candid';
 import { isRadiologyOrderReviewed, savePerformedBy } from '../../../shared/radiology';
@@ -157,13 +158,17 @@ async function updateOrderContent(
 
   // An external order is editable only until results are uploaded (spec: editable/reprintable up to the
   // time results have been entered). Once a result DocumentReference exists, the order is locked.
-  const resultDocRefs = await searchRadiologyResultDocRefs(existing.id!, oystehr);
-  if (resultDocRefs.length > 0) {
+  const [resultDocRefsResult, diagnosesResult, cptResult] = await Promise.allSettled([
+    searchRadiologyResultDocRefs(existing.id!, oystehr),
+    validateICD10Codes(edit.diagnosisCodes, oystehr),
+    validateCPTCode(edit.cptCode, oystehr),
+  ]);
+  if (settledValueOrThrow(resultDocRefsResult).length > 0) {
     throw new Error('Cannot edit a radiology order after results have been uploaded');
   }
 
-  const diagnoses = await validateICD10Codes(edit.diagnosisCodes, oystehr);
-  const cpt = await validateCPTCode(edit.cptCode, oystehr);
+  const diagnoses = settledValueOrThrow(diagnosesResult);
+  const cpt = settledValueOrThrow(cptResult);
 
   const clinicalHistory = edit.clinicalHistory?.trim() ?? '';
 

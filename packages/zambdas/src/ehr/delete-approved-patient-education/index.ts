@@ -10,6 +10,7 @@ import {
   PATIENT_EDUCATION_APPROVED_DOC_TYPE_CODE,
   PATIENT_EDUCATION_APPROVED_LIST_IDENTIFIER,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -52,10 +53,22 @@ const performEffect = async (
 ): Promise<DeleteApprovedPatientEducationOutput> => {
   const { documentReferenceId } = validatedInput;
 
-  const docRef = await oystehr.fhir.get<DocumentReference>({
-    resourceType: 'DocumentReference',
-    id: documentReferenceId,
-  });
+  const [docRefResult, listSearchResult] = await Promise.allSettled([
+    oystehr.fhir.get<DocumentReference>({
+      resourceType: 'DocumentReference',
+      id: documentReferenceId,
+    }),
+    oystehr.fhir.search<List>({
+      resourceType: 'List',
+      params: [
+        {
+          name: 'identifier',
+          value: `${PATIENT_EDUCATION_APPROVED_LIST_IDENTIFIER.system}|${PATIENT_EDUCATION_APPROVED_LIST_IDENTIFIER.value}`,
+        },
+      ],
+    }),
+  ]);
+  const docRef = settledValueOrThrow(docRefResult);
   const isApprovedPatientEducation = (docRef.type?.coding ?? []).some(
     (c) => c.code === PATIENT_EDUCATION_APPROVED_DOC_TYPE_CODE
   );
@@ -64,16 +77,7 @@ const performEffect = async (
   }
   const z3Url = docRef.content?.[0]?.attachment?.url;
 
-  const listSearch = await oystehr.fhir.search<List>({
-    resourceType: 'List',
-    params: [
-      {
-        name: 'identifier',
-        value: `${PATIENT_EDUCATION_APPROVED_LIST_IDENTIFIER.system}|${PATIENT_EDUCATION_APPROVED_LIST_IDENTIFIER.value}`,
-      },
-    ],
-  });
-  const list = listSearch.unbundle()[0];
+  const list = settledValueOrThrow(listSearchResult).unbundle()[0];
 
   const requests: BatchInputRequest<List | DocumentReference>[] = [];
   const deleteDocRef: BatchInputDeleteRequest = {

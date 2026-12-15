@@ -9,6 +9,7 @@ import {
 } from 'utils/lib/types/adhoc/generation/report-task';
 import { EXPORT_TASK_SYSTEM } from 'utils/lib/types/api/invoicing.types';
 import { EXPORT_CLAIMS_CSV_TASK_CODE } from 'utils/lib/types/data/billing/billing.constants';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { createBillingClient } from '../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { truncateForLog } from '../../shared/logging';
@@ -70,13 +71,7 @@ async function performEffect(oystehr: Oystehr, secrets: Secrets): Promise<Cleanu
     }),
   ]);
 
-  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-  if (failure) throw failure.reason;
-
-  const deletedFiles = results.reduce(
-    (sum, result) => sum + (result.status === 'fulfilled' ? result.value.deletedFiles : 0),
-    0
-  );
+  const deletedFiles = results.map(settledValueOrThrow).reduce((sum, result) => sum + result.deletedFiles, 0);
 
   return {
     message: `Cleanup complete: deleted ${deletedFiles} Z3 file(s)`,
