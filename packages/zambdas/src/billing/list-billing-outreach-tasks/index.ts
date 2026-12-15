@@ -4,6 +4,7 @@ import { Invoice, Patient } from 'fhir/r4b';
 import { getBillingInvoiceClaims, INVOICE_CLAIM_TAG_SYSTEM } from 'utils/lib/fhir/billing-invoice';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { ListOutreachTasksInput, OutreachTaskSummary } from 'utils/lib/types/api/scheduled-outreach.types';
+import { BILLING_OUTREACH_TASK_CODE_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { ListBillingOutreachTasksResponse } from 'utils/lib/types/data/billing/billing.types';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { listOutreachTasks } from '../../rcm/scheduled-outreach/manage-outreach-tasks';
@@ -23,7 +24,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createBillingClient(m2mToken, secrets);
 
-  const list = await listOutreachTasks(oystehr, { ...params, ...(await searchFilter(oystehr, searchText)) });
+  const list = await listOutreachTasks(
+    oystehr,
+    { ...params, ...(await searchFilter(oystehr, searchText)) },
+    BILLING_OUTREACH_TASK_CODE_SYSTEM
+  );
   const invoices = await fetchInvoices(oystehr, list.tasks);
   const response: ListBillingOutreachTasksResponse = {
     ...list,

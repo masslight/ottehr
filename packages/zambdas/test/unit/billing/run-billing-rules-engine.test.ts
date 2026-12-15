@@ -6,6 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { RULES_ENGINE_FHIR, RULES_ENGINE_TASK_SYSTEM } from '../../../src/billing/rules-engine/constants';
 import { complexValidation, performEffect } from '../../../src/billing/run-billing-rules-engine';
 
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/u1' })),
+}));
+
 const agent: ProvenanceAgent = {
   type: {
     coding: [CLAIM_PROVENANCE_AGENT_TYPE.human],
@@ -136,14 +140,19 @@ describe('run-billing-rules-engine - complexValidation', () => {
       makeClaim('claim-2', AR_STAGE.nonInsurancePayer),
     ]);
 
-    const kickoffs = await complexValidation(oystehr, {
-      claimIds: ['claim-1', 'claim-2'],
-      secrets: {},
-      submissionType: 'new',
-      submissionInsurance: 'primary',
-      skipRules: false,
-    });
+    const { kickoffs, agent: resolvedAgent } = await complexValidation(
+      oystehr,
+      {
+        claimIds: ['claim-1', 'claim-2'],
+        secrets: {},
+        submissionType: 'new',
+        submissionInsurance: 'primary',
+        skipRules: false,
+      },
+      'Bearer test-token'
+    );
 
+    expect(resolvedAgent).toEqual(agent);
     expect(kickoffs).toEqual([
       {
         claimId: 'claim-1',
@@ -174,13 +183,17 @@ describe('run-billing-rules-engine - complexValidation', () => {
     const { oystehr } = makeSearchOystehr([makeClaim('claim-1', AR_STAGE.insurancePayer)]);
 
     await expect(
-      complexValidation(oystehr, {
-        claimIds: ['claim-1', 'claim-2', 'claim-3'],
-        secrets: {},
-        submissionType: 'new',
-        submissionInsurance: 'primary',
-        skipRules: false,
-      })
+      complexValidation(
+        oystehr,
+        {
+          claimIds: ['claim-1', 'claim-2', 'claim-3'],
+          secrets: {},
+          submissionType: 'new',
+          submissionInsurance: 'primary',
+          skipRules: false,
+        },
+        'Bearer test-token'
+      )
     ).rejects.toMatchObject({ message: 'Claim(s) not found: claim-2, claim-3' });
   });
 
@@ -188,13 +201,17 @@ describe('run-billing-rules-engine - complexValidation', () => {
     const { oystehr } = makeSearchOystehr([makeClaim('claim-1', AR_STAGE.insurancePayer), makeClaim('claim-2')]);
 
     await expect(
-      complexValidation(oystehr, {
-        claimIds: ['claim-1', 'claim-2'],
-        secrets: {},
-        submissionType: 'new',
-        submissionInsurance: 'primary',
-        skipRules: false,
-      })
+      complexValidation(
+        oystehr,
+        {
+          claimIds: ['claim-1', 'claim-2'],
+          secrets: {},
+          submissionType: 'new',
+          submissionInsurance: 'primary',
+          skipRules: false,
+        },
+        'Bearer test-token'
+      )
     ).rejects.toMatchObject({
       message: 'No rules engine applies to claim(s): claim-2. Set an AR Stage first.',
     });

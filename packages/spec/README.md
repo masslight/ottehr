@@ -195,7 +195,7 @@ Example zambda spec:
     "MY-ZAMBDA": {
       "name": "my-zambda",
       "type": "http_auth", // http_auth | http_open | cron | subscription
-      "runtime": "nodejs20.x",
+      "runtime": "nodejs26.x",
       "timeout": "900", // seconds (optional)
       "memorySize": "1024", // MB (optional)
       "src": "src/path/to/index",
@@ -217,12 +217,29 @@ Example zambda spec:
 
 ### Execution roles
 
-By default a zambda calls Oystehr as the shared `ZAMBDAS_ADMIN` M2M client, whose credentials every zambda reads from
-its secrets. A zambda with an execution role is instead handed a token limited to that role's access policy on every
-invocation, as `accessToken` on its input (`getZambdaToken` in `packages/zambdas/src/shared/auth.ts` picks it up).
+Every zambda whose code needs a permission runs under its own execution role, which allows what that code needs and
+no more. A zambda with an execution role is handed a token limited to the role's access policy on every invocation,
+as `accessToken` on its input. `wrapHandler` keeps it for the length of the invocation, and the functions a zambda
+gets its own token from (`getAuth0Token`, `checkOrCreateM2MClientToken`, `getZambdaToken`) return it, so no zambda
+is written differently for having a role. Without a role token — a zambda that needs no permission, the local
+server, an environment where the role is not attached — they fall back to the shared `ZAMBDAS_ADMIN` M2M client,
+whose credentials every zambda reads from its secrets. Deployed, each invocation logs which of the two it ran with
+(`credentials: execution role` or `credentials: shared M2M client`).
 
-Define the role next to the other zambda roles in `config/oystehr-core/zambda-roles.json`, and reference it from the
-zambda:
+The roles are generated, not written by hand:
+
+```bash
+cd packages/zambdas
+npm run zambda-permissions -- --write-roles
+```
+
+That rewrites the zambda role file of each config set (`config/oystehr-core/zambda-roles.json`,
+`config/billing-app-core/zambda-roles.json`) with one role per zambda, named after it, and points each zambda at its
+own in `zambdas.json`. A change made to a role file by hand is overwritten. Run it after a change to what a zambda's
+code requests, and commit the result with the change: the check below fails until the roles match the code. A zambda
+runs under a role of its own config set, because each set is deployed as its own Terraform module.
+
+A zambda references its role like this:
 
 ```json
 {
@@ -276,10 +293,12 @@ whichever token makes it. See the header of `analyzer.ts` for what it recognizes
 `--check` runs with the zambda unit tests (`packages/zambdas/test/unit/zambda-permissions-check.test.ts`), so CI runs
 it wherever it runs them. It holds a role to exactly what the code under it needs, and fails, saying what to do, when:
 
-- a zambda that has an execution role needs a permission its role does not allow. Add the permission to the role, or
-  copy the whole policy from `--role`. Nothing else catches this before deployment: the local server and the
-  integration tests use the shared M2M client, which may do anything;
-- a role allows a permission that no zambda running under it needs. Remove it from the role;
+- a zambda whose code needs a permission has no execution role, or one that needs none has a role;
+- a zambda needs a permission its role does not allow. Nothing else catches this before deployment: the local server
+  and the integration tests use the shared M2M client, which may do anything;
+- a role allows a permission that no zambda running under it needs;
+- a zambda role file holds a role no zambda runs under, or a zambda runs under a role of another config set.
+  `--write-roles` puts all of these right;
 - any zambda, with a role or without, makes a request the analyzer cannot resolve, because a role that is enough
   and no more cannot be written for it. Write the request so its resource type and method can be read from the
   code: a literal, or a value typed as the literals it can be. A search or read whose type really is chosen at

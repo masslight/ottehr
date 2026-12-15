@@ -1,0 +1,59 @@
+{
+  "id": "visits-a/ProfilePhotoImagePicker.cropping",
+  "status": "ok",
+  "title": "Patient profile photo — cropping a newly picked photo",
+  "source": "apps/ehr/src/features/visits/shared/components/ProfilePhotoImagePicker.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit header → click the patient avatar → choose a photo file",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "A canvas-generated placeholder image is uploaded through the real file input to reach the cropping step.",
+  "shot": "visits-a__ProfilePhotoImagePicker.cropping.png",
+  "full": "visits-a__ProfilePhotoImagePicker.cropping.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 480,
+      "height": 536,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Please crop the image",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "8px 24px 0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "12px 24px 16px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "999px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 40,
+        "x": 24
+      }
+    ]
+  },
+  "unmatched": []
+}

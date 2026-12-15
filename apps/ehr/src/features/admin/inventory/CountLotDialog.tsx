@@ -1,8 +1,8 @@
 import { Box, capitalize, TextField, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useRef, useState } from 'react';
+import { ReactElement, useState } from 'react';
 import { adjustMedicationInventory } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { InventoryDrugRow, InventoryLotRow } from 'utils/lib/types/api/config/in-house-medications';
@@ -26,15 +26,21 @@ export default function CountLotDialog({
   locationName,
 }: CountLotDialogProps): ReactElement {
   const { oystehrZambda } = useApiClients();
-  const formRef = useRef<HTMLFormElement>(null);
   const [counted, setCounted] = useState('');
   const [saving, setSaving] = useState(false);
+  // The error shows only once Save Count has been tried.
+  const [attempted, setAttempted] = useState(false);
 
   const count = counted.trim() === '' ? undefined : Number(counted);
   const difference = count === undefined ? undefined : count - lot.onHand;
 
+  const countValid = count !== undefined && Number.isInteger(count) && count >= 0;
+  const countError = attempted && !countValid ? 'Enter a whole number of 0 or more' : undefined;
+
   const save = async (): Promise<void> => {
-    if (!oystehrZambda || count === undefined) return;
+    if (!oystehrZambda || saving) return;
+    setAttempted(true);
+    if (!countValid || count === undefined) return;
     setSaving(true);
     try {
       const { entry } = await adjustMedicationInventory(oystehrZambda, {
@@ -59,59 +65,52 @@ export default function CountLotDialog({
   };
 
   return (
-    <CustomDialog
+    <AppDialog
+      variant="form"
+      size="s"
       open={open}
-      handleClose={onClose}
-      maxWidth="sm"
-      fullWidth
-      title="Count Lot"
-      description={
-        <Box
-          component="form"
-          ref={formRef}
-          onSubmit={(event: React.FormEvent) => {
-            event.preventDefault();
-            void save();
-          }}
-          sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}
-        >
-          <Typography variant="body2" color="text.secondary">
-            {drug.name} · Lot {lot.lotNumber} · {locationName}
-          </Typography>
-          <TextField
-            required
-            label={`${capitalize(unitLabel(lot.unit, 2))} on the Shelf`}
-            type="number"
-            inputProps={{ min: 0, step: 1 }}
-            value={counted}
-            onChange={(e) => setCounted(e.target.value)}
-            sx={{ width: 160 }}
-          />
-          <Typography>
-            Ottehr expects <b style={{ fontWeight: 500 }}>{formatQuantity(lot.onHand, lot.unit)}</b>.
-            {difference === undefined ? null : difference === 0 ? (
-              <> Saving records &quot;no difference&quot;.</>
-            ) : (
-              <>
-                {' '}
-                Saving records{' '}
-                <b style={{ fontWeight: 500 }}>{formatQuantity(difference, lot.unit, { signed: true })}</b> as
-                &quot;Count adjustment&quot;.
-              </>
-            )}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            If the count matches, it&apos;s recorded as &quot;no difference&quot;. Multi-use items are counted as
-            containers.
-          </Typography>
-        </Box>
-      }
-      handleConfirm={() => {
-        if (formRef.current?.reportValidity()) void save();
+      onClose={onClose}
+      title="Count lot"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
       }}
-      confirmText="Save Count"
-      confirmLoading={saving}
-      closeButtonText="Cancel"
-    />
+      primary={{ label: 'Save Count', loading: saving }}
+    >
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <Typography variant="body2" color="text.secondary">
+          {drug.name} · Lot {lot.lotNumber} · {locationName}
+        </Typography>
+        <TextField
+          required
+          label={`${capitalize(unitLabel(lot.unit, 2))} on the Shelf`}
+          type="number"
+          inputProps={{ min: 0, step: 1 }}
+          value={counted}
+          error={Boolean(countError)}
+          helperText={countError}
+          onChange={(e) => setCounted(e.target.value)}
+          sx={{ width: 160 }}
+        />
+        <Typography>
+          Ottehr expects <b style={{ fontWeight: 500 }}>{formatQuantity(lot.onHand, lot.unit)}</b>.
+          {difference === undefined ? null : difference === 0 ? (
+            <> Saving records &quot;no difference&quot;.</>
+          ) : (
+            <>
+              {' '}
+              Saving records <b style={{ fontWeight: 500 }}>
+                {formatQuantity(difference, lot.unit, { signed: true })}
+              </b>{' '}
+              as &quot;Count adjustment&quot;.
+            </>
+          )}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          If the count matches, it&apos;s recorded as &quot;no difference&quot;. Multi-use items are counted as
+          containers.
+        </Typography>
+      </Box>
+    </AppDialog>
   );
 }

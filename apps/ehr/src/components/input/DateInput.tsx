@@ -1,6 +1,6 @@
 import { Box, FormHelperText } from '@mui/material';
+import { DesktopDatePicker, LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { DesktopDatePicker, LocalizationProvider } from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import React from 'react';
 import { Controller, useFormContext } from 'react-hook-form';

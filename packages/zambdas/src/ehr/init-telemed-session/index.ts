@@ -39,7 +39,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     throw new Error(`Appointment ${appointmentId} doesn't have virtual video encounter`);
   }
   console.log(`Creating video room`);
-  const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr);
+  const encounterResource = await createVideoRoom(appointment, videoEncounter, oystehr, m2mToken, secrets);
   console.log(`Encounter for video room id: ${encounterResource.id}`);
   if (!encounterResource.id) {
     throw new Error(`Video room encounter of appointment ${appointmentId} has no id`);

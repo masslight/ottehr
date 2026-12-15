@@ -229,6 +229,7 @@ export const createPlanSection = <TData extends { plan?: PlanData }>(): PdfSecti
             drawRegularText(client, styles, attribution);
           }
         });
+        client.drawSeparatedLine(styles.lineStyles.separator);
       }
     },
   }));

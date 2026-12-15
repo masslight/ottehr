@@ -178,8 +178,8 @@ export const BILLING_LAYERS = {
         .number()
         .nullable()
         .describe(
-          'In-network urgent-care copay in USD from that check, as the Payments panel shows it. Null when the check ' +
-            'returned none.'
+          'In-network copay in USD from that check for the primary service type set in Eligibility Config (Urgent ' +
+            'Care unless changed), as the Payments panel shows it. Null when the check returned none for that type.'
         ),
       remainingDeductible: z
         .number()

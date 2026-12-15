@@ -32,6 +32,7 @@ import {
   ImmunizationEmergencyContact,
 } from 'utils/lib/types/data/immunization/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
 import { getMyPractitionerId } from '../../../shared/practitioners';
@@ -42,6 +43,7 @@ import {
   CONTAINED_MANUFACTURER_ORG_ID,
   CONTAINED_MEDICATION_ID,
   getContainedMedication,
+  getOrderVaccineCvx,
   updateOrderDetails,
   updateVaccineMedicationDetails,
   validateAdministrationDetailsValues,
@@ -57,28 +59,48 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const userPractitionerId = await getMyPractitionerId(userToken, validatedParameters.secrets);
-  const userPractitioner = await oystehr.fhir.get<Practitioner>({
-    resourceType: 'Practitioner',
-    id: userPractitionerId,
-  });
-  const response = await administerImmunizationOrder(oystehr, validatedParameters, userPractitioner);
+  const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
+  const response = await administerImmunizationOrder(oystehr, validatedParameters, validatedInput);
   return {
     statusCode: 200,
     body: JSON.stringify(response),
   };
 });
 
+export interface AdministerImmunizationOrderValidationOutput {
+  userPractitioner: Practitioner;
+  medicationAdministration: MedicationAdministration;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  input: AdministerImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<AdministerImmunizationOrderValidationOutput> {
+  const [userPractitionerResult, medicationAdministrationResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, input.secrets).then((userPractitionerId) =>
+      oystehr.fhir.get<Practitioner>({
+        resourceType: 'Practitioner',
+        id: userPractitionerId,
+      })
+    ),
+    oystehr.fhir.get<MedicationAdministration>({
+      resourceType: 'MedicationAdministration',
+      id: input.orderId,
+    }),
+  ]);
+  return {
+    userPractitioner: settledValueOrThrow(userPractitionerResult),
+    medicationAdministration: settledValueOrThrow(medicationAdministrationResult),
+  };
+}
+
 export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
-  userPractitioner: Practitioner
+  { userPractitioner, medicationAdministration }: AdministerImmunizationOrderValidationOutput
 ): Promise<CreateUpdateImmunizationOrderResponse> {
-  const { orderId, type, reason, details, administrationDetails } = input;
-  const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
-    resourceType: 'MedicationAdministration',
-    id: orderId,
-  });
+  const { type, reason, details, administrationDetails } = input;
 
   const allowedStatuses = ['in-progress', 'completed', 'on-hold', 'not-done'];
   if (!allowedStatuses.includes(medicationAdministration.status)) {
@@ -150,6 +172,12 @@ export async function administerImmunizationOrder(
   }
 
   updateVaccineMedicationDetails(medication, administrationDetails);
+  // A given dose is recorded with its vaccine's CVX code. Only a vaccine ordered before the vaccine list can lack one.
+  if (isGiven && !getOrderVaccineCvx(medication)) {
+    throw INVALID_INPUT_ERROR(
+      `Vaccine "${getMedicationName(medication) ?? ''}" has no CVX code. Pick the immunization from the vaccine list.`
+    );
+  }
 
   const transactionRequests: BatchInputRequest<FhirResource>[] = [
     {
@@ -248,7 +276,6 @@ export function validateRequestParameters(
 
   if (['administered', 'administered-partly'].includes(type)) {
     if (!administrationDetails?.mvx) missingFields.push('administrationDetails.mvx');
-    if (!administrationDetails?.cvx) missingFields.push('administrationDetails.cvx');
     if (!administrationDetails?.ndc) missingFields.push('administrationDetails.ndc');
     if (!administrationDetails?.lot) missingFields.push('administrationDetails.lot');
     if (!administrationDetails?.expDate) missingFields.push('administrationDetails.expDate');

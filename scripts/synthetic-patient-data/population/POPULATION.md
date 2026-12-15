@@ -37,6 +37,8 @@ where it left off.
    0–23); each original is backed up to `schedule-backup-<location-id>.json`:
    ```bash
    npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts
+   # if Los Angeles / New York (or their Schedules) are missing, create them first:
+   npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts --ensure-locations
    # restore later if desired:
    npx env-cmd -f packages/zambdas/.env/synth.json npx tsx fix-schedules-permissive.ts --restore
    ```

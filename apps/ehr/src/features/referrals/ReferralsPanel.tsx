@@ -4,7 +4,7 @@ import { FC, ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
+import { ReferralDiagnosis, ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { ReferralForm } from './ReferralForm';
 import { REFERRAL_ID_PARAM, referralElementId } from './referralPaths';
 import { ReferralFaxDialog, useReferralFax } from './useReferralFax';
@@ -23,6 +23,7 @@ interface ReferralsPanelProps {
   patientId?: string;
   encounterId?: string;
   appointmentId?: string;
+  diagnosisQuickPicks?: ReferralDiagnosis[];
   newReferralHeader?: ReactNode;
   children: (list: ReferralListState) => ReactNode;
 }
@@ -35,6 +36,7 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
   patientId,
   encounterId,
   appointmentId,
+  diagnosisQuickPicks,
   newReferralHeader,
   children,
 }) => {
@@ -98,6 +100,7 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
               patientId={patientId}
               encounterId={encounterId}
               appointmentId={appointmentId}
+              diagnosisQuickPicks={diagnosisQuickPicks}
               onSaved={(saved) => {
                 setAdding(false);
                 setExpandedId(saved.id);

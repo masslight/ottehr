@@ -59,7 +59,10 @@ async function main(): Promise<void> {
     services: { fhirApiUrl: FHIR_API_URL, projectApiUrl: PROJECT_API_URL },
   });
 
-  if (!encounterId) {
+  let encounter: Encounter;
+  if (encounterId) {
+    encounter = await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId });
+  } else {
     const encounters = (
       await oystehr.fhir.search<Encounter>({
         resourceType: 'Encounter',
@@ -76,12 +79,15 @@ async function main(): Promise<void> {
       candidates.forEach((e) => console.error(`  Encounter/${e.id} (status: ${e.status})`));
       process.exit(1);
     }
-    encounterId = candidates[0].id;
+    encounter = candidates[0];
+    encounterId = encounter.id;
   }
-  console.log(`Using Encounter/${encounterId}`);
+  const patientId = encounter.subject?.reference?.split('/')[1];
+  if (!patientId) throw new Error(`Encounter/${encounterId} has no patient`);
+  console.log(`Using Encounter/${encounterId} for Patient/${patientId}`);
 
   // Same call sign-appointment makes when shouldUseOttehrBilling() is true.
-  const result = await oystehr.zambda.execute({ id: 'create-billing-claim-task', encounterId });
+  const result = await oystehr.zambda.execute({ id: 'create-billing-claim-task', encounterId, patientId });
   console.log('create-billing-claim-task response:', JSON.stringify(result.output ?? result, null, 2));
 }
 

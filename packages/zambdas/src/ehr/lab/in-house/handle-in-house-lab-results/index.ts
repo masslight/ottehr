@@ -37,7 +37,9 @@ import {
   checkIfReflexIsTriggered,
   extractAbnormalValueSetValues,
   extractQuantityRange,
+  hasQuantityRange,
 } from 'utils/lib/helpers/in-house-labs';
+import { Secrets } from 'utils/lib/secrets';
 import { NonNormalResult } from 'utils/lib/types/api/lab';
 import {
   ABNORMAL_OBSERVATION_INTERPRETATION,
@@ -58,9 +60,11 @@ import {
   EntryMode,
   HandleInHouseLabResultsZambdaOutput,
   LabComponentValueSetConfig,
+  QuantityRange,
   ResultEntryInput,
 } from 'utils/lib/types/data/in-house/in-house.types';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { createInHouseLabResultPDF } from '../../../../shared/pdf/labs-results-form-pdf';
@@ -71,6 +75,7 @@ import { ZambdaInput } from '../../../../shared/types/common';
 import {
   getInHouseLabTestUrlAndVersionForADFromServiceRequest,
   getRelatedServiceRequests,
+  makeInHouseObservationCode,
   provenanceIsInHouseLabResultEntry,
 } from '../../shared/in-house-labs';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -88,9 +93,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.log('token', m2mToken);
 
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
-  const curUserPractitionerId = await getMyPractitionerId(userToken, secrets);
 
   const {
+    curUserPractitionerId,
     serviceRequest,
     encounter,
     patient,
@@ -104,7 +109,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     relatedServiceRequests,
     existingDiagnosticReport,
     resultEntryMode,
-  } = await getInHouseLabResultResources(serviceRequestId, curUserPractitionerId, oystehr);
+  } = await getInHouseLabResultResources(serviceRequestId, userToken, secrets, oystehr);
 
   const currentUserPractitionerName = getFullestAvailableName(currentUserPractitioner);
   const attendingPractitionerName = getFullestAvailableName(attendingPractitioner);
@@ -190,9 +195,11 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
 const getInHouseLabResultResources = async (
   serviceRequestId: string,
-  curUserPractitionerId: string,
+  userToken: string,
+  secrets: Secrets | null,
   oystehr: Oystehr
 ): Promise<{
+  curUserPractitionerId: string;
   serviceRequest: ServiceRequest;
   encounter: Encounter;
   patient: Patient;
@@ -207,8 +214,9 @@ const getInHouseLabResultResources = async (
   existingDiagnosticReport: DiagnosticReport | undefined;
   resultEntryMode: EntryMode;
 }> => {
-  const labOrderResources = (
-    await oystehr.fhir.search<
+  const [curUserPractitionerIdResult, labOrderResourcesBundleResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, secrets),
+    oystehr.fhir.search<
       ServiceRequest | Patient | Encounter | Specimen | Task | Schedule | Location | DiagnosticReport
     >({
       resourceType: 'ServiceRequest',
@@ -261,8 +269,10 @@ const getInHouseLabResultResources = async (
           value: 'DiagnosticReport:based-on',
         },
       ],
-    })
-  ).unbundle();
+    }),
+  ]);
+  const curUserPractitionerId = settledValueOrThrow(curUserPractitionerIdResult);
+  const labOrderResources = settledValueOrThrow(labOrderResourcesBundleResult).unbundle();
 
   console.log('labOrderResources', JSON.stringify(labOrderResources));
 
@@ -404,6 +414,7 @@ const getInHouseLabResultResources = async (
   }
 
   return {
+    curUserPractitionerId,
     serviceRequest,
     encounter,
     patient,
@@ -557,12 +568,15 @@ const makeObservationPostRequests = (
   nonNormalResultRecorded: NonNormalResult[];
   reflexTestTriggered: Extension | undefined;
 } => {
-  if (!activityDefinition.code) throw new Error('activityDefinition.code is missing and is required');
+  const testCode = activityDefinition.code;
+
+  if (!testCode) throw new Error('activityDefinition.code is missing and is required');
 
   const activityDefContained = activityDefinition.contained;
+
   if (!activityDefContained) throw new Error('activityDefinition.contained is missing and is required');
 
-  const obsConfig: Observation = {
+  const obsConfig: Omit<Observation, 'code'> = {
     resourceType: 'Observation',
     basedOn: [
       {
@@ -581,7 +595,6 @@ const makeObservationPostRequests = (
         display: curUser.name,
       },
     ],
-    code: activityDefinition.code,
   };
 
   const obsRefs: Reference[] = [];
@@ -608,6 +621,7 @@ const makeObservationPostRequests = (
     }
     const obsFinalConfig: Observation = {
       ...obsConfig,
+      code: makeInHouseObservationCode(testCode, obsDef),
       ...obsValue,
       ...obsInterpretation,
       extension: [
@@ -618,7 +632,7 @@ const makeObservationPostRequests = (
       ],
     };
 
-    reflexTestTriggered = checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
+    reflexTestTriggered ??= checkIfReflexIsTriggered(activityDefinition, obsFinalConfig);
 
     const request: BatchInputPostRequest<Observation> = {
       method: 'POST',
@@ -641,7 +655,7 @@ const getObsDefFromActivityDef = (obsDefId: string, activityDefContained: FhirRe
   return obsDef as ObservationDefinition;
 };
 
-const formatObsValueAndInterpretation = (
+export const formatObsValueAndInterpretation = (
   dataEntry: string,
   obsDef: ObservationDefinition,
   activityDefContained: FhirResource[]
@@ -674,9 +688,7 @@ const formatObsValueAndInterpretation = (
       obsValue,
       range
     );
-    const obsInterpretation = {
-      interpretation: [interpretationCodeableConcept],
-    };
+    const obsInterpretation = interpretationCodeableConcept ? { interpretation: [interpretationCodeableConcept] } : {};
     return { obsValue, obsInterpretation, nonNormalResult };
   }
 
@@ -716,18 +728,14 @@ const formatObsValueAndInterpretation = (
 
 const determineQuantInterpretation = (
   obsValue: { valueQuantity: Quantity } | { valueString: string },
-  range: {
-    low: number;
-    high: number;
-    unit: string;
-    precision?: number;
-  }
-): { interpretation: CodeableConcept; nonNormalResult?: NonNormalResult } => {
+  range: QuantityRange
+): { interpretation?: CodeableConcept; nonNormalResult?: NonNormalResult } => {
   const errorMsg = `Something is malformed with this quantity observation value: ${JSON.stringify(obsValue)}`;
 
   if ('valueQuantity' in obsValue) {
     const entry = obsValue.valueQuantity.value;
     if (entry === undefined) throw new Error(errorMsg);
+    if (!hasQuantityRange(range)) return { nonNormalResult: NonNormalResult.Neutral };
     if (entry > range.high || entry < range.low) {
       return { interpretation: ABNORMAL_OBSERVATION_INTERPRETATION, nonNormalResult: NonNormalResult.Abnormal };
     } else {

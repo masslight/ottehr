@@ -1,7 +1,7 @@
 import { join } from 'path';
 import { PDFPage } from 'pdf-lib';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
-import { VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { NOTE_TYPE, NoteDTO, VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { GetChartDataResponse } from 'utils/lib/types/api/chart-data/get-chart-data.types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clinicalDocumentAssetPaths, createClinicalDocumentStyles } from '../../src/shared/pdf/clinical-document-theme';
@@ -13,10 +13,12 @@ import {
 import { PdfData, VitalsDataInDischargeSummary } from '../../src/shared/pdf/types';
 import { AllChartData } from '../../src/shared/pdf/visit-details-pdf/types';
 
-const chartWith = (vitalsObservations: VitalsObservationDTO[]): AllChartData => ({
+const chartWith = (vitalsObservations: VitalsObservationDTO[], notes: NoteDTO[] = []): AllChartData => ({
   chartData: { patientId: 'patient-1' } as GetChartDataResponse,
-  additionalChartData: { patientId: 'patient-1', vitalsObservations } as GetChartDataResponse,
+  additionalChartData: { patientId: 'patient-1', vitalsObservations, notes } as GetChartDataResponse,
 });
+
+const note = (type: NOTE_TYPE, text: string): NoteDTO => ({ type, text }) as NoteDTO;
 
 const at = (time: string): string => `2026-10-30T${time}:00.000Z`;
 const timezone = 'America/New_York';
@@ -105,6 +107,22 @@ describe('discharge summary vitals', () => {
     });
   });
 
+  it('includes the vitals notes and no other notes', () => {
+    const { vitals } = composeVitalsForDischargeSummary({
+      timezone,
+      allChartData: chartWith(
+        [],
+        [
+          note(NOTE_TYPE.VITALS, 'Rechecked after rest'),
+          note(NOTE_TYPE.ALLERGY, 'Not a vitals note'),
+          note(NOTE_TYPE.VITALS, 'Patient anxious'),
+        ]
+      ),
+    });
+
+    expect(vitals.notes).toEqual(['Rechecked after rest', 'Patient anxious']);
+  });
+
   it('is titled Discharge Vitals', () => {
     expect(createVitalsSectionForDischargeSummary().title).toBe('Discharge Vitals');
   });
@@ -136,14 +154,15 @@ describe('discharge summary vitals layout', () => {
 
   const renderVitals = async (
     observations: VitalsObservationDTO[] = layoutReadings,
-    visit: { birthDate?: string; visitStart?: string } = {}
+    visit: { birthDate?: string; visitStart?: string } = {},
+    notes: NoteDTO[] = []
   ): Promise<Map<string, { x: number; y: number }>> => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const drawText = vi.spyOn(PDFPage.prototype, 'drawText');
     const data: PdfData & { vitals: VitalsDataInDischargeSummary } = {
       vitals: composeVitalsForDischargeSummary({
-        allChartData: chartWith(observations),
+        allChartData: chartWith(observations, notes),
         timezone,
         ...visit,
       }),
@@ -179,6 +198,38 @@ describe('discharge summary vitals layout', () => {
     expect(dotHeading.x).toBe(temp.x);
     expect(dotHeading.y).toBeLessThan(vision.y);
     expect(drawn.get('Horizontal Field of Vision – Left: 85 degrees')?.x).toBe(temp.x);
+  });
+
+  it('prints the vitals notes from the left margin below the vitals', async () => {
+    const drawn = await renderVitals(layoutReadings, {}, [note(NOTE_TYPE.VITALS, 'Rechecked after rest')]);
+    const temp = drawn.get('Temp: ')!;
+    const notesHeading = drawn.get('Vitals notes')!;
+    const noteText = drawn.get('Rechecked after rest')!;
+
+    expect(notesHeading.x).toBe(temp.x);
+    expect(notesHeading.y).toBeLessThan(drawn.get('Horizontal Field of Vision – Left: 85 degrees')!.y);
+    expect(noteText.x).toBe(temp.x);
+    expect(noteText.y).toBeLessThan(notesHeading.y);
+  });
+
+  it('prints each line of a multi-line vitals note at the regular line spacing', async () => {
+    const drawn = await renderVitals(layoutReadings, {}, [
+      note(NOTE_TYPE.VITALS, 'First line\nSecond line'),
+      note(NOTE_TYPE.VITALS, 'Next note'),
+    ]);
+    const first = drawn.get('First line')!;
+    const second = drawn.get('Second line')!;
+    const next = drawn.get('Next note')!;
+
+    expect(first.y - second.y).toBeCloseTo(second.y - next.y);
+  });
+
+  it('prints the section for vitals notes without any vitals', async () => {
+    const drawn = await renderVitals([], {}, [note(NOTE_TYPE.VITALS, 'Patient declined vitals')]);
+
+    expect(drawn.has('Discharge Vitals ')).toBe(true);
+    expect(drawn.has('Patient declined vitals')).toBe(true);
+    expect(drawn.has('Temp: ')).toBe(false);
   });
 
   it('prints Head circumference directly below Height, above BMI', async () => {

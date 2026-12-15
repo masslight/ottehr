@@ -1,15 +1,7 @@
 import { Alert, Box, Button, Paper, Typography } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridRenderCellParams,
-  GridToolbarColumnsButton,
-  GridToolbarContainer,
-  GridToolbarDensitySelector,
-  GridToolbarFilterButton,
-  useGridApiRef,
-} from '@mui/x-data-grid-pro';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableApi, DataTableCellParams, DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { ValueFormat } from 'utils/lib/types/adhoc/generation/runtime-scope.catalog';
 import type { AdHocLinkRoute } from 'utils/lib/types/adhoc/sandbox/events';
 import { MAX_EXPORT_CSV_LENGTH } from 'utils/lib/types/adhoc/sandbox/limits';
@@ -81,7 +73,7 @@ interface GridRow extends Record<string, unknown> {
 // values (rows are already typed; no string re-parsing). A `links` entry turns a column's cells
 // into whitelisted navigation events via <Link>.
 export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }: TableProps): React.ReactElement {
-  const apiRef = useGridApiRef();
+  const apiRef = useRef<DataTableApi>(null);
   const [exportTooLarge, setExportTooLarge] = useState(false);
   const linkByField = useMemo(() => {
     const m = new Map<string, TableLink>();
@@ -112,7 +104,7 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
         return value == null || typeof value === 'number';
       });
 
-    const gridColumns: GridColDef[] = fields.map((field) => {
+    const gridColumns: DataTableColumn[] = fields.map((field) => {
       const cfg = configByField.get(field);
       const namedFormat = namedFormatOf(cfg);
       const numeric = isNumeric(field) && !namedFormat;
@@ -131,8 +123,7 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
               valueFormatter: (value: unknown) => exactNumberText(value),
             }
           : { valueGetter: (_value: unknown, row: Record<string, unknown>) => cellText(cellValue(field, row)) }),
-        display: 'flex',
-        renderCell: (params: GridRenderCellParams) => {
+        renderCell: (params: DataTableCellParams) => {
           const raw = cellValue(field, params.row);
           if (React.isValidElement(raw)) return raw;
           const display = namedFormat ? formatValue(raw, namedFormat) : cellText(raw);
@@ -166,7 +157,7 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
   }, [columns, rows, linkByField]);
 
   const handleExport = useCallback((): void => {
-    const csv = apiRef.current.getDataAsCsv();
+    const csv = apiRef.current?.getDataAsCsv();
     if (!csv) return;
     // Refuse oversized exports here (before the postMessage) — that's what the shared limit is for.
     if (csv.length > MAX_EXPORT_CSV_LENGTH) {
@@ -181,23 +172,6 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
         .slice(0, 100) || 'report';
     sendFrameEvent({ event: 'exportData', filename: `${base}.csv`, csv });
   }, [apiRef, title]);
-
-  const Toolbar = useMemo(
-    () =>
-      function ToolbarInner(): React.ReactElement {
-        return (
-          <GridToolbarContainer>
-            <GridToolbarColumnsButton />
-            <GridToolbarFilterButton />
-            <GridToolbarDensitySelector />
-            <Button size="small" onClick={handleExport}>
-              Export CSV
-            </Button>
-          </GridToolbarContainer>
-        );
-      },
-    [handleExport]
-  );
 
   return (
     <Box sx={{ mb: 1 }}>
@@ -216,7 +190,8 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
       <Paper variant="outlined" sx={{ width: '100%' }}>
         {/* Known limitation: the filter/columns panels render in a portal inside the frame and can
             be clipped by the frame's height near the bottom of a short report. */}
-        <DataGridPro
+        <DataTable
+          columnMenu
           apiRef={apiRef}
           aria-label={title}
           autoHeight
@@ -224,15 +199,19 @@ export function Table({ rows, columns, links, title, pageSize = 25, onRowClick }
           columns={gridColumns}
           rows={gridRows}
           initialState={{ density: 'compact', pagination: { paginationModel: { pageSize } } }}
-          pagination
           pageSizeOptions={[10, 25, 50, 100]}
-          slots={{ toolbar: Toolbar }}
-          disableRowSelectionOnClick
-          onRowClick={onRowClick ? (params) => onRowClick(params.row as Record<string, unknown>) : undefined}
-          sx={{
-            '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600 },
-            ...(onRowClick ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
+          toolbar={{
+            columns: true,
+            filters: true,
+            density: true,
+            actions: (
+              <Button size="small" onClick={handleExport}>
+                Export CSV
+              </Button>
+            ),
           }}
+          onRowClick={onRowClick ? (params) => onRowClick(params.row as Record<string, unknown>) : undefined}
+          sx={{ '& .DataTable-columnHeaderTitle': { fontWeight: 600 } }}
         />
       </Paper>
     </Box>

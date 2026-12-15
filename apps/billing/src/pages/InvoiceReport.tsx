@@ -1,11 +1,11 @@
 import { ArrowBack as ArrowBackIcon } from '@mui/icons-material';
 import { Alert, Box, Button, ButtonBase, Chip, Link, Stack, Tab, Tabs, Typography } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useMemo, useState } from 'react';
 import { Chart } from 'react-google-charts';
 import { useNavigate } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import {
   GetBillingInvoiceReportResponse,
@@ -14,7 +14,7 @@ import {
 } from 'utils/lib/types/data/billing/billing.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { getBillingInvoiceReport } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { CardActionHint } from '../components/CardActionHint';
 import { ReportStatusBar } from '../components/ReportStatusBar';
 import { useBillingReport } from '../hooks/useBillingReport';
@@ -78,7 +78,7 @@ const stripeInvoiceUrl = (row: InvoiceReportRow): string =>
     .filter(Boolean)
     .join('/');
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'patientName',
     headerName: 'Patient',
@@ -87,7 +87,6 @@ const columns: GridColDef[] = [
     valueGetter: (_value, row: InvoiceReportRow) => {
       return row.patientName || row.customerName || '—';
     },
-    display: 'flex',
     renderCell: ({ row }) => {
       const invoiceRow = row as InvoiceReportRow;
       const name = invoiceRow.patientName || invoiceRow.customerName;
@@ -110,7 +109,6 @@ const columns: GridColDef[] = [
     field: 'invoiceNumber',
     headerName: 'Invoice',
     width: 170,
-    display: 'flex',
     renderCell: ({ row }) => {
       const invoiceRow = row as InvoiceReportRow;
       const label = invoiceRow.invoiceNumber || invoiceRow.stripeInvoiceId;
@@ -125,7 +123,6 @@ const columns: GridColDef[] = [
     field: 'category',
     headerName: 'Status',
     width: 230,
-    display: 'flex',
     renderCell: ({ row }) => {
       const invoiceRow = row as InvoiceReportRow;
       const meta = CATEGORY_META[invoiceRow.category];
@@ -151,7 +148,6 @@ const columns: GridColDef[] = [
     field: 'visitDate',
     headerName: 'Visit',
     width: 120,
-    display: 'flex',
     renderCell: ({ row }) => {
       const invoiceRow = row as InvoiceReportRow;
       if (!invoiceRow.visitDate) return '—';
@@ -191,14 +187,13 @@ const columns: GridColDef[] = [
 ];
 
 // same grid, but the delinquency category column swapped for age bucket + days past due (no payment error)
-const agingColumns: GridColDef[] = [
+const agingColumns: DataTableColumn[] = [
   ...columns.filter((column) => column.field !== 'category' && column.field !== 'lastPaymentError'),
 ];
 agingColumns.splice(2, 0, {
   field: 'agingBucket',
   headerName: 'Age',
   width: 130,
-  display: 'flex',
   renderCell: ({ row }) => {
     const bucket = AGING_BUCKETS.find((candidate) => candidate.key === row.agingBucket);
     if (!bucket) return '—';
@@ -555,20 +550,16 @@ export default function InvoiceReport(): ReactElement {
 
           {/* fixed height so switching filters never shrinks the page and jumps the scroll */}
           <Box sx={{ height: 640 }}>
-            <DataGridPro
+            <BillingDataTable
               // remount on filter change so pagination resets to the first page
               key={agingFilter}
               rows={filteredAgingRows}
               getRowId={(row) => `${row.stripeAccountId}|${row.stripeInvoiceId}`}
               columns={agingColumns}
               loading={loading}
-              disableRowSelectionOnClick
-              disableColumnMenu
               pagination
               initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
               pageSizeOptions={[25, 50, 100]}
-              sx={dataGridSx}
-              slots={dataGridSlots()}
             />
           </Box>
         </>
@@ -638,20 +629,16 @@ export default function InvoiceReport(): ReactElement {
 
           {/* fixed height so switching filters never shrinks the page and jumps the scroll */}
           <Box sx={{ height: 640 }}>
-            <DataGridPro
+            <BillingDataTable
               // remount on filter change so pagination resets to the first page
               key={categoryFilter}
               rows={filteredRows}
               getRowId={(row) => `${row.stripeAccountId}|${row.stripeInvoiceId}`}
               columns={columns}
               loading={loading}
-              disableRowSelectionOnClick
-              disableColumnMenu
               pagination
               initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
               pageSizeOptions={[25, 50, 100]}
-              sx={dataGridSx}
-              slots={dataGridSlots()}
             />
           </Box>
         </>

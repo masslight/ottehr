@@ -1,0 +1,82 @@
+{
+  "id": "telemed-call-rcm/VideoControls.endCall",
+  "status": "ok",
+  "title": "End video call confirmation",
+  "source": "apps/ehr/src/features/visits/telemed/components/appointment/VideoControls.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Virtual visit → video call window → red \"end call\" button",
+  "route": "/in-person/appt-1/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "VideoControls rendered in the real Chime provider stack without a joined meeting.",
+  "shot": "telemed-call-rcm__VideoControls.endCall.png",
+  "full": "telemed-call-rcm__VideoControls.endCall.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 224,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Do you want to end video call with the patient?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "End Video Call"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "End Video Call",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 293
+      }
+    ]
+  },
+  "unmatched": [
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153"
+  ]
+}

@@ -3,7 +3,6 @@ import ScannerIcon from '@mui/icons-material/Scanner';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { Box, debounce, GridLegacy as Grid, IconButton, Stack, TextField, Typography, useTheme } from '@mui/material';
-import { GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -23,6 +22,7 @@ import {
   useGetPatientDocs,
 } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { isSyntheticFolderId } from 'utils/lib/types/data/custom-folder.types';
 import { describeIncompleteArchive, isSingleFileDownload, makeDocumentsZipFileName } from './documentsZip';
@@ -126,9 +126,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const [uploadMode, setUploadMode] = useState<UploadDocumentMode | null>(null);
   const [pendingSelectInternalName, setPendingSelectInternalName] = useState<string | null>(null);
   const [documentIdToSend, setDocumentIdToSend] = useState<string | null>(null);
-  const [selectedDocumentIds, setSelectedDocumentIds] = useState<GridRowSelectionModel>(
-    picker?.initialSelectedIds ?? []
-  );
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<DataTableRowId[]>(picker?.initialSelectedIds ?? []);
   const { downloadDocumentsZip, isDownloading: isDownloadingDocuments } = useDownloadDocumentsZip();
 
   const [seenDocuments, setSeenDocuments] = useState<ReadonlyMap<string, PatientDocumentInfo>>(new Map());
@@ -546,7 +544,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
           onUploaded={handleUploaded}
         />
       )}
-      <SendDocumentsDialog controller={sendDocumentsController} title="Send Document" />
+      <SendDocumentsDialog controller={sendDocumentsController} title="Send document" />
     </Stack>
   );
 };

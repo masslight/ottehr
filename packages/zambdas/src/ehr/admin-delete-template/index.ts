@@ -5,6 +5,7 @@ import { List } from 'fhir/r4b';
 import { patchWithOptimisticLock } from 'utils/lib/fhir/helpers';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { AdminDeleteTemplateInput } from 'utils/lib/types/data/admin-template.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -50,15 +51,19 @@ const performEffect = async (
 ): Promise<{ message: string }> => {
   const { templateId } = validatedInput;
 
-  const templateList = await oystehr.fhir.get<List>({
-    resourceType: 'List',
-    id: templateId,
-  });
+  const [templateListResult, holderListResult] = await Promise.allSettled([
+    oystehr.fhir.get<List>({
+      resourceType: 'List',
+      id: templateId,
+    }),
+    findHolderList(oystehr),
+  ]);
+  const templateList = settledValueOrThrow(templateListResult);
 
   verifyIsTemplate(templateList, templateId);
 
   // Remove the template reference from the holder list.
-  const holderList = await findHolderList(oystehr);
+  const holderList = settledValueOrThrow(holderListResult);
 
   if (holderList?.id) {
     const holderId = holderList.id;

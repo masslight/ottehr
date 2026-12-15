@@ -1378,6 +1378,7 @@ function buildClaim(resources: ClaimResources): Claim {
 // In-house medication dose units mapped to X12 drug quantity unit codes; the rest are counted as units.
 const DRUG_UNIT_CODE_BY_MEDICATION_UNIT: Partial<Record<MedicationUnitOptions, DrugUnitCode>> = {
   mg: 'ME',
+  mcg: 'ME', // X12 has no mcg code; the quantity is converted to mg
   ml: 'ML',
   cc: 'ML',
   g: 'GR',
@@ -1421,7 +1422,7 @@ export function getProcedureDrug(
   const dosage = storedDosage && Number.isFinite(storedDosage.dose) && storedDosage.dose > 0 ? storedDosage : undefined;
   return {
     ndc: ndcToDigits(ndc),
-    quantity: dosage?.dose ?? 1,
+    quantity: dosage ? (dosage.units === 'mcg' ? dosage.dose / 1000 : dosage.dose) : 1,
     units: (dosage && DRUG_UNIT_CODE_BY_MEDICATION_UNIT[dosage.units]) ?? 'UN',
   };
 }

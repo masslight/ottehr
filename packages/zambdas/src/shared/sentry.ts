@@ -14,6 +14,7 @@ import {
 import { APIGatewayProxyResult, Context, Handler } from 'aws-lambda';
 import { parseCommaSeparatedTags } from 'utils/lib/helpers/parseCommaSeparatedTags';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { withExecutionRoleToken } from './invocation-token';
 import { topLevelCatch } from './lambda';
 import { truncateForLog } from './logging';
 import { ZambdaInput } from './types/common';
@@ -115,8 +116,6 @@ export function wrapHandler(
   options: WrapHandlerOptions = {}
 ): Handler<ZambdaInput, APIGatewayProxyResult> {
   return async (input: ZambdaInput, context?: Context): Promise<APIGatewayProxyResult> => {
-    // Respond as soon as the handler settles instead of waiting for open sockets and timers to drain.
-    if (context) context.callbackWaitsForEmptyEventLoop = false;
     configSentry(zambdaName, input.secrets);
     logInputBody(input.body, Boolean(options.redactInputBody));
 
@@ -137,7 +136,14 @@ export function wrapHandler(
             },
             async () => {
               try {
-                return await handler(input, isLambdaContext(context) ? context : undefined);
+                // Deployed, say which credential the zambda's own calls ran under: without a role token they fall
+                // back to the shared M2M client, which is far more privileged and otherwise looks the same.
+                if (isLambdaContext(context)) {
+                  console.log(`credentials: ${input.accessToken ? 'execution role' : 'shared M2M client'}`);
+                }
+                return await withExecutionRoleToken(input.accessToken, () =>
+                  handler(input, isLambdaContext(context) ? context : undefined)
+                );
               } catch (error) {
                 console.error(`Error in handler for ${zambdaName}:`, error);
                 return topLevelCatch(zambdaName, error, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));

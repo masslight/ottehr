@@ -1,0 +1,27 @@
+{
+  "id": "features-b/VaccineDetailsCard.notAdministered.validation",
+  "status": "error",
+  "title": "Mark immunization order as not administered (validation error)",
+  "source": "apps/ehr/src/features/immunization/components/AdministrationConfirmationDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person chart → Immunization → Vaccine details → \"Not Administered\" (same layout for \"Partly Administered\")",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "route": "/in-person/appt-1/immunization/vaccine-details",
+  "routePath": "/in-person/:id/immunization/vaccine-details",
+  "error": "Unable to find an element with the text: Order not administered. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-bf7wlp\"\n    >\n      <div\n        class=\"MuiBox-root css-175rs5y\"\n      >\n        <div\n          class=\"MuiStack-root css-10kbc59-MuiStack-root\"\n          style=\"padding: 24px;\"\n        >\n          <h3\n            class=\"MuiTypography-root MuiTypography-body1 css-24v24m-MuiTypography-root\"\n          >\n            Order\n          </h3>\n          <div\n            class=\"MuiBox-root css-1t24lew\"\n          >\n            <div\n              class=\"MuiBox-root css-1u5a5a5\"\n            >\n              <div\n                class=\"MuiTypography-root MuiTypography-body1 css-1guffov-MuiTypography-root\"\n              >\n                <span\n                  class=\"MuiBox-root css-0\"\n                >\n                  <span\n                    class=\"MuiBox-root css-18e55wr\"\n                  >\n                    <span\n                      aria-expanded=\"false\"\n                      aria-haspopup=\"dialog\"\n                      aria-label=\"immunization: Influenza, seasonal, injectable, preservative free\"\n                      class=\"MuiBox-root css-2oq61h\"\n                      data-testid=\"order-vaccine-vaccine\"\n          ",
+  "logs": [
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"encounterNotes\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"history\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"screening\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"exam\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"assessment\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"plan\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"notes\",\"{\\\"types\\\":[\\\"addendum\\\",\\\"allergy\\\",\\\"hospitalization\\\",\\\"intake\\\",\\\"intake-medication\\\",\\\"medical-condition\\\",\\\"medication\\\",\\\"screening\\\",\\\"surgical-history\\\",\\\"vitals\\\"]}\"]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"encounter-1\",\"aiChat\",null]",
+    "[gallery] story failed TestingLibraryElementError: Unable to find an element with the text: Order not administered. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  >\n    <div\n      c"
+  ]
+}

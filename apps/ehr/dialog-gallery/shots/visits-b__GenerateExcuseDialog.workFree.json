@@ -1,0 +1,77 @@
+{
+  "id": "visits-b/GenerateExcuseDialog.workFree",
+  "status": "ok",
+  "title": "Generate Work excuse (free text)",
+  "source": "apps/ehr/src/features/visits/shared/components/plan-tab/components/GenerateExcuseDialogContainer.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Visit → Plan tab → School / Work Excuse card → generate",
+  "route": "/in-person/appt-1/review-and-sign",
+  "routePath": "/in-person/:id/*",
+  "notes": "Shell (title, dividers, Cancel / Generate Note) is GenerateExcuseDialogContainer.tsx; the form body is its only caller, plan-tab/components/GenerateExcuseDialog.tsx (type=\"workFree\"), rendered here for real against a mock visit (mounted once the visit has loaded, since the form reads patient/provider names at mount).",
+  "shot": "visits-b__GenerateExcuseDialog.workFree.png",
+  "full": "visits-b__GenerateExcuseDialog.workFree.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 284,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Work excuse",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Generate Note"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Generate Note",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 746
+      }
+    ]
+  },
+  "unmatched": []
+}

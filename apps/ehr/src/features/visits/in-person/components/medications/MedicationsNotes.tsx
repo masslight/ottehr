@@ -11,7 +11,7 @@ const medicationsNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'medication note',
-    editModalTitle: 'Edit Medication Note',
+    editModalTitle: 'Edit medication note',
     editModalPlaceholder: 'Medication Note',
   },
 };

@@ -312,6 +312,16 @@ describe('getOrCreateReferralForm reuse of the stored form', () => {
     expect(mockCreateReferralFormPDF).toHaveBeenCalledTimes(2);
   });
 
+  it('draws again a form drawn by the previous template, which had no diagnosis, prior authorization or signature credentials', async () => {
+    const world = initialWorld();
+    serve(world, storedForm(makeOrderFormVersion(REFERRAL_FORM_TEMPLATE_VERSION - 1, sourcesOf(world))));
+
+    const form = await runFull();
+
+    expect(form.z3Url).toBe('z3://referrals/new.pdf');
+    expect(mockCreateReferralFormPDF).toHaveBeenCalledTimes(1);
+  });
+
   it('draws again a form stored before the layout was versioned, which was keyed on the ServiceRequest alone', async () => {
     const world = initialWorld();
     serve(world, storedForm(`ServiceRequest/${REFERRAL_ID}@7`));

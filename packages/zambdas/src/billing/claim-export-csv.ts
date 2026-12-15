@@ -1,110 +1,60 @@
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
 import {
-  CLAIM_STATUS_FIELDS,
+  CLAIM_STATUS_FIELDS_BY_KEY,
+  ClaimStatusFieldKey,
   formatAntCaseString,
   formatClaimStatusValue,
 } from 'utils/lib/types/data/billing/claim-status';
+import { CLAIMS_LIST_COLUMNS_BY_ID, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
 import { roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
 
-interface ClaimExportColumn {
-  header: string;
-  value: (claim: BillingClaimItem) => string;
-}
+// How the claims export writes each claims list column. The header is the column's label, so the
+// CSV reads like the list it was exported from.
+
+type ClaimExportValue = (claim: BillingClaimItem) => string;
 
 const money = (amount: number): string => roundNumberToDecimalPlaces(amount, 2).toFixed(2);
 
-export const CLAIM_EXPORT_COLUMNS: ClaimExportColumn[] = [
-  {
-    header: 'Claim ID',
-    value: (claim) => claim.id,
-  },
-  {
-    header: 'Patient Name',
-    value: (claim) => claim.patientName,
-  },
-  {
-    header: 'Patient DOB',
-    value: (claim) => claim.patientDob,
-  },
-  {
-    header: 'Service Date',
-    value: (claim) => claim.serviceDate,
-  },
-  {
-    header: 'Payer Name',
-    value: (claim) => claim.payerName,
-  },
-  {
-    header: 'Payer ID',
-    value: (claim) => claim.payerId,
-  },
-  {
-    header: 'Non-insurance Organization',
-    value: (claim) => claim.nonInsurancePayerName,
-  },
-  {
-    header: 'Member ID',
-    value: (claim) => claim.memberId,
-  },
-  ...CLAIM_STATUS_FIELDS.map((field) => ({
-    header: field.label,
-    value: (claim: BillingClaimItem) => formatClaimStatusValue(field, claim.statuses?.[field.key]),
-  })),
-  {
-    header: 'Claim Type',
-    value: (claim) => formatAntCaseString(claim.type),
-  },
-  {
-    header: 'Service',
-    value: (claim) => formatAntCaseString(claim.service),
-  },
-  {
-    header: 'Billed',
-    value: (claim) => money(claim.billed),
-  },
-  {
-    header: 'Allowed',
-    value: (claim) => money(claim.allowed),
-  },
-  {
-    header: 'Insurance Paid',
-    value: (claim) => money(claim.insurancePaid),
-  },
-  {
-    header: 'Patient Resp',
-    value: (claim) => (claim.patientResp === null ? '' : money(claim.patientResp)),
-  },
-  {
-    header: 'Patient Paid',
-    value: (claim) => money(claim.patientPaid),
-  },
-  {
-    header: 'Claim Balance',
-    value: (claim) => money(claim.claimBalance),
-  },
-  {
-    header: 'Adjudicated',
-    value: (claim) => (claim.adjudicated ? 'Yes' : 'No'),
-  },
-  {
-    header: 'Facility',
-    value: (claim) => claim.facility,
-  },
-  {
-    header: 'Provider',
-    value: (claim) => claim.renderingProvider,
-  },
-  {
-    header: 'Responsible Party',
-    value: (claim) => claim.responsibleParty,
-  },
-  {
-    header: 'Tags',
-    value: (claim) => (claim.tags ?? []).join('; '),
-  },
-];
+const status =
+  (key: ClaimStatusFieldKey): ClaimExportValue =>
+  (claim) =>
+    formatClaimStatusValue(CLAIM_STATUS_FIELDS_BY_KEY[key], claim.statuses?.[key]);
 
-export const CLAIM_EXPORT_HEADERS = CLAIM_EXPORT_COLUMNS.map((column) => column.header);
+const CLAIM_EXPORT_VALUES: Record<ClaimsListColumnId, ClaimExportValue> = {
+  claimId: (claim) => claim.id,
+  patientName: (claim) => claim.patientName,
+  patientDob: (claim) => claim.patientDob,
+  serviceDate: (claim) => claim.serviceDate,
+  payerName: (claim) => claim.payerName,
+  payerId: (claim) => claim.payerId,
+  nonInsurancePayerName: (claim) => claim.nonInsurancePayerName,
+  memberId: (claim) => claim.memberId,
+  arStage: status('arStage'),
+  insuranceArStatus: status('insuranceArStatus'),
+  insurancePaidStatus: status('insurancePaidStatus'),
+  adjudicationStatus: status('adjudicationStatus'),
+  patientArStatus: status('patientArStatus'),
+  patientPaidStatus: status('patientPaidStatus'),
+  nonInsuranceArStatus: status('nonInsuranceArStatus'),
+  nonInsurancePaidStatus: status('nonInsurancePaidStatus'),
+  type: (claim) => formatAntCaseString(claim.type),
+  service: (claim) => formatAntCaseString(claim.service),
+  billed: (claim) => money(claim.billed),
+  allowed: (claim) => money(claim.allowed),
+  insurancePaid: (claim) => money(claim.insurancePaid),
+  patientResp: (claim) => (claim.patientResp === null ? '' : money(claim.patientResp)),
+  patientPaid: (claim) => money(claim.patientPaid),
+  writeOffsTotal: (claim) => money(claim.writeOffsTotal),
+  claimBalance: (claim) => money(claim.claimBalance),
+  adjudicated: (claim) => (claim.adjudicated ? 'Yes' : 'No'),
+  facility: (claim) => claim.facility,
+  renderingProvider: (claim) => claim.renderingProvider,
+  responsibleParty: (claim) => claim.responsibleParty,
+  tags: (claim) => (claim.tags ?? []).join('; '),
+};
 
-export const claimExportRow = (claim: BillingClaimItem): string[] =>
-  CLAIM_EXPORT_COLUMNS.map((column) => column.value(claim));
+export const claimExportHeaders = (columns: readonly ClaimsListColumnId[]): string[] =>
+  columns.map((id) => CLAIMS_LIST_COLUMNS_BY_ID[id].label);
+
+export const claimExportRow = (claim: BillingClaimItem, columns: readonly ClaimsListColumnId[]): string[] =>
+  columns.map((id) => CLAIM_EXPORT_VALUES[id](claim));

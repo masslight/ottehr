@@ -1,6 +1,7 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Patient, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { BILLING_INVOICE_STATEMENT_TASK_IDENTIFIER_SYSTEM } from 'utils/lib/fhir/billing-invoice';
 import { getTaskResource } from 'utils/lib/fhir/helpers';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
@@ -22,6 +23,7 @@ const ZAMBDA_NAME = 'create-generate-statement-task';
 interface CreateGenerateStatementTaskInput {
   encounterId: string;
   billingAppInvoice: boolean;
+  invoiceId?: string;
 }
 
 let m2mToken: string;
@@ -39,6 +41,7 @@ function validateRequestParameters(input: ZambdaInput): CreateGenerateStatementT
   return {
     encounterId,
     billingAppInvoice: body.billingAppInvoice === true,
+    invoiceId: typeof body.invoiceId === 'string' && body.invoiceId ? body.invoiceId : undefined,
   };
 }
 
@@ -69,14 +72,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     throw INVALID_INPUT_ERROR(`Appointment reference not found in Encounter/${validatedInput.encounterId}`);
   }
 
-  const patient = await oystehr.fhir.get<Patient>({
-    resourceType: 'Patient',
-    id: patientId,
-  });
-  const appointment = await oystehr.fhir.get<Appointment>({
-    resourceType: 'Appointment',
-    id: appointmentId,
-  });
+  const [patient, appointment] = await Promise.all([
+    oystehr.fhir.get<Patient>({
+      resourceType: 'Patient',
+      id: patientId,
+    }),
+    oystehr.fhir.get<Appointment>({
+      resourceType: 'Appointment',
+      id: appointmentId,
+    }),
+  ]);
 
   const patientName = getFullestAvailableName(patient);
   const appointmentDate = appointment.start
@@ -96,7 +101,18 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     input: validatedInput.billingAppInvoice ? [BILLING_APP_INVOICE_STATEMENT_INPUT] : undefined,
   };
 
-  const createdTask = await oystehr.fhir.create<Task>(task);
+  // Keyed by the billing invoice, so a retried send creates no second statement.
+  const { invoiceId } = validatedInput;
+  const createdTask = invoiceId
+    ? await oystehr.fhir.create<Task>(
+        { ...task, identifier: [{ system: BILLING_INVOICE_STATEMENT_TASK_IDENTIFIER_SYSTEM, value: invoiceId }] },
+        {
+          ifNoneExist: [
+            { name: 'identifier', value: `${BILLING_INVOICE_STATEMENT_TASK_IDENTIFIER_SYSTEM}|${invoiceId}` },
+          ],
+        }
+      )
+    : await oystehr.fhir.create<Task>(task);
 
   return {
     statusCode: 200,

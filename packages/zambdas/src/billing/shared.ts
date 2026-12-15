@@ -53,6 +53,7 @@ import {
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
   FHIR_IDENTIFIER_CODE_TAXONOMY,
+  FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
   PATIENT_BILLING_ACCOUNT_TYPE,
   WORKERS_COMP_ACCOUNT_TYPE,
@@ -102,7 +103,9 @@ import { STATE_CODES } from 'utils/lib/types/common';
 import {
   asEraClaimStatusCode,
   CLAIM_TAG_SYSTEM,
+  DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
   ERA_SOURCE,
+  ERA_TAG_SYSTEM,
   EraSource,
   ndcToDigits,
 } from 'utils/lib/types/data/billing/billing.constants';
@@ -815,12 +818,40 @@ export async function fetchDefinedTagNames(oystehr: Oystehr): Promise<Set<string
 }
 
 export async function countClaimsByTag(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  return countResourcesByTag(oystehr, 'Claim', CLAIM_TAG_SYSTEM, tagNames);
+}
+
+export async function countErasByTag(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  return countResourcesByTag(oystehr, 'PaymentReconciliation', ERA_TAG_SYSTEM, tagNames);
+}
+
+// How many claims and ERAs carry each tag; undefined when either count could not be read.
+export async function countTagUsage(oystehr: Oystehr, tagNames: string[]): Promise<Map<string, number | undefined>> {
+  const [claimCounts, eraCounts] = await Promise.all([
+    countClaimsByTag(oystehr, tagNames),
+    countErasByTag(oystehr, tagNames),
+  ]);
+  return new Map(
+    tagNames.map((name) => {
+      const claims = claimCounts.get(name);
+      const eras = eraCounts.get(name);
+      return [name, claims === undefined || eras === undefined ? undefined : claims + eras];
+    })
+  );
+}
+
+async function countResourcesByTag(
+  oystehr: Oystehr,
+  resourceType: 'Claim' | 'PaymentReconciliation',
+  tagSystem: string,
+  tagNames: string[]
+): Promise<Map<string, number | undefined>> {
   const counts = new Map<string, number | undefined>();
   if (tagNames.length === 0) return counts;
 
   const requests: BatchInputGetRequest[] = tagNames.map((name) => ({
     method: 'GET',
-    url: `Claim?_tag=${CLAIM_TAG_SYSTEM}|${name}&_total=accurate&_count=0`,
+    url: `${resourceType}?_tag=${tagSystem}|${name}&_total=accurate&_count=0`,
   }));
 
   const batchResult = await oystehr.fhir.batch<FhirResource>({ requests });
@@ -831,6 +862,13 @@ export async function countClaimsByTag(oystehr: Oystehr, tagNames: string[]): Pr
   });
 
   return counts;
+}
+
+// The names of the tags applied to an ERA.
+export function getEraTagNames(era: PaymentReconciliation): string[] {
+  return (era.meta?.tag ?? [])
+    .filter((tag) => tag.system === ERA_TAG_SYSTEM && tag.code)
+    .map((tag) => tag.code as string);
 }
 
 // A claim's billable period spans its service lines: the earliest service start and the latest
@@ -2146,6 +2184,7 @@ export function mapProvider(resource: Practitioner | Organization): BillingProvi
     addressParts: toAddressParts(addr),
     renders: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_RENDERING),
     bills: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_BILLING),
+    isDefaultBillingProvider: isDefaultBillingProvider(resource),
     isWorkingCopy: hasTag(resource, BILLING_WORKING_COPY_TAG.system, BILLING_WORKING_COPY_TAG.code),
     workingCopyReferenceResourceId,
   };
@@ -2341,4 +2380,39 @@ export async function getInsuranceOrdinal(
     ?.sequence;
   if (!sequence) return undefined;
   return sequence === 1 ? 'primary' : sequence === 2 ? 'secondary' : sequence === 3 ? 'tertiary' : 'quaternary';
+}
+
+export async function getAllBillingProviders(oystehr: Oystehr): Promise<(Organization | Practitioner)[]> {
+  const [orgSearchBundle, pracSearchBundle] = await Promise.all([
+    oystehr.fhir.search<Organization>({
+      resourceType: 'Organization',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+    oystehr.fhir.search<Practitioner>({
+      resourceType: 'Practitioner',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+  ]);
+  return [...orgSearchBundle.unbundle(), ...pracSearchBundle.unbundle()];
+}
+
+export function isDefaultBillingProvider(bp: Organization | Practitioner): boolean {
+  return (
+    bp.extension?.some((ext) => ext.url === DEFAULT_BILLING_PROVIDER_EXTENSION_URL && ext.valueBoolean === true) ??
+    false
+  );
 }

@@ -2,6 +2,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Communication } from 'fhir/r4b';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { GetNotesOutput } from 'utils/lib/types/api/patient-notes/patient-notes.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken, getUserToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -31,19 +32,23 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   if (taskIds) {
-    const callerId = await getMyPractitionerId(getUserToken(input), secrets);
-    const resources = await getAllFhirSearchPages<Communication>(
-      {
-        resourceType: 'Communication',
-        params: [
-          { name: 'based-on', value: taskIds.map((taskId) => `Task/${taskId}`).join(',') },
-          { name: '_tag', value: TASK_NOTE_TAG },
-          { name: 'status', value: 'completed' },
-          { name: '_sort', value: '-sent' },
-        ],
-      },
-      oystehr
-    );
+    const [callerIdResult, resourcesResult] = await Promise.allSettled([
+      getMyPractitionerId(getUserToken(input), secrets),
+      getAllFhirSearchPages<Communication>(
+        {
+          resourceType: 'Communication',
+          params: [
+            { name: 'based-on', value: taskIds.map((taskId) => `Task/${taskId}`).join(',') },
+            { name: '_tag', value: TASK_NOTE_TAG },
+            { name: 'status', value: 'completed' },
+            { name: '_sort', value: '-sent' },
+          ],
+        },
+        oystehr
+      ),
+    ]);
+    const callerId = settledValueOrThrow(callerIdResult);
+    const resources = settledValueOrThrow(resourcesResult);
     const output: GetNotesOutput = { notes: resources.map((note) => toNoteDto(note, callerId)), hasMore: false };
     return { body: JSON.stringify(output), statusCode: 200 };
   }
