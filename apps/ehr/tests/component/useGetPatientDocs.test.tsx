@@ -771,9 +771,12 @@ describe('useGetPatientDocs — downloadDocument target tab', () => {
     vi.stubGlobal('open', vi.fn());
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_url: any, init?: any) =>
-        init?.method === 'POST'
-          ? { ok: true, json: async () => ({ signedUrl: 'https://presigned.test/summary.pdf' }) }
+      // The presign goes through the SDK, which sends a Request; the file is fetched by its presigned URL.
+      vi.fn(async (input: any) =>
+        input instanceof Request
+          ? new Response(JSON.stringify({ signedUrl: 'https://presigned.test/summary.pdf' }), {
+              headers: { 'content-type': 'application/json' },
+            })
           : { ok: downloadOk, blob: async () => new Blob(['pdf'], { type: 'application/pdf' }) }
       )
     );
