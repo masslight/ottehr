@@ -13,21 +13,24 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-user/index",
-      "zip": ".dist/zips/create-user.zip"
+      "zip": ".dist/zips/create-user.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_USER/id}"
     },
     "DELETE-USER": {
       "name": "delete-user",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-user/index",
-      "zip": ".dist/zips/delete-user.zip"
+      "zip": ".dist/zips/delete-user.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_USER/id}"
     },
     "USER-ACTIVATION": {
       "name": "user-activation",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/user-activation/index",
-      "zip": ".dist/zips/user-activation.zip"
+      "zip": ".dist/zips/user-activation.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_USER_ACTIVATION/id}"
     },
     "GET-APPOINTMENTS": {
       "name": "get-appointments",
@@ -42,21 +45,24 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/incomplete-encounters-report/index",
-      "zip": ".dist/zips/incomplete-encounters-report.zip"
+      "zip": ".dist/zips/incomplete-encounters-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_INCOMPLETE_ENCOUNTERS_REPORT/id}"
     },
     "MAILED-STATEMENTS-REPORT": {
       "name": "mailed-statements-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/mailed-statements-report/index",
-      "zip": ".dist/zips/mailed-statements-report.zip"
+      "zip": ".dist/zips/mailed-statements-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MAILED_STATEMENTS_REPORT/id}"
     },
     "SYNC-MAILED-STATEMENT-STATUSES": {
       "name": "sync-mailed-statement-statuses",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/sync-mailed-statement-statuses/index",
-      "zip": ".dist/zips/sync-mailed-statement-statuses.zip"
+      "zip": ".dist/zips/sync-mailed-statement-statuses.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SYNC_MAILED_STATEMENT_STATUSES/id}"
     },
     "SYNC-MAILED-STATEMENT-STATUSES-CRON": {
       "name": "sync-mailed-statement-statuses-cron",
@@ -67,350 +73,400 @@
       "zip": ".dist/zips/sync-mailed-statement-statuses-cron.zip",
       "schedule": {
         "expression": "cron(0 6 * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_SYNC_MAILED_STATEMENT_STATUSES_CRON/id}"
     },
     "AI-ASSISTED-ENCOUNTERS-REPORT": {
       "name": "ai-assisted-encounters-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/ai-assisted-encounters-report/index",
-      "zip": ".dist/zips/ai-assisted-encounters-report.zip"
+      "zip": ".dist/zips/ai-assisted-encounters-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_ASSISTED_ENCOUNTERS_REPORT/id}"
     },
     "GET-PATIENT-FORM-RESPONSES": {
       "name": "get-patient-form-responses",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-form-responses/index",
-      "zip": ".dist/zips/get-patient-form-responses.zip"
+      "zip": ".dist/zips/get-patient-form-responses.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_FORM_RESPONSES/id}"
     },
     "SEND-PATIENT-FORM": {
       "name": "send-patient-form",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-patient-form/index",
-      "zip": ".dist/zips/send-patient-form.zip"
+      "zip": ".dist/zips/send-patient-form.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_PATIENT_FORM/id}"
     },
     "DAILY-PAYMENTS-REPORT": {
       "name": "daily-payments-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/daily-payments-report/index",
-      "zip": ".dist/zips/daily-payments-report.zip"
+      "zip": ".dist/zips/daily-payments-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DAILY_PAYMENTS_REPORT/id}"
     },
     "PRACTICE-KPIS-REPORT": {
       "name": "practice-kpis-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-kpis-report/index",
-      "zip": ".dist/zips/practice-kpis-report.zip"
+      "zip": ".dist/zips/practice-kpis-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PRACTICE_KPIS_REPORT/id}"
     },
     "VISITS-OVERVIEW-REPORT": {
       "name": "visits-overview-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visits-overview-report/index",
-      "zip": ".dist/zips/visits-overview-report.zip"
+      "zip": ".dist/zips/visits-overview-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VISITS_OVERVIEW_REPORT/id}"
     },
     "RECENT-PATIENTS-REPORT": {
       "name": "recent-patients-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/recent-patients-report/index",
-      "zip": ".dist/zips/recent-patients-report.zip"
+      "zip": ".dist/zips/recent-patients-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RECENT_PATIENTS_REPORT/id}"
     },
     "ASSIGN-PRACTITIONER": {
       "name": "assign-practitioner",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/assign-practitioner/index",
-      "zip": ".dist/zips/assign-practitioner.zip"
+      "zip": ".dist/zips/assign-practitioner.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ASSIGN_PRACTITIONER/id}"
     },
     "UNASSIGN-PRACTITIONER": {
       "name": "unassign-practitioner",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/unassign-practitioner/index",
-      "zip": ".dist/zips/unassign-practitioner.zip"
+      "zip": ".dist/zips/unassign-practitioner.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UNASSIGN_PRACTITIONER/id}"
     },
     "CHANGE-IN-PERSON-VISIT-STATUS": {
       "name": "change-in-person-visit-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/change-in-person-visit-status/index",
-      "zip": ".dist/zips/change-in-person-visit-status.zip"
+      "zip": ".dist/zips/change-in-person-visit-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CHANGE_IN_PERSON_VISIT_STATUS/id}"
     },
     "CONVERT-VISIT-TO-FOLLOW-UP": {
       "name": "convert-visit-to-follow-up",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/convert-visit-to-follow-up/index",
-      "zip": ".dist/zips/convert-visit-to-follow-up.zip"
+      "zip": ".dist/zips/convert-visit-to-follow-up.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CONVERT_VISIT_TO_FOLLOW_UP/id}"
     },
     "SIGN-APPOINTMENT": {
       "name": "sign-appointment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/sign-appointment/index",
-      "zip": ".dist/zips/sign-appointment.zip"
+      "zip": ".dist/zips/sign-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SIGN_APPOINTMENT/id}"
     },
     "UNLOCK-APPOINTMENT": {
       "name": "unlock-appointment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/unlock-appointment/index",
-      "zip": ".dist/zips/unlock-appointment.zip"
+      "zip": ".dist/zips/unlock-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UNLOCK_APPOINTMENT/id}"
     },
     "PENDING-SUPERVISOR-APPROVAL": {
       "name": "pending-supervisor-approval",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/pending-supervisor-approval/index",
-      "zip": ".dist/zips/pending-supervisor-approval.zip"
+      "zip": ".dist/zips/pending-supervisor-approval.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PENDING_SUPERVISOR_APPROVAL/id}"
     },
     "GET-CHART-SECTION": {
       "name": "get-chart-section",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-chart-section/index",
-      "zip": ".dist/zips/get-chart-section.zip"
+      "zip": ".dist/zips/get-chart-section.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CHART_SECTION/id}"
     },
     "GET-VISIT-NOTE": {
       "name": "get-visit-note",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-visit-note/index",
-      "zip": ".dist/zips/get-visit-note.zip"
+      "zip": ".dist/zips/get-visit-note.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VISIT_NOTE/id}"
     },
     "SAVE-CHART-DATA": {
       "name": "save-chart-data",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-chart-data/index",
-      "zip": ".dist/zips/save-chart-data.zip"
+      "zip": ".dist/zips/save-chart-data.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_CHART_DATA/id}"
     },
     "DELETE-CHART-DATA": {
       "name": "delete-chart-data",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-chart-data/index",
-      "zip": ".dist/zips/delete-chart-data.zip"
+      "zip": ".dist/zips/delete-chart-data.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_CHART_DATA/id}"
     },
     "GET-PATIENT-NOTES": {
       "name": "get-patient-notes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/get/index",
-      "zip": ".dist/zips/get-patient-notes.zip"
+      "zip": ".dist/zips/get-patient-notes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_NOTES/id}"
     },
     "MARK-TASK-NOTES-READ": {
       "name": "mark-task-notes-read",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/mark-read/index",
-      "zip": ".dist/zips/mark-task-notes-read.zip"
+      "zip": ".dist/zips/mark-task-notes-read.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MARK_TASK_NOTES_READ/id}"
     },
     "GET-PATIENT-NOTES-COUNT": {
       "name": "get-patient-notes-count",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/count/index",
-      "zip": ".dist/zips/get-patient-notes-count.zip"
+      "zip": ".dist/zips/get-patient-notes-count.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_NOTES_COUNT/id}"
     },
     "DELETE-PATIENT-NOTE": {
       "name": "delete-patient-note",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/delete/index",
-      "zip": ".dist/zips/delete-patient-note.zip"
+      "zip": ".dist/zips/delete-patient-note.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_PATIENT_NOTE/id}"
     },
     "CREATE-PATIENT-NOTE": {
       "name": "create-patient-note",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/create/index",
-      "zip": ".dist/zips/create-patient-note.zip"
+      "zip": ".dist/zips/create-patient-note.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_PATIENT_NOTE/id}"
     },
     "UPDATE-PATIENT-NOTE": {
       "name": "update-patient-note",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-notes/update/index",
-      "zip": ".dist/zips/update-patient-note.zip"
+      "zip": ".dist/zips/update-patient-note.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_PATIENT_NOTE/id}"
     },
     "UPLOAD-PATIENT-CONDITION-PHOTO": {
       "name": "upload-patient-condition-photo",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/upload-patient-condition-photo/index",
-      "zip": ".dist/zips/upload-patient-condition-photo.zip"
+      "zip": ".dist/zips/upload-patient-condition-photo.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPLOAD_PATIENT_CONDITION_PHOTO/id}"
     },
     "UPLOAD-DOT-VISION-DOCUMENT": {
       "name": "upload-dot-vision-document",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/upload-dot-vision-document/index",
-      "zip": ".dist/zips/upload-dot-vision-document.zip"
+      "zip": ".dist/zips/upload-dot-vision-document.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPLOAD_DOT_VISION_DOCUMENT/id}"
     },
     "MIGRATE-EXAM-DATA": {
       "name": "migrate-exam-data",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/migrate-exam-data/index",
-      "zip": ".dist/zips/migrate-exam-data.zip"
+      "zip": ".dist/zips/migrate-exam-data.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MIGRATE_EXAM_DATA/id}"
     },
     "BULK-UPDATE-INSURANCE-STATUS": {
       "name": "bulk-update-insurance-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/bulk-update-insurance-status/index",
-      "zip": ".dist/zips/bulk-update-insurance-status.zip"
+      "zip": ".dist/zips/bulk-update-insurance-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_BULK_UPDATE_INSURANCE_STATUS/id}"
     },
     "ADMIN-GET-QUICK-PICKS": {
       "name": "admin-get-quick-picks",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-get-quick-picks/index",
-      "zip": ".dist/zips/admin-get-quick-picks.zip"
+      "zip": ".dist/zips/admin-get-quick-picks.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_GET_QUICK_PICKS/id}"
     },
     "ADMIN-CREATE-QUICK-PICK": {
       "name": "admin-create-quick-pick",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-create-quick-pick/index",
-      "zip": ".dist/zips/admin-create-quick-pick.zip"
+      "zip": ".dist/zips/admin-create-quick-pick.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_CREATE_QUICK_PICK/id}"
     },
     "ADMIN-UPDATE-QUICK-PICK": {
       "name": "admin-update-quick-pick",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-update-quick-pick/index",
-      "zip": ".dist/zips/admin-update-quick-pick.zip"
+      "zip": ".dist/zips/admin-update-quick-pick.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_QUICK_PICK/id}"
     },
     "ADMIN-REMOVE-QUICK-PICK": {
       "name": "admin-remove-quick-pick",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-remove-quick-pick/index",
-      "zip": ".dist/zips/admin-remove-quick-pick.zip"
+      "zip": ".dist/zips/admin-remove-quick-pick.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_REMOVE_QUICK_PICK/id}"
     },
     "UPDATE-USER": {
       "name": "update-user",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/update-user/index",
-      "zip": ".dist/zips/update-user.zip"
+      "zip": ".dist/zips/update-user.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_USER/id}"
     },
     "INIT-TELEMED-SESSION": {
       "name": "init-telemed-session",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/init-telemed-session/index",
-      "zip": ".dist/zips/init-telemed-session.zip"
+      "zip": ".dist/zips/init-telemed-session.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_INIT_TELEMED_SESSION/id}"
     },
     "GET-USER": {
       "name": "get-user",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-user/index",
-      "zip": ".dist/zips/get-user.zip"
+      "zip": ".dist/zips/get-user.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_USER/id}"
     },
     "SAVE-PATIENT-INSTRUCTION": {
       "name": "save-patient-instruction",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-patient-instruction/index",
-      "zip": ".dist/zips/save-patient-instruction.zip"
+      "zip": ".dist/zips/save-patient-instruction.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_PATIENT_INSTRUCTION/id}"
     },
     "GET-PATIENT-INSTRUCTIONS": {
       "name": "get-patient-instructions",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-instructions/index",
-      "zip": ".dist/zips/get-patient-instructions.zip"
+      "zip": ".dist/zips/get-patient-instructions.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_INSTRUCTIONS/id}"
     },
     "DELETE-PATIENT-INSTRUCTION": {
       "name": "delete-patient-instruction",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-patient-instruction/index",
-      "zip": ".dist/zips/delete-patient-instruction.zip"
+      "zip": ".dist/zips/delete-patient-instruction.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_PATIENT_INSTRUCTION/id}"
     },
     "SAVE-FOLLOWUP-ENCOUNTER": {
       "name": "save-followup-encounter",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-followup-encounter/index",
-      "zip": ".dist/zips/save-followup-encounter.zip"
+      "zip": ".dist/zips/save-followup-encounter.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_FOLLOWUP_ENCOUNTER/id}"
     },
     "SAVE-FREE-FORM-ENCOUNTER": {
       "name": "save-free-form-encounter",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-free-form-encounter/index",
-      "zip": ".dist/zips/save-free-form-encounter.zip"
+      "zip": ".dist/zips/save-free-form-encounter.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_FREE_FORM_ENCOUNTER/id}"
     },
     "DELETE-FREE-FORM-ENCOUNTER": {
       "name": "delete-free-form-encounter",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-free-form-encounter/index",
-      "zip": ".dist/zips/delete-free-form-encounter.zip"
+      "zip": ".dist/zips/delete-free-form-encounter.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_FREE_FORM_ENCOUNTER/id}"
     },
     "GET-EMPLOYEE-CHATS": {
       "name": "get-employee-chats",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-employee-chats/index",
-      "zip": ".dist/zips/get-employee-chats.zip"
+      "zip": ".dist/zips/get-employee-chats.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_EMPLOYEE_CHATS/id}"
     },
     "OPEN-EMPLOYEE-CHAT": {
       "name": "open-employee-chat",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/open-employee-chat/index",
-      "zip": ".dist/zips/open-employee-chat.zip"
+      "zip": ".dist/zips/open-employee-chat.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_OPEN_EMPLOYEE_CHAT/id}"
     },
     "GET-CONVERSATION": {
       "name": "get-conversation",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-conversation/index",
-      "zip": ".dist/zips/get-conversation.zip"
+      "zip": ".dist/zips/get-conversation.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CONVERSATION/id}"
     },
     "GET-CHAT-DATA": {
       "name": "get-chat-data",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-chat-data/index",
-      "zip": ".dist/zips/get-chat-data.zip"
+      "zip": ".dist/zips/get-chat-data.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CHAT_DATA/id}"
     },
     "SEND-CHAT-MESSAGE": {
       "name": "send-chat-message",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-chat-message/index",
-      "zip": ".dist/zips/send-chat-message.zip"
+      "zip": ".dist/zips/send-chat-message.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_CHAT_MESSAGE/id}"
     },
     "MARK-CHAT-MESSAGES-READ": {
       "name": "mark-chat-messages-read",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/mark-chat-messages-read/index",
-      "zip": ".dist/zips/mark-chat-messages-read.zip"
+      "zip": ".dist/zips/mark-chat-messages-read.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MARK_CHAT_MESSAGES_READ/id}"
     },
     "GET-EMPLOYEES": {
       "name": "get-employees",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-employees/index",
-      "zip": ".dist/zips/get-employees.zip"
+      "zip": ".dist/zips/get-employees.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_EMPLOYEES/id}"
     },
     "GET-PAYMENT-LOCATIONS": {
       "name": "get-payment-locations",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/payments/get-payment-locations/index",
-      "zip": ".dist/zips/get-payment-locations.zip"
+      "zip": ".dist/zips/get-payment-locations.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PAYMENT_LOCATIONS/id}"
     },
     "GET-STRIPE-ACCOUNT-INFO": {
       "name": "get-stripe-account-info",
@@ -431,49 +487,56 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/payments/save-terminal-location/index",
-      "zip": ".dist/zips/save-terminal-location.zip"
+      "zip": ".dist/zips/save-terminal-location.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_TERMINAL_LOCATION/id}"
     },
     "SYNC-USER": {
       "name": "sync-user",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/sync-user/index",
-      "zip": ".dist/zips/sync-user.zip"
+      "zip": ".dist/zips/sync-user.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SYNC_USER/id}"
     },
     "GET-PATIENT-PROFILE-PHOTO-URL": {
       "name": "get-patient-profile-photo-url",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-profile-photo-url/index",
-      "zip": ".dist/zips/get-patient-profile-photo-url.zip"
+      "zip": ".dist/zips/get-patient-profile-photo-url.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_PROFILE_PHOTO_URL/id}"
     },
     "CREATE-UPDATE-MEDICATION-ORDER": {
       "name": "create-update-medication-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-update-medication-order/index",
-      "zip": ".dist/zips/create-update-medication-order.zip"
+      "zip": ".dist/zips/create-update-medication-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_UPDATE_MEDICATION_ORDER/id}"
     },
     "GET-MEDICATION-ORDERS": {
       "name": "get-medication-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-medication-orders/index",
-      "zip": ".dist/zips/get-medication-orders.zip"
+      "zip": ".dist/zips/get-medication-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_MEDICATION_ORDERS/id}"
     },
     "CREATE-UPLOAD-AUDIO-RECORDING-URL": {
       "name": "upload-audio-recording",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/upload-audio-recording/index",
-      "zip": ".dist/zips/upload-audio-recording.zip"
+      "zip": ".dist/zips/upload-audio-recording.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_UPLOAD_AUDIO_RECORDING_URL/id}"
     },
     "CREATE-RESOURCES-FROM-AUDIO-RECORDING": {
       "name": "create-resources-from-audio-recording",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-resources-from-audio-recording/index",
-      "zip": ".dist/zips/create-resources-from-audio-recording.zip"
+      "zip": ".dist/zips/create-resources-from-audio-recording.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_RESOURCES_FROM_AUDIO_RECORDING/id}"
     },
     "PROCESS-AUDIO-RECORDING": {
       "name": "process-audio-recording",
@@ -481,434 +544,496 @@
       "runtime": "nodejs26.x",
       "timeout": "300",
       "src": "src/subscriptions/document-reference/process-audio-recording/index",
-      "zip": ".dist/zips/process-audio-recording.zip"
+      "zip": ".dist/zips/process-audio-recording.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PROCESS_AUDIO_RECORDING/id}"
     },
     "CREATE-UPLOAD-DOCUMENT-URL": {
       "name": "create-upload-document-url",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-upload-document-url/index",
-      "zip": ".dist/zips/create-upload-document-url.zip"
+      "zip": ".dist/zips/create-upload-document-url.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_UPLOAD_DOCUMENT_URL/id}"
     },
     "CREATE-LAB-ORDER": {
       "name": "create-lab-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/create-lab-order/index",
-      "zip": ".dist/zips/create-lab-order.zip"
+      "zip": ".dist/zips/create-lab-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_LAB_ORDER/id}"
     },
     "GET-CREATE-LAB-ORDER-RESOURCES": {
       "name": "get-create-lab-order-resources",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/get-create-lab-order-resources/index",
-      "zip": ".dist/zips/get-create-lab-order-resources.zip"
+      "zip": ".dist/zips/get-create-lab-order-resources.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CREATE_LAB_ORDER_RESOURCES/id}"
     },
     "GET-UNSOLICITED-RESULTS-RESOURCES": {
       "name": "get-unsolicited-results-resources",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/get-unsolicited-results-resources/index",
-      "zip": ".dist/zips/get-unsolicited-results-resources.zip"
+      "zip": ".dist/zips/get-unsolicited-results-resources.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_UNSOLICITED_RESULTS_RESOURCES/id}"
     },
     "HANDLE-LAB-RESULT": {
       "name": "handle-lab-result",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/diagnostic-report/handle-lab-result/index",
-      "zip": ".dist/zips/handle-lab-result.zip"
+      "zip": ".dist/zips/handle-lab-result.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_HANDLE_LAB_RESULT/id}"
     },
     "PROCESS-TELEMED-RECORDING": {
       "name": "process-telemed-recording",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/document-reference/process-telemed-recording/index",
-      "zip": ".dist/zips/process-telemed-recording.zip"
+      "zip": ".dist/zips/process-telemed-recording.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PROCESS_TELEMED_RECORDING/id}"
     },
     "PAPERWORK-TO-PDF": {
       "name": "paperwork-to-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/paperwork-to-pdf/index",
-      "zip": ".dist/zips/paperwork-to-pdf.zip"
+      "zip": ".dist/zips/paperwork-to-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAPERWORK_TO_PDF/id}"
     },
     "VISIT-DETAILS-TO-PDF": {
       "name": "visit-details-to-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/visit-details-to-pdf/index",
-      "zip": ".dist/zips/visit-details-to-pdf.zip"
+      "zip": ".dist/zips/visit-details-to-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VISIT_DETAILS_TO_PDF/id}"
     },
     "GET-PATIENT-ACCOUNT": {
       "name": "get-patient-account",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-account/get/index",
-      "zip": ".dist/zips/get-patient-account.zip"
+      "zip": ".dist/zips/get-patient-account.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_ACCOUNT/id}"
     },
     "UPDATE-PATIENT-ACCOUNT": {
       "name": "update-patient-account",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-account/update/index",
-      "zip": ".dist/zips/update-patient-account.zip"
+      "zip": ".dist/zips/update-patient-account.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_PATIENT_ACCOUNT/id}"
     },
     "REMOVE-PATIENT-COVERAGE": {
       "name": "remove-patient-coverage",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-account/remove-coverage/index",
-      "zip": ".dist/zips/remove-patient-coverage.zip"
+      "zip": ".dist/zips/remove-patient-coverage.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_REMOVE_PATIENT_COVERAGE/id}"
     },
     "MERGE-PATIENTS": {
       "name": "merge-patients",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/merge-patients/index",
-      "zip": ".dist/zips/merge-patients.zip"
+      "zip": ".dist/zips/merge-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MERGE_PATIENTS/id}"
     },
     "CANCEL-APPOINTMENT": {
       "name": "cancel-appointment",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/prebook-cancel-appointment/index",
-      "zip": ".dist/zips/cancel-appointment.zip"
+      "zip": ".dist/zips/cancel-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CANCEL_APPOINTMENT/id}"
     },
     "CHECK-IN": {
       "name": "check-in",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/check-in/index",
-      "zip": ".dist/zips/check-in.zip"
+      "zip": ".dist/zips/check-in.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CHECK_IN/id}"
     },
     "GET-SCHEDULE": {
       "name": "get-schedule",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-schedule/index",
-      "zip": ".dist/zips/get-schedule.zip"
+      "zip": ".dist/zips/get-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SCHEDULE/id}"
     },
     "UPDATE-PAPERWORK-IN-PROGRESS": {
       "name": "update-paperwork-in-progress",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/update-paperwork-in-progress/index",
-      "zip": ".dist/zips/update-paperwork-in-progress.zip"
+      "zip": ".dist/zips/update-paperwork-in-progress.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_PAPERWORK_IN_PROGRESS/id}"
     },
     "PATCH-PAPERWORK": {
       "name": "patch-paperwork",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/patch-paperwork/index",
-      "zip": ".dist/zips/patch-paperwork.zip"
+      "zip": ".dist/zips/patch-paperwork.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATCH_PAPERWORK/id}"
     },
     "SUBMIT-PAPERWORK": {
       "name": "submit-paperwork",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/submit-paperwork/index",
-      "zip": ".dist/zips/submit-paperwork.zip"
+      "zip": ".dist/zips/submit-paperwork.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUBMIT_PAPERWORK/id}"
     },
     "CREATE-APPOINTMENT": {
       "name": "create-appointment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/create-appointment/index",
-      "zip": ".dist/zips/create-appointment.zip"
+      "zip": ".dist/zips/create-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_APPOINTMENT/id}"
     },
     "INTAKE-GET-APPOINTMENTS": {
       "name": "intake-get-appointments",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/prebook-get-appointments/index",
-      "zip": ".dist/zips/intake-get-appointments.zip"
+      "zip": ".dist/zips/intake-get-appointments.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_INTAKE_GET_APPOINTMENTS/id}"
     },
     "GET-PATIENTS": {
       "name": "get-patients",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-patients/index",
-      "zip": ".dist/zips/get-patients.zip"
+      "zip": ".dist/zips/get-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENTS/id}"
     },
     "GET-PAPERWORK": {
       "name": "get-paperwork",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/get-paperwork/index",
-      "zip": ".dist/zips/get-paperwork.zip"
+      "zip": ".dist/zips/get-paperwork.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PAPERWORK/id}"
     },
     "GET-STANDALONE-PAPERWORK": {
       "name": "get-standalone-paperwork",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/get-standalone-paperwork/index",
-      "zip": ".dist/zips/get-standalone-paperwork.zip"
+      "zip": ".dist/zips/get-standalone-paperwork.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_STANDALONE_PAPERWORK/id}"
     },
     "CREATE-IN-HOUSE-MEDICATION": {
       "name": "create-in-house-medication",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/create-in-house-medication/index",
-      "zip": ".dist/zips/create-in-house-medication.zip"
+      "zip": ".dist/zips/create-in-house-medication.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_IN_HOUSE_MEDICATION/id}"
     },
     "UPDATE-IN-HOUSE-MEDICATION": {
       "name": "update-in-house-medication",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/update-in-house-medication/index",
-      "zip": ".dist/zips/update-in-house-medication.zip"
+      "zip": ".dist/zips/update-in-house-medication.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_IN_HOUSE_MEDICATION/id}"
     },
     "GET-IN-HOUSE-MEDICATIONS": {
       "name": "get-in-house-medications",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/get-in-house-medications/index",
-      "zip": ".dist/zips/get-in-house-medications.zip"
+      "zip": ".dist/zips/get-in-house-medications.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_IN_HOUSE_MEDICATIONS/id}"
     },
     "RECEIVE-MEDICATION-SHIPMENT": {
       "name": "receive-medication-shipment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/receive-medication-shipment/index",
-      "zip": ".dist/zips/receive-medication-shipment.zip"
+      "zip": ".dist/zips/receive-medication-shipment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RECEIVE_MEDICATION_SHIPMENT/id}"
     },
     "LOOKUP-NDC": {
       "name": "lookup-ndc",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/lookup-ndc/index",
-      "zip": ".dist/zips/lookup-ndc.zip"
+      "zip": ".dist/zips/lookup-ndc.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LOOKUP_NDC/id}"
     },
     "GET-MEDICATION-INVENTORY": {
       "name": "get-medication-inventory",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/get-medication-inventory/index",
-      "zip": ".dist/zips/get-medication-inventory.zip"
+      "zip": ".dist/zips/get-medication-inventory.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_MEDICATION_INVENTORY/id}"
     },
     "LIST-MEDICATION-INVENTORY": {
       "name": "list-medication-inventory",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/list-medication-inventory/index",
-      "zip": ".dist/zips/list-medication-inventory.zip"
+      "zip": ".dist/zips/list-medication-inventory.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_MEDICATION_INVENTORY/id}"
     },
     "ADJUST-MEDICATION-INVENTORY": {
       "name": "adjust-medication-inventory",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/configuration/in-house-medications/adjust-medication-inventory/index",
-      "zip": ".dist/zips/adjust-medication-inventory.zip"
+      "zip": ".dist/zips/adjust-medication-inventory.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADJUST_MEDICATION_INVENTORY/id}"
     },
     "UPDATE-APPOINTMENT": {
       "name": "update-appointment",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/prebook-update-appointment/index",
-      "zip": ".dist/zips/update-appointment.zip"
+      "zip": ".dist/zips/update-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_APPOINTMENT/id}"
     },
     "GET-PRESIGNED-FILE-URL": {
       "name": "get-presigned-file-url",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-presigned-file-url/index",
-      "zip": ".dist/zips/get-presigned-file-url.zip"
+      "zip": ".dist/zips/get-presigned-file-url.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PRESIGNED_FILE_URL/id}"
     },
     "GET-INSURANCE-CARD-SUGGESTIONS": {
       "name": "get-insurance-card-suggestions",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-insurance-card-suggestions/index",
-      "zip": ".dist/zips/get-insurance-card-suggestions.zip"
+      "zip": ".dist/zips/get-insurance-card-suggestions.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_INSURANCE_CARD_SUGGESTIONS/id}"
     },
     "GET-PHOTO-ID-SUGGESTIONS": {
       "name": "get-photo-id-suggestions",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-photo-id-suggestions/index",
-      "zip": ".dist/zips/get-photo-id-suggestions.zip"
+      "zip": ".dist/zips/get-photo-id-suggestions.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PHOTO_ID_SUGGESTIONS/id}"
     },
     "GET-APPOINTMENT-DETAILS": {
       "name": "get-appointment-details",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-appointment-details/index",
-      "zip": ".dist/zips/get-appointment-details.zip"
+      "zip": ".dist/zips/get-appointment-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_APPOINTMENT_DETAILS/id}"
     },
     "PAYMENT-METHODS-LIST": {
       "name": "payment-methods-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/payment-methods/list/index",
-      "zip": ".dist/zips/payment-methods-list.zip"
+      "zip": ".dist/zips/payment-methods-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAYMENT_METHODS_LIST/id}"
     },
     "PAYMENT-METHODS-DELETE": {
       "name": "payment-methods-delete",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/payment-methods/delete/index",
-      "zip": ".dist/zips/payment-methods-delete.zip"
+      "zip": ".dist/zips/payment-methods-delete.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAYMENT_METHODS_DELETE/id}"
     },
     "PAYMENT-METHODS-SETUP": {
       "name": "payment-methods-setup",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/payment-methods/setup/index",
-      "zip": ".dist/zips/payment-methods-setup.zip"
+      "zip": ".dist/zips/payment-methods-setup.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAYMENT_METHODS_SETUP/id}"
     },
     "PAYMENT-METHODS-SET-DEFAULT": {
       "name": "payment-methods-set-default",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/payment-methods/set-default/index",
-      "zip": ".dist/zips/payment-methods-set-default.zip"
+      "zip": ".dist/zips/payment-methods-set-default.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAYMENT_METHODS_SET_DEFAULT/id}"
     },
     "PAYMENT-METHODS-UNSET-DEFAULT": {
       "name": "payment-methods-unset-default",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/payment-methods/unset-default/index",
-      "zip": ".dist/zips/payment-methods-unset-default.zip"
+      "zip": ".dist/zips/payment-methods-unset-default.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAYMENT_METHODS_UNSET_DEFAULT/id}"
     },
     "SEARCH-PLACES": {
       "name": "search-places",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/search-places/index",
-      "zip": ".dist/zips/search-places.zip"
+      "zip": ".dist/zips/search-places.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEARCH_PLACES/id}"
     },
     "VIDEO-CHAT-INVITES-CANCEL": {
       "name": "video-chat-invites-cancel",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/video-chat-invites/cancel-invite/index",
-      "zip": ".dist/zips/video-chat-invites-cancel.zip"
+      "zip": ".dist/zips/video-chat-invites-cancel.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VIDEO_CHAT_INVITES_CANCEL/id}"
     },
     "VIDEO-CHAT-INVITES-CREATE": {
       "name": "video-chat-invites-create",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/video-chat-invites/create-invite/index",
-      "zip": ".dist/zips/video-chat-invites-create.zip"
+      "zip": ".dist/zips/video-chat-invites-create.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VIDEO_CHAT_INVITES_CREATE/id}"
     },
     "VIDEO-CHAT-INVITES-LIST": {
       "name": "video-chat-invites-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/video-chat-invites/list-invites/index",
-      "zip": ".dist/zips/video-chat-invites-list.zip"
+      "zip": ".dist/zips/video-chat-invites-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VIDEO_CHAT_INVITES_LIST/id}"
     },
     "VIDEO-CHAT-WAITING-ROOM-NOTIFICATION": {
       "name": "video-chat-waiting-room-notification",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/video-chat-invites/create-waiting-room-notification-task/index",
-      "zip": ".dist/zips/video-chat-waiting-room-notification.zip"
+      "zip": ".dist/zips/video-chat-waiting-room-notification.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_VIDEO_CHAT_WAITING_ROOM_NOTIFICATION/id}"
     },
     "GET-VISIT-DETAILS": {
       "name": "get-visit-details",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/get-visit-details/index",
-      "zip": ".dist/zips/get-visit-details.zip"
+      "zip": ".dist/zips/get-visit-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VISIT_DETAILS/id}"
     },
     "GET-ELIGIBILITY": {
       "name": "get-eligibility",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-eligibility/index",
-      "zip": ".dist/zips/get-eligibility.zip"
+      "zip": ".dist/zips/get-eligibility.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ELIGIBILITY/id}"
     },
     "GET-ANSWER-OPTIONS": {
       "name": "get-answer-options",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-answer-options/index",
-      "zip": ".dist/zips/get-answer-options.zip"
+      "zip": ".dist/zips/get-answer-options.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ANSWER_OPTIONS/id}"
     },
     "GET-TELEMED-LOCATIONS": {
       "name": "get-telemed-locations",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-telemed-locations/index",
-      "zip": ".dist/zips/get-telemed-locations.zip"
+      "zip": ".dist/zips/get-telemed-locations.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_TELEMED_LOCATIONS/id}"
     },
     "GET-WAIT-STATUS": {
       "name": "get-wait-status",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-wait-status/index",
-      "zip": ".dist/zips/get-wait-status.zip"
+      "zip": ".dist/zips/get-wait-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_WAIT_STATUS/id}"
     },
     "JOIN-CALL": {
       "name": "join-call",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/join-call/index",
-      "zip": ".dist/zips/join-call.zip"
+      "zip": ".dist/zips/join-call.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_JOIN_CALL/id}"
     },
     "TELEMED-CANCEL-APPOINTMENT": {
       "name": "telemed-cancel-appointment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/telemed-cancel-appointment/index",
-      "zip": ".dist/zips/telemed-cancel-appointment.zip"
+      "zip": ".dist/zips/telemed-cancel-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TELEMED_CANCEL_APPOINTMENT/id}"
     },
     "TELEMED-GET-APPOINTMENTS": {
       "name": "telemed-get-appointments",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/telemed-get-appointments/index",
-      "zip": ".dist/zips/telemed-get-appointments.zip"
+      "zip": ".dist/zips/telemed-get-appointments.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TELEMED_GET_APPOINTMENTS/id}"
     },
     "GET-PAST-VISITS": {
       "name": "get-past-visits",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/get-past-visits/index",
-      "zip": ".dist/zips/get-past-visits.zip"
+      "zip": ".dist/zips/get-past-visits.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PAST_VISITS/id}"
     },
     "GET-SUPPORT-CHAT": {
       "name": "get-support-chat",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/support-chat/get-support-chat/index",
-      "zip": ".dist/zips/get-support-chat.zip"
+      "zip": ".dist/zips/get-support-chat.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SUPPORT_CHAT/id}"
     },
     "MARK-SUPPORT-CHAT-READ": {
       "name": "mark-support-chat-read",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/support-chat/mark-support-chat-read/index",
-      "zip": ".dist/zips/mark-support-chat-read.zip"
+      "zip": ".dist/zips/mark-support-chat-read.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MARK_SUPPORT_CHAT_READ/id}"
     },
     "SEND-SUPPORT-CHAT-MESSAGE": {
       "name": "send-support-chat-message",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/support-chat/send-support-chat-message/index",
-      "zip": ".dist/zips/send-support-chat-message.zip"
+      "zip": ".dist/zips/send-support-chat-message.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_SUPPORT_CHAT_MESSAGE/id}"
     },
     "TELEMED-UPDATE-APPOINTMENT": {
       "name": "telemed-update-appointment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/appointment/telemed-update-appointment/index",
-      "zip": ".dist/zips/telemed-update-appointment.zip"
+      "zip": ".dist/zips/telemed-update-appointment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TELEMED_UPDATE_APPOINTMENT/id}"
     },
     "TELEMED-GET-PATIENTS": {
       "name": "telemed-get-patients",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/telemed-get-patients/index",
-      "zip": ".dist/zips/telemed-get-patients.zip"
+      "zip": ".dist/zips/telemed-get-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TELEMED_GET_PATIENTS/id}"
     },
     "LIST-BOOKABLES": {
       "name": "list-bookables",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/bookable/list-bookables/index",
-      "zip": ".dist/zips/list-bookables.zip"
+      "zip": ".dist/zips/list-bookables.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_BOOKABLES/id}"
     },
     "NOTIFICATIONS-UPDATER": {
       "name": "notifications-updater",
@@ -918,28 +1043,32 @@
       "zip": ".dist/zips/notifications-updater.zip",
       "schedule": {
         "expression": "cron(*/5 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_NOTIFICATIONS_UPDATER/id}"
     },
     "GET-PROVIDER-NOTIFICATIONS": {
       "name": "get-provider-notifications",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/notifications/get-provider-notifications/index",
-      "zip": ".dist/zips/get-provider-notifications.zip"
+      "zip": ".dist/zips/get-provider-notifications.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PROVIDER_NOTIFICATIONS/id}"
     },
     "MARK-PROVIDER-NOTIFICATIONS-READ": {
       "name": "mark-provider-notifications-read",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/notifications/mark-provider-notifications-read/index",
-      "zip": ".dist/zips/mark-provider-notifications-read.zip"
+      "zip": ".dist/zips/mark-provider-notifications-read.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MARK_PROVIDER_NOTIFICATIONS_READ/id}"
     },
     "UPDATE-PROVIDER-NOTIFICATION-SETTINGS": {
       "name": "update-provider-notification-settings",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/notifications/update-provider-notification-settings/index",
-      "zip": ".dist/zips/update-provider-notification-settings.zip"
+      "zip": ".dist/zips/update-provider-notification-settings.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_PROVIDER_NOTIFICATION_SETTINGS/id}"
     },
     "SEND-MESSAGE-CRON": {
       "name": "send-message-cron",
@@ -949,7 +1078,8 @@
       "zip": ".dist/zips/send-message-cron.zip",
       "schedule": {
         "expression": "cron(0,15,30,45 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_MESSAGE_CRON/id}"
     },
     "DAILY-RADIOLOGY-REPORT": {
       "name": "daily-radiology-report",
@@ -959,7 +1089,8 @@
       "zip": ".dist/zips/daily-radiology-report.zip",
       "schedule": {
         "expression": "cron(0 14 * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_DAILY_RADIOLOGY_REPORT/id}"
     },
     "CLEANUP-INVOICE-EXPORTS": {
       "name": "cleanup-invoice-exports",
@@ -969,56 +1100,64 @@
       "zip": ".dist/zips/cleanup-invoice-exports.zip",
       "schedule": {
         "expression": "cron(4,33 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_CLEANUP_INVOICE_EXPORTS/id}"
     },
     "HANDLE-INBOUND-FAX": {
       "name": "handle-inbound-fax",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/communication/handle-inbound-fax/index",
-      "zip": ".dist/zips/handle-inbound-fax.zip"
+      "zip": ".dist/zips/handle-inbound-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_HANDLE_INBOUND_FAX/id}"
     },
     "COMMUNICATION-SUBSCRIPTION": {
       "name": "communication-subscription",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/communication/communication-subscription/index",
-      "zip": ".dist/zips/communication-subscription.zip"
+      "zip": ".dist/zips/communication-subscription.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_COMMUNICATION_SUBSCRIPTION/id}"
     },
     "EXTRACT-INSURANCE-CARD": {
       "name": "extract-insurance-card",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/extract-insurance-card/index",
-      "zip": ".dist/zips/extract-insurance-card.zip"
+      "zip": ".dist/zips/extract-insurance-card.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EXTRACT_INSURANCE_CARD/id}"
     },
     "EXTRACT-PHOTO-ID": {
       "name": "extract-photo-id",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/extract-photo-id/index",
-      "zip": ".dist/zips/extract-photo-id.zip"
+      "zip": ".dist/zips/extract-photo-id.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EXTRACT_PHOTO_ID/id}"
     },
     "ROTATE-CARD-IMAGE": {
       "name": "rotate-card-image",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/rotate-card-image/index",
-      "zip": ".dist/zips/rotate-card-image.zip"
+      "zip": ".dist/zips/rotate-card-image.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ROTATE_CARD_IMAGE/id}"
     },
     "PROCESS-ERX-RESOURCES": {
       "name": "process-erx-resources",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/medication-request/process-erx-resources/index",
-      "zip": ".dist/zips/process-erx-resources.zip"
+      "zip": ".dist/zips/process-erx-resources.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PROCESS_ERX_RESOURCES/id}"
     },
     "APPOINTMENT-CHART-DATA-PREFILLING": {
       "name": "appointment-chart-data-prefilling",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/appointment/appointment-chart-data-prefilling/index",
-      "zip": ".dist/zips/appointment-chart-data-prefilling.zip"
+      "zip": ".dist/zips/appointment-chart-data-prefilling.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_APPOINTMENT_CHART_DATA_PREFILLING/id}"
     },
     "SUB-ERX-PATIENT-SYNC": {
       "name": "sub-erx-patient-sync",
@@ -1026,56 +1165,64 @@
       "runtime": "nodejs26.x",
       "timeout": "300",
       "src": "src/subscriptions/appointment/sub-erx-patient-sync/index",
-      "zip": ".dist/zips/sub-erx-patient-sync.zip"
+      "zip": ".dist/zips/sub-erx-patient-sync.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_ERX_PATIENT_SYNC/id}"
     },
     "SUB-CANCELLATION-EMAIL": {
       "name": "sub-cancellation-email",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-cancellation-email/index",
-      "zip": ".dist/zips/sub-cancellation-email.zip"
+      "zip": ".dist/zips/sub-cancellation-email.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_CANCELLATION_EMAIL/id}"
     },
     "SUB-CHECK-IN-TEXT": {
       "name": "sub-check-in-text",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-check-in-text/index",
-      "zip": ".dist/zips/sub-check-in-text.zip"
+      "zip": ".dist/zips/sub-check-in-text.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_CHECK_IN_TEXT/id}"
     },
     "SUB-READY-TEXT": {
       "name": "sub-ready-text",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-ready-text/index",
-      "zip": ".dist/zips/sub-ready-text.zip"
+      "zip": ".dist/zips/sub-ready-text.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_READY_TEXT/id}"
     },
     "SUB-UPDATE-APPOINTMENTS": {
       "name": "sub-update-appointments",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-update-appointments/index",
-      "zip": ".dist/zips/sub-update-appointments.zip"
+      "zip": ".dist/zips/sub-update-appointments.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_UPDATE_APPOINTMENTS/id}"
     },
     "SUB-CONFIRMATION-MESSAGES": {
       "name": "sub-confirmation-messages",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-confirmation-messages/index",
-      "zip": ".dist/zips/sub-confirmation-messages.zip"
+      "zip": ".dist/zips/sub-confirmation-messages.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_CONFIRMATION_MESSAGES/id}"
     },
     "SUB-INTAKE-HARVEST": {
       "name": "sub-intake-harvest",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/questionnaire-response/sub-intake-harvest/index",
-      "zip": ".dist/zips/sub-intake-harvest.zip"
+      "zip": ".dist/zips/sub-intake-harvest.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_INTAKE_HARVEST/id}"
     },
     "SUB-HARVEST-PAPERWORK-PAGE": {
       "name": "sub-harvest-paperwork-page",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-harvest-paperwork/index",
-      "zip": ".dist/zips/sub-harvest-paperwork-page.zip"
+      "zip": ".dist/zips/sub-harvest-paperwork-page.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_HARVEST_PAPERWORK_PAGE/id}"
     },
     "SUB-MERGE-PATIENTS": {
       "name": "sub-merge-patients",
@@ -1083,336 +1230,384 @@
       "timeout": "300",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-merge-patients/index",
-      "zip": ".dist/zips/sub-merge-patients.zip"
+      "zip": ".dist/zips/sub-merge-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_MERGE_PATIENTS/id}"
     },
     "SUB-SEND-CLAIM": {
       "name": "sub-send-claim",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-send-claim/index",
-      "zip": ".dist/zips/sub-send-claim.zip"
+      "zip": ".dist/zips/sub-send-claim.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_SEND_CLAIM/id}"
     },
     "SUB-VISIT-NOTE-PDF-AND-EMAIL": {
       "name": "sub-visit-note-pdf-and-email",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-visit-note-pdf-and-email/index",
-      "zip": ".dist/zips/sub-visit-note-pdf-and-email.zip"
+      "zip": ".dist/zips/sub-visit-note-pdf-and-email.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_VISIT_NOTE_PDF_AND_EMAIL/id}"
     },
     "SUB-PATIENT-PAYMENT-CANDID-SYNC-AND-RECEIPT": {
       "name": "sub-patient-payment-candid-sync-and-receipt",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-patient-payment-candid-sync-and-receipt/index",
-      "zip": ".dist/zips/sub-patient-payment-candid-sync-and-receipt.zip"
+      "zip": ".dist/zips/sub-patient-payment-candid-sync-and-receipt.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_PATIENT_PAYMENT_CANDID_SYNC_AND_RECEIPT/id}"
     },
     "AI-INTERVIEW-START": {
       "name": "ai-interview-start",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/ai-interview/start/index",
-      "zip": ".dist/zips/ai-interview-start.zip"
+      "zip": ".dist/zips/ai-interview-start.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_INTERVIEW_START/id}"
     },
     "AI-INTERVIEW-HANDLE-ANSWER": {
       "name": "ai-interview-handle-answer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/ai-interview/handle-answer/index",
-      "zip": ".dist/zips/ai-interview-handle-answer.zip"
+      "zip": ".dist/zips/ai-interview-handle-answer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_INTERVIEW_HANDLE_ANSWER/id}"
     },
     "AI-INTERVIEW-PERSIST-CONSENT": {
       "name": "ai-interview-persist-consent",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/ai-interview/persist-consent/index",
-      "zip": ".dist/zips/ai-interview-persist-consent.zip"
+      "zip": ".dist/zips/ai-interview-persist-consent.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_INTERVIEW_PERSIST_CONSENT/id}"
     },
     "RADIOLOGY-CREATE-ORDER": {
       "name": "radiology-create-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/create-order/index",
-      "zip": ".dist/zips/radiology-create-order.zip"
+      "zip": ".dist/zips/radiology-create-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_CREATE_ORDER/id}"
     },
     "RADIOLOGY-CANCEL-ORDER": {
       "name": "radiology-cancel-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/cancel-order/index",
-      "zip": ".dist/zips/radiology-cancel-order.zip"
+      "zip": ".dist/zips/radiology-cancel-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_CANCEL_ORDER/id}"
     },
     "RADIOLOGY-ORDER-LIST": {
       "name": "radiology-order-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/order-list/index",
-      "zip": ".dist/zips/radiology-order-list.zip"
+      "zip": ".dist/zips/radiology-order-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_ORDER_LIST/id}"
     },
     "RADIOLOGY-PACS-WEBHOOK": {
       "name": "radiology-pacs-webhook",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/pacs-webhook/index",
-      "zip": ".dist/zips/radiology-pacs-webhook.zip"
+      "zip": ".dist/zips/radiology-pacs-webhook.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_PACS_WEBHOOK/id}"
     },
     "RADIOLOGY-LAUNCH-VIEWER": {
       "name": "radiology-launch-viewer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/launch-viewer/index",
-      "zip": ".dist/zips/radiology-launch-viewer.zip"
+      "zip": ".dist/zips/radiology-launch-viewer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_LAUNCH_VIEWER/id}"
     },
     "RADIOLOGY-SAVE-PRELIMINARY-REPORT": {
       "name": "radiology-save-preliminary-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/save-preliminary-report/index",
-      "zip": ".dist/zips/radiology-save-preliminary-report.zip"
+      "zip": ".dist/zips/radiology-save-preliminary-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_SAVE_PRELIMINARY_REPORT/id}"
     },
     "RADIOLOGY-SAVE-FINAL-REPORT": {
       "name": "radiology-save-final-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/save-final-report/index",
-      "zip": ".dist/zips/radiology-save-final-report.zip"
+      "zip": ".dist/zips/radiology-save-final-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_SAVE_FINAL_REPORT/id}"
     },
     "RADIOLOGY-UPDATE-REPORT": {
       "name": "radiology-update-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/update-report/index",
-      "zip": ".dist/zips/radiology-update-report.zip"
+      "zip": ".dist/zips/radiology-update-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_UPDATE_REPORT/id}"
     },
     "RADIOLOGY-SEND-FOR-FINAL-READ": {
       "name": "radiology-send-for-final-read",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/send-for-final-read/index",
-      "zip": ".dist/zips/radiology-send-for-final-read.zip"
+      "zip": ".dist/zips/radiology-send-for-final-read.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_SEND_FOR_FINAL_READ/id}"
     },
     "RADIOLOGY-UPDATE-ORDER": {
       "name": "radiology-update-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/update-order/index",
-      "zip": ".dist/zips/radiology-update-order.zip"
+      "zip": ".dist/zips/radiology-update-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_UPDATE_ORDER/id}"
     },
     "RADIOLOGY-GET-ORDER-PDF": {
       "name": "radiology-get-order-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/get-order-pdf/index",
-      "zip": ".dist/zips/radiology-get-order-pdf.zip"
+      "zip": ".dist/zips/radiology-get-order-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_GET_ORDER_PDF/id}"
     },
     "RADIOLOGY-SEND-FAX": {
       "name": "radiology-send-fax",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/send-fax/index",
-      "zip": ".dist/zips/radiology-send-fax.zip"
+      "zip": ".dist/zips/radiology-send-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_SEND_FAX/id}"
     },
     "RADIOLOGY-LIST-RESULTS": {
       "name": "radiology-list-results",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/list-results/index",
-      "zip": ".dist/zips/radiology-list-results.zip"
+      "zip": ".dist/zips/radiology-list-results.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_LIST_RESULTS/id}"
     },
     "RADIOLOGY-UPLOAD-RESULT": {
       "name": "radiology-upload-result",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/upload-result/index",
-      "zip": ".dist/zips/radiology-upload-result.zip"
+      "zip": ".dist/zips/radiology-upload-result.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_UPLOAD_RESULT/id}"
     },
     "RADIOLOGY-DELETE-RESULT": {
       "name": "radiology-delete-result",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/radiology/delete-result/index",
-      "zip": ".dist/zips/radiology-delete-result.zip"
+      "zip": ".dist/zips/radiology-delete-result.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RADIOLOGY_DELETE_RESULT/id}"
     },
     "GET-LAB-ORDERS": {
       "name": "get-lab-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/get-lab-orders/index",
-      "zip": ".dist/zips/get-lab-orders.zip"
+      "zip": ".dist/zips/get-lab-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_LAB_ORDERS/id}"
     },
     "DELETE-LAB-ORDER": {
       "name": "delete-lab-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/delete-lab-order/index",
-      "zip": ".dist/zips/delete-lab-order.zip"
+      "zip": ".dist/zips/delete-lab-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_LAB_ORDER/id}"
     },
     "SUBMIT-LAB-ORDER": {
       "name": "submit-lab-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/submit-lab-order/index",
-      "zip": ".dist/zips/submit-lab-order.zip"
+      "zip": ".dist/zips/submit-lab-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUBMIT_LAB_ORDER/id}"
     },
     "UPDATE-LAB-ORDER-RESOURCES": {
       "name": "update-lab-order-resources",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/external/update-lab-order-resources/index",
-      "zip": ".dist/zips/update-lab-order-resources.zip"
+      "zip": ".dist/zips/update-lab-order-resources.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_LAB_ORDER_RESOURCES/id}"
     },
     "GET-OR-CREATE-VISIT-LABEL-PDF": {
       "name": "get-or-create-visit-label-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-or-create-visit-label-pdf/index",
-      "zip": ".dist/zips/get-or-create-visit-label-pdf.zip"
+      "zip": ".dist/zips/get-or-create-visit-label-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_OR_CREATE_VISIT_LABEL_PDF/id}"
     },
     "EHR-GET-SCHEDULE": {
       "name": "ehr-get-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/get-schedule/index",
-      "zip": ".dist/zips/ehr-get-schedule.zip"
+      "zip": ".dist/zips/ehr-get-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EHR_GET_SCHEDULE/id}"
     },
     "UPDATE-SCHEDULE": {
       "name": "update-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/update-schedule/index",
-      "zip": ".dist/zips/update-schedule.zip"
+      "zip": ".dist/zips/update-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_SCHEDULE/id}"
     },
     "CREATE-LOCATION": {
       "name": "create-location",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/create-location/index",
-      "zip": ".dist/zips/create-location.zip"
+      "zip": ".dist/zips/create-location.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_LOCATION/id}"
     },
     "GET-LOCATION": {
       "name": "get-location",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/get-location/index",
-      "zip": ".dist/zips/get-location.zip"
+      "zip": ".dist/zips/get-location.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_LOCATION/id}"
     },
     "LIST-ACTIVE-LOCATIONS": {
       "name": "list-active-locations",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/list-active-locations/index",
-      "zip": ".dist/zips/list-active-locations.zip"
+      "zip": ".dist/zips/list-active-locations.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_ACTIVE_LOCATIONS/id}"
     },
     "UPDATE-LOCATION": {
       "name": "update-location",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/update-location/index",
-      "zip": ".dist/zips/update-location.zip"
+      "zip": ".dist/zips/update-location.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_LOCATION/id}"
     },
     "TOGGLE-LOCATION-ACTIVE": {
       "name": "toggle-location-active",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/toggle-location-active/index",
-      "zip": ".dist/zips/toggle-location-active.zip"
+      "zip": ".dist/zips/toggle-location-active.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TOGGLE_LOCATION_ACTIVE/id}"
     },
     "DELETE-LOCATION": {
       "name": "delete-location",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/locations/delete-location/index",
-      "zip": ".dist/zips/delete-location.zip"
+      "zip": ".dist/zips/delete-location.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_LOCATION/id}"
     },
     "LIST-SCHEDULE-OWNERS": {
       "name": "list-schedule-owners",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/list-schedule-owners/index",
-      "zip": ".dist/zips/list-schedule-owners.zip"
+      "zip": ".dist/zips/list-schedule-owners.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_SCHEDULE_OWNERS/id}"
     },
     "LIST-PROVIDER-GROUPS": {
       "name": "list-provider-groups",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/list-provider-groups/index",
-      "zip": ".dist/zips/list-provider-groups.zip"
+      "zip": ".dist/zips/list-provider-groups.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_PROVIDER_GROUPS/id}"
     },
     "TOGGLE-SCHEDULE-ACTIVE": {
       "name": "toggle-schedule-active",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/toggle-schedule-active/index",
-      "zip": ".dist/zips/toggle-schedule-active.zip"
+      "zip": ".dist/zips/toggle-schedule-active.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TOGGLE_SCHEDULE_ACTIVE/id}"
     },
     "CREATE-SCHEDULE": {
       "name": "create-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/schedules/create-schedule/index",
-      "zip": ".dist/zips/create-schedule.zip"
+      "zip": ".dist/zips/create-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_SCHEDULE/id}"
     },
     "AI-SUGGESTION-NOTES": {
       "name": "ai-suggestion-notes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/ai-suggestion-notes/index",
-      "zip": ".dist/zips/ai-suggestion-notes.zip"
+      "zip": ".dist/zips/ai-suggestion-notes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_SUGGESTION_NOTES/id}"
     },
     "GET-EM-CODES": {
       "name": "get-em-codes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/em-codes/get/index",
-      "zip": ".dist/zips/get-em-codes.zip"
+      "zip": ".dist/zips/get-em-codes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_EM_CODES/id}"
     },
     "CREATE-EM-CODE": {
       "name": "create-em-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/em-codes/create/index",
-      "zip": ".dist/zips/create-em-code.zip"
+      "zip": ".dist/zips/create-em-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_EM_CODE/id}"
     },
     "UPDATE-EM-CODE": {
       "name": "update-em-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/em-codes/update/index",
-      "zip": ".dist/zips/update-em-code.zip"
+      "zip": ".dist/zips/update-em-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_EM_CODE/id}"
     },
     "DELETE-EM-CODE": {
       "name": "delete-em-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/em-codes/delete/index",
-      "zip": ".dist/zips/delete-em-code.zip"
+      "zip": ".dist/zips/delete-em-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_EM_CODE/id}"
     },
     "EASY-CHART-PLAN": {
       "name": "easy-chart-plan",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/easy-chart-plan/index",
-      "zip": ".dist/zips/easy-chart-plan.zip"
+      "zip": ".dist/zips/easy-chart-plan.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EASY_CHART_PLAN/id}"
     },
     "EASY-CHART-NARRATIVE": {
       "name": "easy-chart-narrative",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/easy-chart-narrative/index",
-      "zip": ".dist/zips/easy-chart-narrative.zip"
+      "zip": ".dist/zips/easy-chart-narrative.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EASY_CHART_NARRATIVE/id}"
     },
     "EASY-CHART-SAVE-TRANSCRIPT": {
       "name": "easy-chart-save-transcript",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/easy-chart-save-transcript/index",
-      "zip": ".dist/zips/easy-chart-save-transcript.zip"
+      "zip": ".dist/zips/easy-chart-save-transcript.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EASY_CHART_SAVE_TRANSCRIPT/id}"
     },
     "RECOMMEND-BILLING-SUGGESTIONS": {
       "name": "recommend-billing-suggestions",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/recommend-billing-suggestions/index",
-      "zip": ".dist/zips/recommend-billing-suggestions.zip"
+      "zip": ".dist/zips/recommend-billing-suggestions.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RECOMMEND_BILLING_SUGGESTIONS/id}"
     },
     "RECOMMEND-BILLING-CODES": {
       "name": "recommend-billing-codes",
@@ -1426,7 +1621,8 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/generate-adhoc-report/index",
-      "zip": ".dist/zips/generate-adhoc-report.zip"
+      "zip": ".dist/zips/generate-adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GENERATE_ADHOC_REPORT/id}"
     },
     "INFER-ADHOC-REPORT-LAYERS": {
       "name": "infer-adhoc-report-layers",
@@ -1440,7 +1636,8 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/adhoc-report/index",
-      "zip": ".dist/zips/adhoc-report.zip"
+      "zip": ".dist/zips/adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADHOC_REPORT/id}"
     },
     "SUB-ADHOC-REPORT": {
       "name": "sub-adhoc-report",
@@ -1449,7 +1646,8 @@
       "timeout": "900",
       "memorySize": "3008",
       "src": "src/subscriptions/sub-adhoc-report/index",
-      "zip": ".dist/zips/sub-adhoc-report.zip"
+      "zip": ".dist/zips/sub-adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_ADHOC_REPORT/id}"
     },
     "SUB-GENERATE-ADHOC-REPORT": {
       "name": "sub-generate-adhoc-report",
@@ -1457,28 +1655,32 @@
       "runtime": "nodejs26.x",
       "timeout": "900",
       "src": "src/subscriptions/sub-generate-adhoc-report/index",
-      "zip": ".dist/zips/sub-generate-adhoc-report.zip"
+      "zip": ".dist/zips/sub-generate-adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_GENERATE_ADHOC_REPORT/id}"
     },
     "SAVE-ADHOC-REPORT": {
       "name": "save-adhoc-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-adhoc-report/index",
-      "zip": ".dist/zips/save-adhoc-report.zip"
+      "zip": ".dist/zips/save-adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_ADHOC_REPORT/id}"
     },
     "LIST-ADHOC-REPORTS": {
       "name": "list-adhoc-reports",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/list-adhoc-reports/index",
-      "zip": ".dist/zips/list-adhoc-reports.zip"
+      "zip": ".dist/zips/list-adhoc-reports.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_ADHOC_REPORTS/id}"
     },
     "DELETE-ADHOC-REPORT": {
       "name": "delete-adhoc-report",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-adhoc-report/index",
-      "zip": ".dist/zips/delete-adhoc-report.zip"
+      "zip": ".dist/zips/delete-adhoc-report.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_ADHOC_REPORT/id}"
     },
     "GENERATE-PATIENT-EDUCATION": {
       "name": "generate-patient-education",
@@ -1492,35 +1694,40 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-patient-education-pdf/index",
-      "zip": ".dist/zips/save-patient-education-pdf.zip"
+      "zip": ".dist/zips/save-patient-education-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_PATIENT_EDUCATION_PDF/id}"
     },
     "LIST-APPROVED-PATIENT-EDUCATION": {
       "name": "list-approved-patient-education",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/list-approved-patient-education/index",
-      "zip": ".dist/zips/list-approved-patient-education.zip"
+      "zip": ".dist/zips/list-approved-patient-education.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_APPROVED_PATIENT_EDUCATION/id}"
     },
     "SAVE-APPROVED-PATIENT-EDUCATION": {
       "name": "save-approved-patient-education",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-approved-patient-education/index",
-      "zip": ".dist/zips/save-approved-patient-education.zip"
+      "zip": ".dist/zips/save-approved-patient-education.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_APPROVED_PATIENT_EDUCATION/id}"
     },
     "DELETE-APPROVED-PATIENT-EDUCATION": {
       "name": "delete-approved-patient-education",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-approved-patient-education/index",
-      "zip": ".dist/zips/delete-approved-patient-education.zip"
+      "zip": ".dist/zips/delete-approved-patient-education.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_APPROVED_PATIENT_EDUCATION/id}"
     },
     "UPDATE-APPROVED-PATIENT-EDUCATION-CODES": {
       "name": "update-approved-patient-education-codes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/update-approved-patient-education-codes/index",
-      "zip": ".dist/zips/update-approved-patient-education-codes.zip"
+      "zip": ".dist/zips/update-approved-patient-education-codes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_APPROVED_PATIENT_EDUCATION_CODES/id}"
     },
     "AI-INTERVIEW-SUMMARY": {
       "name": "ai-interview-summary",
@@ -1528,42 +1735,48 @@
       "runtime": "nodejs26.x",
       "timeout": "300",
       "src": "src/subscriptions/questionnaire-response/ai-interview-summary/index",
-      "zip": ".dist/zips/ai-interview-summary.zip"
+      "zip": ".dist/zips/ai-interview-summary.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_AI_INTERVIEW_SUMMARY/id}"
     },
     "FILE-INBOUND-FAX": {
       "name": "file-inbound-fax",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/file-inbound-fax/index",
-      "zip": ".dist/zips/file-inbound-fax.zip"
+      "zip": ".dist/zips/file-inbound-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_FILE_INBOUND_FAX/id}"
     },
     "DELETE-INBOUND-FAX": {
       "name": "delete-inbound-fax",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-inbound-fax/index",
-      "zip": ".dist/zips/delete-inbound-fax.zip"
+      "zip": ".dist/zips/delete-inbound-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_INBOUND_FAX/id}"
     },
     "SEND-FAX": {
       "name": "send-fax",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-fax/index",
-      "zip": ".dist/zips/send-fax.zip"
+      "zip": ".dist/zips/send-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_FAX/id}"
     },
     "SEND-DOCUMENT-PACKET": {
       "name": "send-document-packet",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-document-packet/index",
-      "zip": ".dist/zips/send-document-packet.zip"
+      "zip": ".dist/zips/send-document-packet.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_DOCUMENT_PACKET/id}"
     },
     "GET-DOCUMENT-PACKET-STATUS": {
       "name": "get-document-packet-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-document-packet-status/index",
-      "zip": ".dist/zips/get-document-packet-status.zip"
+      "zip": ".dist/zips/get-document-packet-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_DOCUMENT_PACKET_STATUS/id}"
     },
     "SUB-SEND-DOCUMENT-PACKET": {
       "name": "sub-send-document-packet",
@@ -1572,203 +1785,232 @@
       "memorySize": "3008",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-send-document-packet/index",
-      "zip": ".dist/zips/sub-send-document-packet.zip"
+      "zip": ".dist/zips/sub-send-document-packet.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_SEND_DOCUMENT_PACKET/id}"
     },
     "GET-DOCUMENT-PACKET-PREVIEW": {
       "name": "get-document-packet-preview",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-document-packet-preview/index",
-      "zip": ".dist/zips/get-document-packet-preview.zip"
+      "zip": ".dist/zips/get-document-packet-preview.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_DOCUMENT_PACKET_PREVIEW/id}"
     },
     "OPEN-DOCUMENT-LINK": {
       "name": "open-document-link",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/open-document-link/index",
-      "zip": ".dist/zips/open-document-link.zip"
+      "zip": ".dist/zips/open-document-link.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_OPEN_DOCUMENT_LINK/id}"
     },
     "CREATE-SLOT": {
       "name": "create-slot",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/bookable/create-slot/index",
-      "zip": ".dist/zips/create-slot.zip"
+      "zip": ".dist/zips/create-slot.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_SLOT/id}"
     },
     "GET-SLOT-DETAILS": {
       "name": "get-slot-details",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/bookable/get-slot-details/index",
-      "zip": ".dist/zips/get-slot-details.zip"
+      "zip": ".dist/zips/get-slot-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SLOT_DETAILS/id}"
     },
     "WALKIN-CHECK-AVAILABILITY": {
       "name": "walkin-check-availability",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/walkin/check-availability/index",
-      "zip": ".dist/zips/walkin-check-availability.zip"
+      "zip": ".dist/zips/walkin-check-availability.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_WALKIN_CHECK_AVAILABILITY/id}"
     },
     "GET-IN-HOUSE-ORDERS": {
       "name": "get-in-house-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/get-in-house-orders/index",
-      "zip": ".dist/zips/get-in-house-orders.zip"
+      "zip": ".dist/zips/get-in-house-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_IN_HOUSE_ORDERS/id}"
     },
     "CREATE-IN-HOUSE-LAB-ORDER": {
       "name": "create-in-house-lab-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/create-in-house-lab-order/index",
-      "zip": ".dist/zips/create-in-house-lab-order.zip"
+      "zip": ".dist/zips/create-in-house-lab-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_IN_HOUSE_LAB_ORDER/id}"
     },
     "GET-CREATE-IN-HOUSE-LAB-ORDER-RESOURCES": {
       "name": "get-create-in-house-lab-order-resources",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/get-create-in-house-lab-order-resources/index",
-      "zip": ".dist/zips/get-create-in-house-lab-order-resources.zip"
+      "zip": ".dist/zips/get-create-in-house-lab-order-resources.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CREATE_IN_HOUSE_LAB_ORDER_RESOURCES/id}"
     },
     "COLLECT-IN-HOUSE-LAB-SPECIMEN": {
       "name": "collect-in-house-lab-specimen",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/collect-in-house-lab-specimen/index",
-      "zip": ".dist/zips/collect-in-house-lab-specimen.zip"
+      "zip": ".dist/zips/collect-in-house-lab-specimen.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_COLLECT_IN_HOUSE_LAB_SPECIMEN/id}"
     },
     "HANDLE-IN-HOUSE-LAB-RESULTS": {
       "name": "handle-in-house-lab-results",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/handle-in-house-lab-results/index",
-      "zip": ".dist/zips/handle-in-house-lab-results.zip"
+      "zip": ".dist/zips/handle-in-house-lab-results.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_HANDLE_IN_HOUSE_LAB_RESULTS/id}"
     },
     "DELETE-IN-HOUSE-LAB-ORDER": {
       "name": "delete-in-house-lab-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/delete-in-house-lab-order/index",
-      "zip": ".dist/zips/delete-in-house-lab-order.zip"
+      "zip": ".dist/zips/delete-in-house-lab-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_IN_HOUSE_LAB_ORDER/id}"
     },
     "GET-NURSING-ORDERS": {
       "name": "get-nursing-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-nursing-orders/index",
-      "zip": ".dist/zips/get-nursing-orders.zip"
+      "zip": ".dist/zips/get-nursing-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_NURSING_ORDERS/id}"
     },
     "CREATE-NURSING-ORDER": {
       "name": "create-nursing-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-nursing-order/index",
-      "zip": ".dist/zips/create-nursing-order.zip"
+      "zip": ".dist/zips/create-nursing-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_NURSING_ORDER/id}"
     },
     "UPDATE-NURSING-ORDER": {
       "name": "update-nursing-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/update-nursing-order/index",
-      "zip": ".dist/zips/update-nursing-order.zip"
+      "zip": ".dist/zips/update-nursing-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_NURSING_ORDER/id}"
     },
     "CREATE-DME-ORDER": {
       "name": "create-dme-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/dme/create-dme-order/index",
-      "zip": ".dist/zips/create-dme-order.zip"
+      "zip": ".dist/zips/create-dme-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_DME_ORDER/id}"
     },
     "GET-DME-ORDERS": {
       "name": "get-dme-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/dme/get-dme-orders/index",
-      "zip": ".dist/zips/get-dme-orders.zip"
+      "zip": ".dist/zips/get-dme-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_DME_ORDERS/id}"
     },
     "UPDATE-DME-ORDER": {
       "name": "update-dme-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/dme/update-dme-order/index",
-      "zip": ".dist/zips/update-dme-order.zip"
+      "zip": ".dist/zips/update-dme-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_DME_ORDER/id}"
     },
     "GET-DME-ORDER-PDF": {
       "name": "get-dme-order-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/dme/get-dme-order-pdf/index",
-      "zip": ".dist/zips/get-dme-order-pdf.zip"
+      "zip": ".dist/zips/get-dme-order-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_DME_ORDER_PDF/id}"
     },
     "SEND-DME-ORDER-FAX": {
       "name": "send-dme-order-fax",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/dme/send-dme-order-fax/index",
-      "zip": ".dist/zips/send-dme-order-fax.zip"
+      "zip": ".dist/zips/send-dme-order-fax.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_DME_ORDER_FAX/id}"
     },
     "CLINICAL-STRIPE-WEBHOOK": {
       "name": "clinical-stripe-webhook",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/ehr/clinical-stripe-webhook/index",
-      "zip": ".dist/zips/clinical-stripe-webhook.zip"
+      "zip": ".dist/zips/clinical-stripe-webhook.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CLINICAL_STRIPE_WEBHOOK/id}"
     },
     "PATIENT-PAYMENTS-GET-CONFIG": {
       "name": "patient-payments-terminal-get-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/terminal/get-config/index",
-      "zip": ".dist/zips/patient-payments-terminal-get-config.zip"
+      "zip": ".dist/zips/patient-payments-terminal-get-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATIENT_PAYMENTS_GET_CONFIG/id}"
     },
     "PATIENT-PAYMENTS-CHECK-PAYMENT-STATUS": {
       "name": "patient-payments-terminal-check-payment-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/terminal/check-payment-status/index",
-      "zip": ".dist/zips/patient-payments-terminal-check-payment-status.zip"
+      "zip": ".dist/zips/patient-payments-terminal-check-payment-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATIENT_PAYMENTS_CHECK_PAYMENT_STATUS/id}"
     },
     "PATIENT-PAYMENTS-CANCEL-READER-ACTION": {
       "name": "patient-payments-terminal-cancel-reader-action",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/terminal/cancel-reader-action/index",
-      "zip": ".dist/zips/patient-payments-terminal-cancel-reader-action.zip"
+      "zip": ".dist/zips/patient-payments-terminal-cancel-reader-action.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATIENT_PAYMENTS_CANCEL_READER_ACTION/id}"
     },
     "GET-ENCOUNTER-PAYMENT-NOTICE": {
       "name": "get-encounter-payment-notice",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/get-encounter-payment-notice/index",
-      "zip": ".dist/zips/get-encounter-payment-notice.zip"
+      "zip": ".dist/zips/get-encounter-payment-notice.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ENCOUNTER_PAYMENT_NOTICE/id}"
     },
     "GET-PRACTITIONER-NAMES": {
       "name": "get-practitioner-names",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-practitioner-names/index",
-      "zip": ".dist/zips/get-practitioner-names.zip"
+      "zip": ".dist/zips/get-practitioner-names.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PRACTITIONER_NAMES/id}"
     },
     "GET-ENCOUNTER-BILLING-SUMMARIES": {
       "name": "get-encounter-billing-summaries",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-encounter-billing-summaries/index",
-      "zip": ".dist/zips/get-encounter-billing-summaries.zip"
+      "zip": ".dist/zips/get-encounter-billing-summaries.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ENCOUNTER_BILLING_SUMMARIES/id}"
     },
     "PATIENT-PAYMENTS-INITIATE-PAYMENT": {
       "name": "patient-payments-terminal-initiate-payment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/terminal/initiate-payment/index",
-      "zip": ".dist/zips/patient-payments-terminal-initiate-payment.zip"
+      "zip": ".dist/zips/patient-payments-terminal-initiate-payment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATIENT_PAYMENTS_INITIATE_PAYMENT/id}"
     },
     "PATIENT-PAYMENTS-FINALIZE-PAYMENT": {
       "name": "patient-payments-terminal-finalize-payment",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-payments/terminal/finalize-payment/index",
-      "zip": ".dist/zips/patient-payments-terminal-finalize-payment.zip"
+      "zip": ".dist/zips/patient-payments-terminal-finalize-payment.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PATIENT_PAYMENTS_FINALIZE_PAYMENT/id}"
     },
     "FAILING-ENDPOINT": {
       "name": "failing-endpoint",
@@ -1782,112 +2024,128 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-discharge-summary/index",
-      "zip": ".dist/zips/create-discharge-summary.zip"
+      "zip": ".dist/zips/create-discharge-summary.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_DISCHARGE_SUMMARY/id}"
     },
     "GET-VITALS": {
       "name": "get-vitals",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/chart-data/vitals/get/index",
-      "zip": ".dist/zips/get-vitals.zip"
+      "zip": ".dist/zips/get-vitals.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VITALS/id}"
     },
     "GET-VITALS-FOR-LIST-OF-ENCOUNTERS": {
       "name": "get-vitals-for-list-of-encounters",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/chart-data/vitals/get-for-list-of-encounters/index",
-      "zip": ".dist/zips/get-vitals-for-list-of-encounters.zip"
+      "zip": ".dist/zips/get-vitals-for-list-of-encounters.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VITALS_FOR_LIST_OF_ENCOUNTERS/id}"
     },
     "GET-FLOWSHEET": {
       "name": "get-flowsheet",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-flowsheet/index",
-      "zip": ".dist/zips/get-flowsheet.zip"
+      "zip": ".dist/zips/get-flowsheet.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_FLOWSHEET/id}"
     },
     "CREATE-UPDATE-IMMUNIZATION_ORDER": {
       "name": "create-update-immunization-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/immunization/create-update-order/index",
-      "zip": ".dist/zips/create-update-immunization-order.zip"
+      "zip": ".dist/zips/create-update-immunization-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_UPDATE_IMMUNIZATION_ORDER/id}"
     },
     "GET-IMMUNIZATION_ORDERS": {
       "name": "get-immunization-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/immunization/get-orders/index",
-      "zip": ".dist/zips/get-immunization-orders.zip"
+      "zip": ".dist/zips/get-immunization-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_IMMUNIZATION_ORDERS/id}"
     },
     "ADMINISTER-IMMUNIZATION_ORDER": {
       "name": "administer-immunization-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/immunization/administer-order/index",
-      "zip": ".dist/zips/administer-immunization-order.zip"
+      "zip": ".dist/zips/administer-immunization-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMINISTER_IMMUNIZATION_ORDER/id}"
     },
     "CANCEL-IMMUNIZATION_ORDER": {
       "name": "cancel-immunization-order",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/immunization/cancel-order/index",
-      "zip": ".dist/zips/cancel-immunization-order.zip"
+      "zip": ".dist/zips/cancel-immunization-order.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CANCEL_IMMUNIZATION_ORDER/id}"
     },
     "APPLY-TEMPLATE": {
       "name": "apply-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/apply-template/index",
-      "zip": ".dist/zips/apply-template.zip"
+      "zip": ".dist/zips/apply-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_APPLY_TEMPLATE/id}"
     },
     "LIST-TEMPLATES": {
       "name": "list-templates",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/list-templates/index",
-      "zip": ".dist/zips/list-templates.zip"
+      "zip": ".dist/zips/list-templates.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_TEMPLATES/id}"
     },
     "ADMIN-CREATE-TEMPLATE": {
       "name": "admin-create-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-create-template/index",
-      "zip": ".dist/zips/admin-create-template.zip"
+      "zip": ".dist/zips/admin-create-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_CREATE_TEMPLATE/id}"
     },
     "ADMIN-RENAME-TEMPLATE": {
       "name": "admin-rename-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-rename-template/index",
-      "zip": ".dist/zips/admin-rename-template.zip"
+      "zip": ".dist/zips/admin-rename-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_RENAME_TEMPLATE/id}"
     },
     "ADMIN-DELETE-TEMPLATE": {
       "name": "admin-delete-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-delete-template/index",
-      "zip": ".dist/zips/admin-delete-template.zip"
+      "zip": ".dist/zips/admin-delete-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_DELETE_TEMPLATE/id}"
     },
     "ADMIN-GET-TEMPLATE-DETAIL": {
       "name": "admin-get-template-detail",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-get-template-detail/index",
-      "zip": ".dist/zips/admin-get-template-detail.zip"
+      "zip": ".dist/zips/admin-get-template-detail.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_GET_TEMPLATE_DETAIL/id}"
     },
     "DELETE-PATIENT-DOCUMENT": {
       "name": "delete-patient-document",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-patient-document/index",
-      "zip": ".dist/zips/delete-patient-document.zip"
+      "zip": ".dist/zips/delete-patient-document.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_PATIENT_DOCUMENT/id}"
     },
     "GET-PATIENT-MEDICAL-RECORD": {
       "name": "get-patient-medical-record",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-medical-record/index",
-      "zip": ".dist/zips/get-patient-medical-record.zip"
+      "zip": ".dist/zips/get-patient-medical-record.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_MEDICAL_RECORD/id}"
     },
     "SUB-EXPORT-MEDICAL-RECORD": {
       "name": "sub-export-medical-record",
@@ -1895,91 +2153,104 @@
       "runtime": "nodejs26.x",
       "timeout": "900",
       "src": "src/subscriptions/task/sub-export-medical-record/index",
-      "zip": ".dist/zips/sub-export-medical-record.zip"
+      "zip": ".dist/zips/sub-export-medical-record.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_EXPORT_MEDICAL_RECORD/id}"
     },
     "SEND_RECEIPT_BY_EMAIL": {
       "name": "send-receipt-by-email",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-receipt-by-email/index",
-      "zip": ".dist/zips/send-receipt-by-email.zip"
+      "zip": ".dist/zips/send-receipt-by-email.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_RECEIPT_BY_EMAIL/id}"
     },
     "GET-VISIT-FILES": {
       "name": "get-visit-files",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/get-visit-files/index",
-      "zip": ".dist/zips/get-visit-files.zip"
+      "zip": ".dist/zips/get-visit-files.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VISIT_FILES/id}"
     },
     "UPDATE-VISIT-FILES": {
       "name": "update-visit-files",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/update-visit-files/index",
-      "zip": ".dist/zips/update-visit-files.zip"
+      "zip": ".dist/zips/update-visit-files.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_VISIT_FILES/id}"
     },
     "DELETE-VISIT-FILES": {
       "name": "delete-visit-files",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/delete-visit-files/index",
-      "zip": ".dist/zips/delete-visit-files.zip"
+      "zip": ".dist/zips/delete-visit-files.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_VISIT_FILES/id}"
     },
     "UPDATE-VISIT-FORM": {
       "name": "update-visit-form",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/update-visit-form/index",
-      "zip": ".dist/zips/update-visit-form.zip"
+      "zip": ".dist/zips/update-visit-form.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_VISIT_FORM/id}"
     },
     "DELETE-VISIT-FORM": {
       "name": "delete-visit-form",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/delete-visit-form/index",
-      "zip": ".dist/zips/delete-visit-form.zip"
+      "zip": ".dist/zips/delete-visit-form.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_VISIT_FORM/id}"
     },
     "EHR-GET-VISIT-DETAILS": {
       "name": "ehr-get-visit-details",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/get-visit-details/index",
-      "zip": ".dist/zips/ehr-get-visit-details.zip"
+      "zip": ".dist/zips/ehr-get-visit-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EHR_GET_VISIT_DETAILS/id}"
     },
     "EHR-UPDATE-VISIT-DETAILS": {
       "name": "ehr-update-visit-details",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/update-visit-details/index",
-      "zip": ".dist/zips/ehr-update-visit-details.zip"
+      "zip": ".dist/zips/ehr-update-visit-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EHR_UPDATE_VISIT_DETAILS/id}"
     },
     "EHR-SEARCH-LEGACY-RECORDS": {
       "name": "ehr-search-legacy-records",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/search-legacy-records/index",
-      "zip": ".dist/zips/ehr-search-legacy-records.zip"
+      "zip": ".dist/zips/ehr-search-legacy-records.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EHR_SEARCH_LEGACY_RECORDS/id}"
     },
     "CREATE-MANUAL-TASK": {
       "name": "create-manual-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/tasks/create-manual-task/index",
-      "zip": ".dist/zips/create-manual-task.zip"
+      "zip": ".dist/zips/create-manual-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_MANUAL_TASK/id}"
     },
     "REPLY-SUPPORT-CHAT": {
       "name": "reply-support-chat",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/support-chat/reply-support-chat/index",
-      "zip": ".dist/zips/reply-support-chat.zip"
+      "zip": ".dist/zips/reply-support-chat.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_REPLY_SUPPORT_CHAT/id}"
     },
     "SUB-SEND-INVOICE-TO-PATIENT": {
       "name": "sub-send-invoice-to-patient",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-send-invoice-to-patient/index",
-      "zip": ".dist/zips/sub-send-invoice-to-patient.zip"
+      "zip": ".dist/zips/sub-send-invoice-to-patient.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_SEND_INVOICE_TO_PATIENT/id}"
     },
     "CREATE-INVOICES-TASKS": {
       "name": "create-invoices-tasks",
@@ -1990,105 +2261,120 @@
       "zip": ".dist/zips/create-invoices-tasks.zip",
       "schedule": {
         "expression": "cron(0 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_INVOICES_TASKS/id}"
     },
     "GET-PATIENT-VISIT-HISTORY": {
       "name": "get-patient-visit-history",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-visit-history/get/index",
-      "zip": ".dist/zips/get-patient-visit-history.zip"
+      "zip": ".dist/zips/get-patient-visit-history.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_VISIT_HISTORY/id}"
     },
     "UPDATE_INVOICE_TASK": {
       "name": "update-invoice-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/update-invoice-task/index",
-      "zip": ".dist/zips/update-invoice-task.zip"
+      "zip": ".dist/zips/update-invoice-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_INVOICE_TASK/id}"
     },
     "GET-BOOKING-QUESTIONNAIRE": {
       "name": "get-booking-questionnaire",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/paperwork/get-booking-questionnaire/index",
-      "zip": ".dist/zips/get-booking-questionnaire.zip"
+      "zip": ".dist/zips/get-booking-questionnaire.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_BOOKING_QUESTIONNAIRE/id}"
     },
     "SUB_GENERATE_STATEMENT": {
       "name": "generate-statement",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-generate-statement/index",
-      "zip": ".dist/zips/generate-statement.zip"
+      "zip": ".dist/zips/generate-statement.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_GENERATE_STATEMENT/id}"
     },
     "GET_ERX_ORDERS": {
       "name": "get-erx-orders",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-erx-orders/index",
-      "zip": ".dist/zips/get-erx-orders.zip"
+      "zip": ".dist/zips/get-erx-orders.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ERX_ORDERS/id}"
     },
     "GET-INVOICES-TASKS": {
       "name": "get-invoices-tasks",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-invoices-tasks/index",
-      "zip": ".dist/zips/get-invoices-tasks.zip"
+      "zip": ".dist/zips/get-invoices-tasks.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_INVOICES_TASKS/id}"
     },
     "CREATE-INVOICE-TASKS-FOR-BILLING-CLAIMS": {
       "name": "create-invoice-tasks-for-billing-claims",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-invoice-tasks-for-billing-claims/index",
-      "zip": ".dist/zips/create-invoice-tasks-for-billing-claims.zip"
+      "zip": ".dist/zips/create-invoice-tasks-for-billing-claims.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_INVOICE_TASKS_FOR_BILLING_CLAIMS/id}"
     },
     "PREPARE-BILLING-INVOICE": {
       "name": "prepare-billing-invoice",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/prepare-billing-invoice/index",
-      "zip": ".dist/zips/prepare-billing-invoice.zip"
+      "zip": ".dist/zips/prepare-billing-invoice.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PREPARE_BILLING_INVOICE/id}"
     },
     "GET-BILLING-INVOICE-VISIT": {
       "name": "get-billing-invoice-visit",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-billing-invoice-visit/index",
-      "zip": ".dist/zips/get-billing-invoice-visit.zip"
+      "zip": ".dist/zips/get-billing-invoice-visit.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_BILLING_INVOICE_VISIT/id}"
     },
     "SEND-BILLING-INVOICE-SMS": {
       "name": "send-billing-invoice-sms",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-billing-invoice-sms/index",
-      "zip": ".dist/zips/send-billing-invoice-sms.zip"
+      "zip": ".dist/zips/send-billing-invoice-sms.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_BILLING_INVOICE_SMS/id}"
     },
     "SEND-BILLING-OUTREACH-NOTIFICATION": {
       "name": "send-billing-outreach-notification",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/send-billing-outreach-notification/index",
-      "zip": ".dist/zips/send-billing-outreach-notification.zip"
+      "zip": ".dist/zips/send-billing-outreach-notification.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEND_BILLING_OUTREACH_NOTIFICATION/id}"
     },
     "GET-BILLING-PATIENT-MESSAGES": {
       "name": "get-billing-patient-messages",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-billing-patient-messages/index",
-      "zip": ".dist/zips/get-billing-patient-messages.zip"
+      "zip": ".dist/zips/get-billing-patient-messages.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_BILLING_PATIENT_MESSAGES/id}"
     },
     "EXPORT-INVOICES": {
       "name": "export-invoices",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/export-invoices/index",
-      "zip": ".dist/zips/export-invoices.zip"
+      "zip": ".dist/zips/export-invoices.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EXPORT_INVOICES/id}"
     },
     "SUB-EXPORT-INVOICES-CSV": {
       "name": "sub-export-invoices-csv",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/sub-export-invoices-csv/index",
-      "zip": ".dist/zips/sub-export-invoices-csv.zip"
+      "zip": ".dist/zips/sub-export-invoices-csv.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_EXPORT_INVOICES_CSV/id}"
     },
     "GET-STATEMENT-TEMPLATE": {
       "name": "get-statement-template",
@@ -2102,21 +2388,24 @@
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/statements/get-details/index",
-      "zip": ".dist/zips/get-statement-details.zip"
+      "zip": ".dist/zips/get-statement-details.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_STATEMENT_DETAILS/id}"
     },
     "GET-STATEMENT-STATUS": {
       "name": "get-statement-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/statements/get-status/index",
-      "zip": ".dist/zips/get-statement-status.zip"
+      "zip": ".dist/zips/get-statement-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_STATEMENT_STATUS/id}"
     },
     "CREATE-MAIL-STATEMENT-TASK": {
       "name": "create-mail-statement-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/statements/create-mail-statement-task/index",
-      "zip": ".dist/zips/create-mail-statement-task.zip"
+      "zip": ".dist/zips/create-mail-statement-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_MAIL_STATEMENT_TASK/id}"
     },
     "SUB-SEND-PATIENT-STATEMENT-BY-MAIL": {
       "name": "sub-send-patient-statement-by-mail",
@@ -2128,441 +2417,504 @@
         "criteria": "Task?code=https://fhir.ottehr.com/CodeSystem/patient-statement-mail|send-patient-statement-by-mail&status=requested",
         "reason": "Send patient statement by mail",
         "event": "create"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_SEND_PATIENT_STATEMENT_BY_MAIL/id}"
     },
     "CREATE-GENERATE-STATEMENT-TASK": {
       "name": "create-generate-statement-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/statements/create-generate-statement-task/index",
-      "zip": ".dist/zips/create-generate-statement-task.zip"
+      "zip": ".dist/zips/create-generate-statement-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_GENERATE_STATEMENT_TASK/id}"
     },
     "SUB-REFRESH-INVOICE-TASK": {
       "name": "sub-refresh-invoice-task",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-refresh-invoice-task/index",
-      "zip": ".dist/zips/sub-refresh-invoice-task.zip"
+      "zip": ".dist/zips/sub-refresh-invoice-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_REFRESH_INVOICE_TASK/id}"
     },
     "GET_PATIENT_BALANCES": {
       "name": "get-patient-balances",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-balances/index",
-      "zip": ".dist/zips/get-patient-balances.zip"
+      "zip": ".dist/zips/get-patient-balances.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_BALANCES/id}"
     },
     "GET_PATIENT_PAYMENT_VISITS": {
       "name": "get-patient-payment-visits",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-patient-payment-visits/index",
-      "zip": ".dist/zips/get-patient-payment-visits.zip"
+      "zip": ".dist/zips/get-patient-payment-visits.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_PAYMENT_VISITS/id}"
     },
     "GET_LOGIN_PHONE_NUMBERS": {
       "name": "get-login-phone-numbers",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-account/get-login-phone-numbers/index",
-      "zip": ".dist/zips/get-login-phone-numbers.zip"
+      "zip": ".dist/zips/get-login-phone-numbers.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_LOGIN_PHONE_NUMBERS/id}"
     },
     "UPDATE_LOGIN_PHONE_NUMBERS": {
       "name": "update-login-phone-numbers",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/patient-account/update-login-phone-numbers/index",
-      "zip": ".dist/zips/update-login-phone-numbers.zip"
+      "zip": ".dist/zips/update-login-phone-numbers.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_LOGIN_PHONE_NUMBERS/id}"
     },
     "MAKE_MEDICATION_HISTORY_PDF": {
       "name": "make-medication-history-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/print-chart-data/make-medication-history-pdf/index",
-      "zip": ".dist/zips/make-medication-history-pdf.zip"
+      "zip": ".dist/zips/make-medication-history-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MAKE_MEDICATION_HISTORY_PDF/id}"
     },
     "MAKE_PATIENT_INSTRUCTIONS_PDF": {
       "name": "make-patient-instructions-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/print-chart-data/make-patient-instructions-pdf/index",
-      "zip": ".dist/zips/make-patient-instructions-pdf.zip"
+      "zip": ".dist/zips/make-patient-instructions-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MAKE_PATIENT_INSTRUCTIONS_PDF/id}"
     },
     "MAKE_PROGRESS_NOTE_PDF": {
       "name": "make-progress-note-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/print-chart-data/make-progress-note-pdf/index",
-      "zip": ".dist/zips/make-progress-note-pdf.zip"
+      "zip": ".dist/zips/make-progress-note-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MAKE_PROGRESS_NOTE_PDF/id}"
     },
     "GET_VISIT_FAX_HISTORY": {
       "name": "get-visit-fax-history",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/visit-details/get-visit-fax-history/index",
-      "zip": ".dist/zips/get-visit-fax-history.zip"
+      "zip": ".dist/zips/get-visit-fax-history.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VISIT_FAX_HISTORY/id}"
     },
     "GET_ACTION_LOGS": {
       "name": "get-action-logs",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-action-logs/index",
-      "zip": ".dist/zips/get-action-logs.zip"
+      "zip": ".dist/zips/get-action-logs.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ACTION_LOGS/id}"
     },
     "RETRY_ACTION_LOG": {
       "name": "retry-action-log",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/retry-action-log/index",
-      "zip": ".dist/zips/retry-action-log.zip"
+      "zip": ".dist/zips/retry-action-log.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RETRY_ACTION_LOG/id}"
     },
     "REVOKE_ACTION_LOG": {
       "name": "revoke-action-log",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/revoke-action-log/index",
-      "zip": ".dist/zips/revoke-action-log.zip"
+      "zip": ".dist/zips/revoke-action-log.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_REVOKE_ACTION_LOG/id}"
     },
     "SEARCH-PATIENTS": {
       "name": "search-patients",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/search-patients/index",
-      "zip": ".dist/zips/search-patients.zip"
+      "zip": ".dist/zips/search-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEARCH_PATIENTS/id}"
     },
     "CREATE-PATIENT": {
       "name": "create-patient",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-patient/index",
-      "zip": ".dist/zips/create-patient.zip"
+      "zip": ".dist/zips/create-patient.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_PATIENT/id}"
     },
     "CHECK-DUPLICATE-PATIENTS": {
       "name": "check-duplicate-patients",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/check-duplicate-patients/index",
-      "zip": ".dist/zips/check-duplicate-patients.zip"
+      "zip": ".dist/zips/check-duplicate-patients.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CHECK_DUPLICATE_PATIENTS/id}"
     },
     "CREATE-FEE-SCHEDULE": {
       "name": "create-fee-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/create-fee-schedule/index",
-      "zip": ".dist/zips/create-fee-schedule.zip"
+      "zip": ".dist/zips/create-fee-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_FEE_SCHEDULE/id}"
     },
     "UPDATE-FEE-SCHEDULE": {
       "name": "update-fee-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/update-fee-schedule/index",
-      "zip": ".dist/zips/update-fee-schedule.zip"
+      "zip": ".dist/zips/update-fee-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_FEE_SCHEDULE/id}"
     },
     "DELETE-FEE-SCHEDULE": {
       "name": "delete-fee-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/delete-fee-schedule/index",
-      "zip": ".dist/zips/delete-fee-schedule.zip"
+      "zip": ".dist/zips/delete-fee-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_FEE_SCHEDULE/id}"
     },
     "LIST-FEE-SCHEDULES": {
       "name": "list-fee-schedules",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/list-fee-schedules/index",
-      "zip": ".dist/zips/list-fee-schedules.zip"
+      "zip": ".dist/zips/list-fee-schedules.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_FEE_SCHEDULES/id}"
     },
     "GET-VERSION-HISTORY": {
       "name": "get-version-history",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/get-version-history/index",
-      "zip": ".dist/zips/get-version-history.zip"
+      "zip": ".dist/zips/get-version-history.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VERSION_HISTORY/id}"
     },
     "GET-CHARGE-ITEM-DEFINITION-VERSION": {
       "name": "get-charge-item-definition-version",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/get-charge-item-definition-version/index",
-      "zip": ".dist/zips/get-charge-item-definition-version.zip"
+      "zip": ".dist/zips/get-charge-item-definition-version.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CHARGE_ITEM_DEFINITION_VERSION/id}"
     },
     "ASSOCIATE-PAYER": {
       "name": "associate-payer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/associate-payer/index",
-      "zip": ".dist/zips/associate-payer.zip"
+      "zip": ".dist/zips/associate-payer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ASSOCIATE_PAYER/id}"
     },
     "DISASSOCIATE-PAYER": {
       "name": "disassociate-payer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/disassociate-payer/index",
-      "zip": ".dist/zips/disassociate-payer.zip"
+      "zip": ".dist/zips/disassociate-payer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DISASSOCIATE_PAYER/id}"
     },
     "ADD-PROCEDURE-CODE": {
       "name": "add-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/add-procedure-code/index",
-      "zip": ".dist/zips/add-procedure-code.zip"
+      "zip": ".dist/zips/add-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADD_PROCEDURE_CODE/id}"
     },
     "UPDATE-PROCEDURE-CODE": {
       "name": "update-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/update-procedure-code/index",
-      "zip": ".dist/zips/update-procedure-code.zip"
+      "zip": ".dist/zips/update-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_PROCEDURE_CODE/id}"
     },
     "DELETE-PROCEDURE-CODE": {
       "name": "delete-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/delete-procedure-code/index",
-      "zip": ".dist/zips/delete-procedure-code.zip"
+      "zip": ".dist/zips/delete-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_PROCEDURE_CODE/id}"
     },
     "BULK-ADD-PROCEDURE-CODES": {
       "name": "bulk-add-procedure-codes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/bulk-add-procedure-codes/index",
-      "zip": ".dist/zips/bulk-add-procedure-codes.zip"
+      "zip": ".dist/zips/bulk-add-procedure-codes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_BULK_ADD_PROCEDURE_CODES/id}"
     },
     "FIND-APPLICABLE-FEE-SCHEDULE": {
       "name": "find-applicable-fee-schedule",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/fee-schedules/find-applicable-fee-schedule/index",
-      "zip": ".dist/zips/find-applicable-fee-schedule.zip"
+      "zip": ".dist/zips/find-applicable-fee-schedule.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_FIND_APPLICABLE_FEE_SCHEDULE/id}"
     },
     "CREATE-CHARGE-MASTER": {
       "name": "create-charge-master",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/create-charge-master/index",
-      "zip": ".dist/zips/create-charge-master.zip"
+      "zip": ".dist/zips/create-charge-master.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_CHARGE_MASTER/id}"
     },
     "UPDATE-CHARGE-MASTER": {
       "name": "update-charge-master",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/update-charge-master/index",
-      "zip": ".dist/zips/update-charge-master.zip"
+      "zip": ".dist/zips/update-charge-master.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_CHARGE_MASTER/id}"
     },
     "DELETE-CHARGE-MASTER": {
       "name": "delete-charge-master",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/delete-charge-master/index",
-      "zip": ".dist/zips/delete-charge-master.zip"
+      "zip": ".dist/zips/delete-charge-master.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_CHARGE_MASTER/id}"
     },
     "LIST-CHARGE-MASTERS": {
       "name": "list-charge-masters",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/list-charge-masters/index",
-      "zip": ".dist/zips/list-charge-masters.zip"
+      "zip": ".dist/zips/list-charge-masters.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_CHARGE_MASTERS/id}"
     },
     "CREATE-EMPLOYER": {
       "name": "create-employer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/employers/create-employer/index",
-      "zip": ".dist/zips/create-employer.zip"
+      "zip": ".dist/zips/create-employer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_EMPLOYER/id}"
     },
     "LIST-EMPLOYERS": {
       "name": "list-employers",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/employers/list-employers/index",
-      "zip": ".dist/zips/list-employers.zip"
+      "zip": ".dist/zips/list-employers.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_EMPLOYERS/id}"
     },
     "UPDATE-EMPLOYER": {
       "name": "update-employer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/employers/update-employer/index",
-      "zip": ".dist/zips/update-employer.zip"
+      "zip": ".dist/zips/update-employer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_EMPLOYER/id}"
     },
     "SEARCH-ADDRESS-BOOK": {
       "name": "search-address-book",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/address-book/search-address-book/index",
-      "zip": ".dist/zips/search-address-book.zip"
+      "zip": ".dist/zips/search-address-book.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SEARCH_ADDRESS_BOOK/id}"
     },
     "CREATE-ADDRESS-BOOK-CONTACT": {
       "name": "create-address-book-contact",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/address-book/create-address-book-contact/index",
-      "zip": ".dist/zips/create-address-book-contact.zip"
+      "zip": ".dist/zips/create-address-book-contact.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_ADDRESS_BOOK_CONTACT/id}"
     },
     "UPDATE-ADDRESS-BOOK-CONTACT": {
       "name": "update-address-book-contact",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/address-book/update-address-book-contact/index",
-      "zip": ".dist/zips/update-address-book-contact.zip"
+      "zip": ".dist/zips/update-address-book-contact.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_ADDRESS_BOOK_CONTACT/id}"
     },
     "DELETE-ADDRESS-BOOK-CONTACT": {
       "name": "delete-address-book-contact",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/address-book/delete-address-book-contact/index",
-      "zip": ".dist/zips/delete-address-book-contact.zip"
+      "zip": ".dist/zips/delete-address-book-contact.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_ADDRESS_BOOK_CONTACT/id}"
     },
     "SAVE-REFERRAL": {
       "name": "save-referral",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/referrals/save-referral/index",
-      "zip": ".dist/zips/save-referral.zip"
+      "zip": ".dist/zips/save-referral.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_REFERRAL/id}"
     },
     "LIST-REFERRALS": {
       "name": "list-referrals",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/referrals/list-referrals/index",
-      "zip": ".dist/zips/list-referrals.zip"
+      "zip": ".dist/zips/list-referrals.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_REFERRALS/id}"
     },
     "UPDATE-REFERRAL-STATUS": {
       "name": "update-referral-status",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/referrals/update-referral-status/index",
-      "zip": ".dist/zips/update-referral-status.zip"
+      "zip": ".dist/zips/update-referral-status.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_REFERRAL_STATUS/id}"
     },
     "GET-REFERRAL-PDF": {
       "name": "get-referral-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/referrals/get-referral-pdf/index",
-      "zip": ".dist/zips/get-referral-pdf.zip"
+      "zip": ".dist/zips/get-referral-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_REFERRAL_PDF/id}"
     },
     "DESIGNATE-CHARGE-MASTER-ENTRY": {
       "name": "designate-charge-master-entry",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/designate-charge-master-entry/index",
-      "zip": ".dist/zips/designate-charge-master-entry.zip"
+      "zip": ".dist/zips/designate-charge-master-entry.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DESIGNATE_CHARGE_MASTER_ENTRY/id}"
     },
     "GET-CHARGE-MASTER-ENTRY": {
       "name": "get-charge-master-entry",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/get-charge-master-entry/index",
-      "zip": ".dist/zips/get-charge-master-entry.zip"
+      "zip": ".dist/zips/get-charge-master-entry.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_CHARGE_MASTER_ENTRY/id}"
     },
     "FIND-APPLICABLE-CHARGE-MASTER": {
       "name": "find-applicable-charge-master",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/find-applicable-charge-master/index",
-      "zip": ".dist/zips/find-applicable-charge-master.zip"
+      "zip": ".dist/zips/find-applicable-charge-master.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_FIND_APPLICABLE_CHARGE_MASTER/id}"
     },
     "CM-ASSOCIATE-PAYER": {
       "name": "cm-associate-payer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-associate-payer/index",
-      "zip": ".dist/zips/cm-associate-payer.zip"
+      "zip": ".dist/zips/cm-associate-payer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_ASSOCIATE_PAYER/id}"
     },
     "CM-DISASSOCIATE-PAYER": {
       "name": "cm-disassociate-payer",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-disassociate-payer/index",
-      "zip": ".dist/zips/cm-disassociate-payer.zip"
+      "zip": ".dist/zips/cm-disassociate-payer.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_DISASSOCIATE_PAYER/id}"
     },
     "CM-ADD-PROCEDURE-CODE": {
       "name": "cm-add-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-add-procedure-code/index",
-      "zip": ".dist/zips/cm-add-procedure-code.zip"
+      "zip": ".dist/zips/cm-add-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_ADD_PROCEDURE_CODE/id}"
     },
     "CM-UPDATE-PROCEDURE-CODE": {
       "name": "cm-update-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-update-procedure-code/index",
-      "zip": ".dist/zips/cm-update-procedure-code.zip"
+      "zip": ".dist/zips/cm-update-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_UPDATE_PROCEDURE_CODE/id}"
     },
     "CM-DELETE-PROCEDURE-CODE": {
       "name": "cm-delete-procedure-code",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-delete-procedure-code/index",
-      "zip": ".dist/zips/cm-delete-procedure-code.zip"
+      "zip": ".dist/zips/cm-delete-procedure-code.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_DELETE_PROCEDURE_CODE/id}"
     },
     "CM-BULK-ADD-PROCEDURE-CODES": {
       "name": "cm-bulk-add-procedure-codes",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/charge-masters/cm-bulk-add-procedure-codes/index",
-      "zip": ".dist/zips/cm-bulk-add-procedure-codes.zip"
+      "zip": ".dist/zips/cm-bulk-add-procedure-codes.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CM_BULK_ADD_PROCEDURE_CODES/id}"
     },
     "GET-INVOICE-CONFIG": {
       "name": "get-invoice-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/invoice-config/get-invoice-config/index",
-      "zip": ".dist/zips/get-invoice-config.zip"
+      "zip": ".dist/zips/get-invoice-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_INVOICE_CONFIG/id}"
     },
     "SAVE-INVOICE-CONFIG": {
       "name": "save-invoice-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/invoice-config/save-invoice-config/index",
-      "zip": ".dist/zips/save-invoice-config.zip"
+      "zip": ".dist/zips/save-invoice-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_INVOICE_CONFIG/id}"
     },
     "GET-SCHEDULED-OUTREACH-CONFIG": {
       "name": "get-scheduled-outreach-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach-config/get-scheduled-outreach-config/index",
-      "zip": ".dist/zips/get-scheduled-outreach-config.zip"
+      "zip": ".dist/zips/get-scheduled-outreach-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SCHEDULED_OUTREACH_CONFIG/id}"
     },
     "SAVE-SCHEDULED-OUTREACH-CONFIG": {
       "name": "save-scheduled-outreach-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach-config/save-scheduled-outreach-config/index",
-      "zip": ".dist/zips/save-scheduled-outreach-config.zip"
+      "zip": ".dist/zips/save-scheduled-outreach-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_SCHEDULED_OUTREACH_CONFIG/id}"
     },
     "LIST-OUTREACH-TASKS": {
       "name": "list-outreach-tasks",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach/list-outreach-tasks/index",
-      "zip": ".dist/zips/list-outreach-tasks.zip"
+      "zip": ".dist/zips/list-outreach-tasks.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_OUTREACH_TASKS/id}"
     },
     "CANCEL-OUTREACH-TASK": {
       "name": "cancel-outreach-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach/cancel-outreach-task/index",
-      "zip": ".dist/zips/cancel-outreach-task.zip"
+      "zip": ".dist/zips/cancel-outreach-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CANCEL_OUTREACH_TASK/id}"
     },
     "RETRY-OUTREACH-TASK": {
       "name": "retry-outreach-task",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach/retry-outreach-task/index",
-      "zip": ".dist/zips/retry-outreach-task.zip"
+      "zip": ".dist/zips/retry-outreach-task.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RETRY_OUTREACH_TASK/id}"
     },
     "PRODUCE-OUTREACH-DISCHARGE-TASKS": {
       "name": "produce-outreach-discharge-tasks",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach/producers/produce-discharge-tasks/index",
-      "zip": ".dist/zips/produce-outreach-discharge-tasks.zip"
+      "zip": ".dist/zips/produce-outreach-discharge-tasks.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PRODUCE_OUTREACH_DISCHARGE_TASKS/id}"
     },
     "PRODUCE-OUTREACH-INVOICE-ISSUED-TASKS": {
       "name": "produce-outreach-invoice-issued-tasks",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/scheduled-outreach/producers/produce-invoice-issued-tasks/index",
-      "zip": ".dist/zips/produce-outreach-invoice-issued-tasks.zip"
+      "zip": ".dist/zips/produce-outreach-invoice-issued-tasks.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PRODUCE_OUTREACH_INVOICE_ISSUED_TASKS/id}"
     },
     "CRON-OUTREACH-INVOICE-DUE": {
       "name": "cron-outreach-invoice-due",
@@ -2573,7 +2925,8 @@
       "zip": ".dist/zips/cron-outreach-invoice-due.zip",
       "schedule": {
         "expression": "cron(0 15 * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_CRON_OUTREACH_INVOICE_DUE/id}"
     },
     "CRON-OUTREACH-BIRTHDAY": {
       "name": "cron-outreach-birthday",
@@ -2583,7 +2936,8 @@
       "zip": ".dist/zips/cron-outreach-birthday.zip",
       "schedule": {
         "expression": "cron(0 6 * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_CRON_OUTREACH_BIRTHDAY/id}"
     },
     "CRON-OUTREACH-TASK-PROMOTER": {
       "name": "cron-outreach-task-promoter",
@@ -2594,161 +2948,184 @@
       "zip": ".dist/zips/cron-outreach-task-promoter.zip",
       "schedule": {
         "expression": "cron(0,15,30,45 * * * ? *)"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_CRON_OUTREACH_TASK_PROMOTER/id}"
     },
     "SUB-OUTREACH-SEND-NOTIFICATION": {
       "name": "sub-outreach-send-notification",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-outreach-send-notification/index",
-      "zip": ".dist/zips/sub-outreach-send-notification.zip"
+      "zip": ".dist/zips/sub-outreach-send-notification.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_OUTREACH_SEND_NOTIFICATION/id}"
     },
     "SUB-OUTREACH-CHARGE-CARD": {
       "name": "sub-outreach-charge-card",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-outreach-charge-card/index",
-      "zip": ".dist/zips/sub-outreach-charge-card.zip"
+      "zip": ".dist/zips/sub-outreach-charge-card.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_OUTREACH_CHARGE_CARD/id}"
     },
     "SUB-OUTREACH-REFER-TO-COLLECTIONS": {
       "name": "sub-outreach-refer-to-collections",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-outreach-refer-to-collections/index",
-      "zip": ".dist/zips/sub-outreach-refer-to-collections.zip"
+      "zip": ".dist/zips/sub-outreach-refer-to-collections.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_OUTREACH_REFER_TO_COLLECTIONS/id}"
     },
     "SUB-OUTREACH-LOG": {
       "name": "sub-outreach-log",
       "type": "subscription",
       "runtime": "nodejs26.x",
       "src": "src/subscriptions/task/sub-outreach-log/index",
-      "zip": ".dist/zips/sub-outreach-log.zip"
+      "zip": ".dist/zips/sub-outreach-log.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SUB_OUTREACH_LOG/id}"
     },
     "ADMIN_LIST_IN_HOUSE_LABS": {
       "name": "admin-list-in-house-labs",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/admin-list-in-house-labs/index",
-      "zip": ".dist/zips/admin-list-in-house-labs.zip"
+      "zip": ".dist/zips/admin-list-in-house-labs.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_LIST_IN_HOUSE_LABS/id}"
     },
     "ADMIN_ADD_IN_HOUSE_LAB": {
       "name": "admin-add-in-house-lab",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/admin-add-in-house-lab/index",
-      "zip": ".dist/zips/admin-add-in-house-lab.zip"
+      "zip": ".dist/zips/admin-add-in-house-lab.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_ADD_IN_HOUSE_LAB/id}"
     },
     "ADMIN_GET_IN_HOUSE_LAB_CONFIG": {
       "name": "admin-get-in-house-lab-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/admin-get-in-house-lab-config/index",
-      "zip": ".dist/zips/admin-get-in-house-lab-config.zip"
+      "zip": ".dist/zips/admin-get-in-house-lab-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_GET_IN_HOUSE_LAB_CONFIG/id}"
     },
     "ADMIN_UPDATE_IN_HOUSE_LAB": {
       "name": "admin-update-in-house-lab",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/in-house/admin-update-in-house-lab/index",
-      "zip": ".dist/zips/admin-update-in-house-lab.zip"
+      "zip": ".dist/zips/admin-update-in-house-lab.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_IN_HOUSE_LAB/id}"
     },
     "ADMIN_LIST_SERVICE_CATEGORIES": {
       "name": "admin-list-service-categories",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-list-service-categories/index",
-      "zip": ".dist/zips/admin-list-service-categories.zip"
+      "zip": ".dist/zips/admin-list-service-categories.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_LIST_SERVICE_CATEGORIES/id}"
     },
     "ADMIN_CREATE_SERVICE_CATEGORY": {
       "name": "admin-create-service-category",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-create-service-category/index",
-      "zip": ".dist/zips/admin-create-service-category.zip"
+      "zip": ".dist/zips/admin-create-service-category.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_CREATE_SERVICE_CATEGORY/id}"
     },
     "ADMIN_UPDATE_SERVICE_CATEGORY": {
       "name": "admin-update-service-category",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-update-service-category/index",
-      "zip": ".dist/zips/admin-update-service-category.zip"
+      "zip": ".dist/zips/admin-update-service-category.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_SERVICE_CATEGORY/id}"
     },
     "ADMIN_DELETE_SERVICE_CATEGORY": {
       "name": "admin-delete-service-category",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-delete-service-category/index",
-      "zip": ".dist/zips/admin-delete-service-category.zip"
+      "zip": ".dist/zips/admin-delete-service-category.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_DELETE_SERVICE_CATEGORY/id}"
     },
     "ADMIN_CREATE_PRACTITIONER_ROLE": {
       "name": "admin-create-practitioner-role",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-create-practitioner-role/index",
-      "zip": ".dist/zips/admin-create-practitioner-role.zip"
+      "zip": ".dist/zips/admin-create-practitioner-role.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_CREATE_PRACTITIONER_ROLE/id}"
     },
     "ADMIN_UPDATE_PRACTITIONER_ROLE": {
       "name": "admin-update-practitioner-role",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-update-practitioner-role/index",
-      "zip": ".dist/zips/admin-update-practitioner-role.zip"
+      "zip": ".dist/zips/admin-update-practitioner-role.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_PRACTITIONER_ROLE/id}"
     },
     "ADMIN_SET_PRACTITIONER_ROLE_ACTIVE": {
       "name": "admin-set-practitioner-role-active",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-set-practitioner-role-active/index",
-      "zip": ".dist/zips/admin-set-practitioner-role-active.zip"
+      "zip": ".dist/zips/admin-set-practitioner-role-active.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_SET_PRACTITIONER_ROLE_ACTIVE/id}"
     },
     "ADMIN_UPDATE_GROUP": {
       "name": "admin-update-group",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-update-group/index",
-      "zip": ".dist/zips/admin-update-group.zip"
+      "zip": ".dist/zips/admin-update-group.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_GROUP/id}"
     },
     "TOGGLE-GROUP-ACTIVE": {
       "name": "toggle-group-active",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/toggle-group-active/index",
-      "zip": ".dist/zips/toggle-group-active.zip"
+      "zip": ".dist/zips/toggle-group-active.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_TOGGLE_GROUP_ACTIVE/id}"
     },
     "ADMIN-CREATE-GROUP": {
       "name": "admin-create-group",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/admin-create-group/index",
-      "zip": ".dist/zips/admin-create-group.zip"
+      "zip": ".dist/zips/admin-create-group.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_CREATE_GROUP/id}"
     },
     "GET_SERVICE_CATEGORIES": {
       "name": "get-service-categories",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/booking/get-service-categories/index",
-      "zip": ".dist/zips/get-service-categories.zip"
+      "zip": ".dist/zips/get-service-categories.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SERVICE_CATEGORIES/id}"
     },
     "ADMIN_GET_LAB_SETS": {
       "name": "admin-get-lab-sets",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/lab-sets/admin-get-lab-sets/index",
-      "zip": ".dist/zips/admin-get-lab-sets.zip"
+      "zip": ".dist/zips/admin-get-lab-sets.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_GET_LAB_SETS/id}"
     },
     "ADMIN_ADD_LAB_SET": {
       "name": "admin-add-lab-set",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/lab-sets/admin-add-lab-set/index",
-      "zip": ".dist/zips/admin-add-lab-set.zip"
+      "zip": ".dist/zips/admin-add-lab-set.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_ADD_LAB_SET/id}"
     },
     "ADMIN_UPDATE_LAB_SET": {
       "name": "admin-update-lab-set",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/lab/lab-sets/admin-update-lab-set/index",
-      "zip": ".dist/zips/admin-update-lab-set.zip"
+      "zip": ".dist/zips/admin-update-lab-set.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_LAB_SET/id}"
     },
     "ERX_NOTIFICATION": {
       "name": "erx-notification-subscription",
@@ -2759,301 +3136,344 @@
       "subscription": {
         "criteria": "Communication?category=https://terminology.fhir.oystehr.com/CodeSystem/notification|erx-notification",
         "reason": "Create Task for eRX notification"
-      }
+      },
+      "executionRoleId": "#{ref/roles/ZAMBDA_ERX_NOTIFICATION/id}"
     },
     "GET-LABEL-PRINTING-CONFIG": {
       "name": "get-label-printing-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/label-printing-config/get-label-printing-config/index",
-      "zip": ".dist/zips/get-label-printing-config.zip"
+      "zip": ".dist/zips/get-label-printing-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_LABEL_PRINTING_CONFIG/id}"
     },
     "ADMIN-UPDATE-LABEL-PRINTING-CONFIG": {
       "name": "admin-update-label-printing-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/label-printing-config/admin-update-label-printing-config/index",
-      "zip": ".dist/zips/admin-update-label-printing-config.zip"
+      "zip": ".dist/zips/admin-update-label-printing-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_LABEL_PRINTING_CONFIG/id}"
     },
     "GET-SUPPORT-DIALOG": {
       "name": "get-support-dialog",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/support-dialog/get-support-dialog/index",
-      "zip": ".dist/zips/get-support-dialog.zip"
+      "zip": ".dist/zips/get-support-dialog.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_SUPPORT_DIALOG/id}"
     },
     "ADMIN-UPDATE-SUPPORT-DIALOG": {
       "name": "admin-update-support-dialog",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/support-dialog/admin-update-support-dialog/index",
-      "zip": ".dist/zips/admin-update-support-dialog.zip"
+      "zip": ".dist/zips/admin-update-support-dialog.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_SUPPORT_DIALOG/id}"
     },
     "GET-PROGRESS-NOTE-CONFIG": {
       "name": "get-progress-note-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/progress-note-config/get-progress-note-config/index",
-      "zip": ".dist/zips/get-progress-note-config.zip"
+      "zip": ".dist/zips/get-progress-note-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PROGRESS_NOTE_CONFIG/id}"
     },
     "ADMIN-UPDATE-PROGRESS-NOTE-CONFIG": {
       "name": "admin-update-progress-note-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/progress-note-config/admin-update-progress-note-config/index",
-      "zip": ".dist/zips/admin-update-progress-note-config.zip"
+      "zip": ".dist/zips/admin-update-progress-note-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_PROGRESS_NOTE_CONFIG/id}"
     },
     "GET-ELIGIBILITY-CONFIG": {
       "name": "get-eligibility-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/eligibility-config/get-eligibility-config/index",
-      "zip": ".dist/zips/get-eligibility-config.zip"
+      "zip": ".dist/zips/get-eligibility-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ELIGIBILITY_CONFIG/id}"
     },
     "ADMIN-UPDATE-ELIGIBILITY-CONFIG": {
       "name": "admin-update-eligibility-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/eligibility-config/admin-update-eligibility-config/index",
-      "zip": ".dist/zips/admin-update-eligibility-config.zip"
+      "zip": ".dist/zips/admin-update-eligibility-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_ELIGIBILITY_CONFIG/id}"
     },
     "GET-VITALS-ALERT-CONFIG": {
       "name": "get-vitals-alert-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/vitals-alert-config/get-vitals-alert-config/index",
-      "zip": ".dist/zips/get-vitals-alert-config.zip"
+      "zip": ".dist/zips/get-vitals-alert-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_VITALS_ALERT_CONFIG/id}"
     },
     "ADMIN-UPDATE-VITALS-ALERT-CONFIG": {
       "name": "admin-update-vitals-alert-config",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/vitals-alert-config/admin-update-vitals-alert-config/index",
-      "zip": ".dist/zips/admin-update-vitals-alert-config.zip"
+      "zip": ".dist/zips/admin-update-vitals-alert-config.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADMIN_UPDATE_VITALS_ALERT_CONFIG/id}"
     },
     "GET-PUBLIC-SUPPORT-DIALOG": {
       "name": "get-public-support-dialog",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-public-support-dialog/index",
-      "zip": ".dist/zips/get-public-support-dialog.zip"
+      "zip": ".dist/zips/get-public-support-dialog.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PUBLIC_SUPPORT_DIALOG/id}"
     },
     "GET-PUBLIC-LOCATION-SUPPORT-PHONES": {
       "name": "get-public-location-support-phones",
       "type": "http_open",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-public-location-support-phones/index",
-      "zip": ".dist/zips/get-public-location-support-phones.zip"
+      "zip": ".dist/zips/get-public-location-support-phones.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PUBLIC_LOCATION_SUPPORT_PHONES/id}"
     },
     "GENERATE-LABEL-XML": {
       "name": "generate-label-xml",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/generate-label-xml/index",
-      "zip": ".dist/zips/generate-label-xml.zip"
+      "zip": ".dist/zips/generate-label-xml.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GENERATE_LABEL_XML/id}"
     },
     "GET_ALL_INSURANCE_PAYERS": {
       "name": "get-all-insurance-payers",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-all-insurance-payers/index",
-      "zip": ".dist/zips/get-all-insurance-payers.zip"
+      "zip": ".dist/zips/get-all-insurance-payers.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_ALL_INSURANCE_PAYERS/id}"
     },
     "GET_PATIENT_INSURANCE_PAYERS": {
       "name": "get-patient-insurance-payers",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/patient/get-patient-insurance-payers/index",
-      "zip": ".dist/zips/get-patient-insurance-payers.zip"
+      "zip": ".dist/zips/get-patient-insurance-payers.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_PATIENT_INSURANCE_PAYERS/id}"
     },
     "GET_INSURANCE_OVERRIDE_LIST": {
       "name": "get-insurance-override-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/get-insurance-override-list/index",
-      "zip": ".dist/zips/get-insurance-override-list.zip"
+      "zip": ".dist/zips/get-insurance-override-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_INSURANCE_OVERRIDE_LIST/id}"
     },
     "ADD_PAYER_TO_INSURANCE_OVERRIDE_LIST": {
       "name": "add-payer-to-insurance-override-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/add-payer-to-insurance-override-list/index",
-      "zip": ".dist/zips/add-payer-to-insurance-override-list.zip"
+      "zip": ".dist/zips/add-payer-to-insurance-override-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ADD_PAYER_TO_INSURANCE_OVERRIDE_LIST/id}"
     },
     "REMOVE_PAYER_FROM_INSURANCE_OVERRIDE_LIST": {
       "name": "remove-payer-from-insurance-override-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/remove-payer-from-insurance-override-list/index",
-      "zip": ".dist/zips/remove-payer-from-insurance-override-list.zip"
+      "zip": ".dist/zips/remove-payer-from-insurance-override-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_REMOVE_PAYER_FROM_INSURANCE_OVERRIDE_LIST/id}"
     },
     "EDIT_PAYER_IN_INSURANCE_OVERRIDE_LIST": {
       "name": "edit-payer-in-insurance-override-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/rcm/edit-payer-in-insurance-override-list/index",
-      "zip": ".dist/zips/edit-payer-in-insurance-override-list.zip"
+      "zip": ".dist/zips/edit-payer-in-insurance-override-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_EDIT_PAYER_IN_INSURANCE_OVERRIDE_LIST/id}"
     },
     "CREATE-CUSTOM-FOLDER": {
       "name": "create-custom-folder",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-custom-folder/index",
-      "zip": ".dist/zips/create-custom-folder.zip"
+      "zip": ".dist/zips/create-custom-folder.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_CUSTOM_FOLDER/id}"
     },
     "RENAME-CUSTOM-FOLDER": {
       "name": "rename-custom-folder",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/rename-custom-folder/index",
-      "zip": ".dist/zips/rename-custom-folder.zip"
+      "zip": ".dist/zips/rename-custom-folder.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_RENAME_CUSTOM_FOLDER/id}"
     },
     "DELETE-CUSTOM-FOLDER": {
       "name": "delete-custom-folder",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-custom-folder/index",
-      "zip": ".dist/zips/delete-custom-folder.zip"
+      "zip": ".dist/zips/delete-custom-folder.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_CUSTOM_FOLDER/id}"
     },
     "MANAGED_QUESTIONNAIRE_GET": {
       "name": "practice-managed-questionnaire-get",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/get/index",
-      "zip": ".dist/zips/practice-managed-questionnaire-get.zip"
+      "zip": ".dist/zips/practice-managed-questionnaire-get.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MANAGED_QUESTIONNAIRE_GET/id}"
     },
     "MANAGED_QUESTIONNAIRE_LIST": {
       "name": "practice-managed-questionnaire-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/list/index",
-      "zip": ".dist/zips/practice-managed-questionnaire-list.zip"
+      "zip": ".dist/zips/practice-managed-questionnaire-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MANAGED_QUESTIONNAIRE_LIST/id}"
     },
     "MANAGED_QUESTIONNAIRE_UPDATE": {
       "name": "practice-managed-questionnaire-update",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/update/index",
-      "zip": ".dist/zips/practice-managed-questionnaire-update.zip"
+      "zip": ".dist/zips/practice-managed-questionnaire-update.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MANAGED_QUESTIONNAIRE_UPDATE/id}"
     },
     "MANAGED_QUESTIONNAIRE_CREATE": {
       "name": "practice-managed-questionnaire-create",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/create/index",
-      "zip": ".dist/zips/practice-managed-questionnaire-create.zip"
+      "zip": ".dist/zips/practice-managed-questionnaire-create.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MANAGED_QUESTIONNAIRE_CREATE/id}"
     },
     "MANAGED_QUESTIONNAIRE_IMPORT_JSON": {
       "name": "practice-managed-questionnaire-import-json",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/import-json/index",
-      "zip": ".dist/zips/practice-managed-questionnaire-import-json.zip"
+      "zip": ".dist/zips/practice-managed-questionnaire-import-json.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_MANAGED_QUESTIONNAIRE_IMPORT_JSON/id}"
     },
     "PAPERWORK_FLOW_LIST": {
       "name": "paperwork-flow-list",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/paperwork-flow/list/index",
-      "zip": ".dist/zips/paperwork-flow-list.zip"
+      "zip": ".dist/zips/paperwork-flow-list.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAPERWORK_FLOW_LIST/id}"
     },
     "PAPERWORK_FLOW_CREATE": {
       "name": "paperwork-flow-create",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/paperwork-flow/create/index",
-      "zip": ".dist/zips/paperwork-flow-create.zip"
+      "zip": ".dist/zips/paperwork-flow-create.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAPERWORK_FLOW_CREATE/id}"
     },
     "PAPERWORK_FLOW_UPDATE": {
       "name": "paperwork-flow-update",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/paperwork-flow/update/index",
-      "zip": ".dist/zips/paperwork-flow-update.zip"
+      "zip": ".dist/zips/paperwork-flow-update.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAPERWORK_FLOW_UPDATE/id}"
     },
     "PAPERWORK_FLOW_DELETE": {
       "name": "paperwork-flow-delete",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/paperwork-flow/delete/index",
-      "zip": ".dist/zips/paperwork-flow-delete.zip"
+      "zip": ".dist/zips/paperwork-flow-delete.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_PAPERWORK_FLOW_DELETE/id}"
     },
     "CREATE-FORM-TEMPLATE-UPLOAD-URL": {
       "name": "create-form-template-upload-url",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-form-template-upload-url/index",
-      "zip": ".dist/zips/create-form-template-upload-url.zip"
+      "zip": ".dist/zips/create-form-template-upload-url.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_FORM_TEMPLATE_UPLOAD_URL/id}"
     },
     "CREATE-COMPLETED-FORM-UPLOAD-URL": {
       "name": "create-completed-form-upload-url",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/create-completed-form-upload-url/index",
-      "zip": ".dist/zips/create-completed-form-upload-url.zip"
+      "zip": ".dist/zips/create-completed-form-upload-url.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_CREATE_COMPLETED_FORM_UPLOAD_URL/id}"
     },
     "SAVE-COMPLETED-FORM": {
       "name": "save-completed-form",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-completed-form/index",
-      "zip": ".dist/zips/save-completed-form.zip"
+      "zip": ".dist/zips/save-completed-form.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_COMPLETED_FORM/id}"
     },
     "FILL-FORM-TEMPLATE": {
       "name": "fill-form-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/fill-form-template/index",
-      "zip": ".dist/zips/fill-form-template.zip"
+      "zip": ".dist/zips/fill-form-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_FILL_FORM_TEMPLATE/id}"
     },
     "LIST-FORM-TEMPLATES": {
       "name": "list-form-templates",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/list-form-templates/index",
-      "zip": ".dist/zips/list-form-templates.zip"
+      "zip": ".dist/zips/list-form-templates.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_LIST_FORM_TEMPLATES/id}"
     },
     "UPDATE-FORM-TEMPLATE": {
       "name": "update-form-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/update-form-template/index",
-      "zip": ".dist/zips/update-form-template.zip"
+      "zip": ".dist/zips/update-form-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_UPDATE_FORM_TEMPLATE/id}"
     },
     "DELETE-FORM-TEMPLATE": {
       "name": "delete-form-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/delete-form-template/index",
-      "zip": ".dist/zips/delete-form-template.zip"
+      "zip": ".dist/zips/delete-form-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_DELETE_FORM_TEMPLATE/id}"
     },
     "ANALYZE-FORM-TEMPLATE": {
       "name": "analyze-form-template",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/analyze-form-template/index",
-      "zip": ".dist/zips/analyze-form-template.zip"
+      "zip": ".dist/zips/analyze-form-template.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_ANALYZE_FORM_TEMPLATE/id}"
     },
     "GET-FORM-TEMPLATE-DETAIL": {
       "name": "get-form-template-detail",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/get-form-template-detail/index",
-      "zip": ".dist/zips/get-form-template-detail.zip"
+      "zip": ".dist/zips/get-form-template-detail.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_GET_FORM_TEMPLATE_DETAIL/id}"
     },
     "SAVE-FORM-TEMPLATE-MAPPING": {
       "name": "save-form-template-mapping",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/save-form-template-mapping/index",
-      "zip": ".dist/zips/save-form-template-mapping.zip"
+      "zip": ".dist/zips/save-form-template-mapping.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_SAVE_FORM_TEMPLATE_MAPPING/id}"
     },
     "REPLACE-FORM-TEMPLATE-PDF": {
       "name": "replace-form-template-pdf",
       "type": "http_auth",
       "runtime": "nodejs26.x",
       "src": "src/ehr/replace-form-template-pdf/index",
-      "zip": ".dist/zips/replace-form-template-pdf.zip"
+      "zip": ".dist/zips/replace-form-template-pdf.zip",
+      "executionRoleId": "#{ref/roles/ZAMBDA_REPLACE_FORM_TEMPLATE_PDF/id}"
     }
   },
   "fhirResources": {
