@@ -78,7 +78,6 @@ export async function performEffect(
   params: UpdateBillingProviderParams,
   { agent, provider }: UpdateBillingProviderInput
 ): Promise<{ id: string }> {
-  // CW TODO: copying a provider to a claim's working copy should not carry over default
   const defaultChanging = params.isDefaultBillingProvider === true && !isDefaultBillingProvider(provider);
   const before = structuredClone(provider);
   let res: { id: string };

@@ -9,6 +9,7 @@ import {
   Practitioner,
   Resource,
 } from 'fhir/r4b';
+import { DEFAULT_BILLING_PROVIDER_EXTENSION_URL } from 'utils/lib/types/data/billing/billing.constants';
 import { describe, expect, it } from 'vitest';
 import {
   BILLING_WORKING_COPY_TAG,
@@ -18,6 +19,7 @@ import {
   copyBillingPatient,
   copySourceId,
   copySourceRef,
+  isDefaultBillingProvider,
   prepareCopy,
   prepareWorkingCopy,
   SOURCE_FRIENDLY_PATIENT_ID_EXTENSION,
@@ -252,6 +254,36 @@ describe('prepareCopy', () => {
       prepareCopy<typeof resource>(resource, ORIGINAL_ID);
       expect(resource).toEqual(before);
     });
+  });
+
+  // This test guards against `extension` being added to the copyable fields for Practitioner and Organization resources
+  it('does not maintain default billing provider status on copy', () => {
+    expect(
+      isDefaultBillingProvider(
+        prepareCopy<Practitioner>(cases.find((c) => c.resourceType === 'Practitioner')!.resource as Practitioner)
+      )
+    ).toBe(false);
+    expect(
+      isDefaultBillingProvider(
+        prepareCopy<Practitioner>({
+          ...cases.find((c) => c.resourceType === 'Practitioner')!.resource,
+          extension: [{ url: DEFAULT_BILLING_PROVIDER_EXTENSION_URL, valueBoolean: true }],
+        } as Practitioner)
+      )
+    ).toBe(false);
+    expect(
+      isDefaultBillingProvider(
+        prepareCopy<Organization>(cases.find((c) => c.resourceType === 'Organization')!.resource as Organization)
+      )
+    ).toBe(false);
+    expect(
+      isDefaultBillingProvider(
+        prepareCopy<Organization>({
+          ...cases.find((c) => c.resourceType === 'Organization')!.resource,
+          extension: [{ url: DEFAULT_BILLING_PROVIDER_EXTENSION_URL, valueBoolean: true }],
+        } as Organization)
+      )
+    ).toBe(false);
   });
 });
 
