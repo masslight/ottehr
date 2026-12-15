@@ -347,7 +347,7 @@ describe('search-billing-claims service line filters', () => {
     expect(scanSearches()).toHaveLength(1);
     const [{ params }] = scanSearches();
     expect(paramNamed(params, '_include')).toBeUndefined();
-    expect(paramNamed(params, '_elements')?.value).toBe('id,meta,item');
+    expect(paramNamed(params, '_elements')?.value).toBe('id,meta,created,item,billablePeriod');
     expect(response.claims.map((claim) => claim.id)).toEqual(['match']);
     expect(response.total).toBe(1);
   });

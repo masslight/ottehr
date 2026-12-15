@@ -3,18 +3,13 @@ import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName, R
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
-import { getPayerId, getPayerUrl } from 'utils/lib/helpers/helpers';
 import {
   CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
   CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM,
 } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
-import {
-  ClaimSort,
-  SearchBillingClaimsInput,
-  SearchBillingClaimsInputV2,
-} from 'utils/lib/types/data/billing/billing.schemas';
+import { SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   CLAIM_SINGLE_VALUED_FILTER_FIELDS,
   ClaimAmountFilterField,
@@ -29,7 +24,6 @@ import {
   ClaimSelectionFilterOp,
   isClaimComparisonCondition,
   isClaimSelectionCondition,
-  legacyClaimSearchParamsToConditions,
 } from 'utils/lib/types/data/billing/claim-filters.schemas';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
@@ -52,6 +46,7 @@ import {
   scanClaimIds,
   searchClaimsBySearchText,
   sortScannedClaims,
+  STATUS_FILTER_TAG_SYSTEMS,
   toServiceDay,
   unionClaimsNewestFirst,
 } from './claim-search';
@@ -65,41 +60,17 @@ import {
 } from './shared';
 import { fetchWriteOffsByClaimIds, sumWriteOffs } from './write-offs';
 
-// Claim filters, compiled. Each condition compiles on its own to a ClaimFilterPlan: search params the
+// The V2 claim filters (SearchBillingClaimsInputV2): a list of conditions. V1's flat filters are
+// applied by ./claim-search.ts.
+//
+// Each condition compiles on its own to a ClaimFilterPlan: search params the
 // FHIR server applies, an in-memory check over the scanned claims, or both (the params narrowing the
 // scan, the check deciding). The field tables below (SELECTION_FILTERS, COMPARISON_FILTERS,
 // DATE_FILTERS) say how each field is applied; compileClaimFilters merges the plans into one
 // CompiledClaimFilters.
 //
 // Only when every plan is search params alone can the server page the matches; otherwise they are
-// scanned (see scanMatchingClaims), checked here, then sorted and paged in memory.
-
-// V1's flat filters, or V2's filters list (see SearchBillingClaimsInputV2Schema).
-export type ClaimFilterInput =
-  | Pick<
-      SearchBillingClaimsInput,
-      | 'type'
-      | 'status'
-      | 'arStage'
-      | 'createdFrom'
-      | 'createdTo'
-      | 'updatedBefore'
-      | 'serviceDateFrom'
-      | 'serviceDateTo'
-      | 'patientId'
-      | 'service'
-      | 'payerId'
-      | 'payerName'
-      | 'nonInsurancePayerId'
-      | 'tag'
-      | 'tagMatch'
-      | 'excludeTag'
-      | 'planType'
-      | 'cptCode'
-      | 'modifier'
-      | 'placeOfService'
-    >
-  | Pick<SearchBillingClaimsInputV2, 'filters'>;
+// scanned (see scanClaimsByFilters), checked here, then sorted and paged in memory.
 
 // ---------------------------------------------------------------------------------------------------
 // What a condition compiles to
@@ -381,17 +352,6 @@ const NAMED_REFERENCE_ELEMENTS: Record<ClaimNamedReferenceField, string> = {
 // ---------------------------------------------------------------------------------------------------
 // Search params
 // ---------------------------------------------------------------------------------------------------
-
-// The status systems a status filter value can match in.
-const STATUS_FILTER_TAG_SYSTEMS = [
-  CLAIM_STATUS_TAG_SYSTEMS.insuranceArStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.insurancePaidStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.adjudicationStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.patientArStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.patientPaidStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.nonInsuranceArStatus,
-  CLAIM_STATUS_TAG_SYSTEMS.nonInsurancePaidStatus,
-];
 
 // A tag code no claim carries: ANDed into a search, it matches nothing (e.g. "AR stage is none of
 // every stage, nor none").
@@ -890,24 +850,6 @@ export async function compileClaimCondition(
   return DATE_FILTERS[condition.field](condition, oystehr);
 }
 
-// V1's flat filters that stand for no condition.
-async function legacyOnlyFilterPlans(
-  oystehr: Oystehr,
-  params: Exclude<ClaimFilterInput, { filters: unknown }>
-): Promise<ClaimFilterPlan[]> {
-  const plans: ClaimFilterPlan[] = [];
-  if (params.payerName && !params.payerId?.length) {
-    const result = await oystehr.rcm.listPayers({ name: params.payerName, limit: 50 });
-    const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
-    if (payerIds.length === 0) throw INVALID_INPUT_ERROR(`No payer matches the payer name "${params.payerName}"`);
-    plans.push({ searchParams: [param('insurer', payerIds.map((id) => getPayerUrl(id)).join(','))] });
-  }
-  if (params.updatedBefore) {
-    plans.push({ searchParams: [dateParam('_lastUpdated', 'le', params.updatedBefore, 'last updated date')] });
-  }
-  return plans;
-}
-
 // ---------------------------------------------------------------------------------------------------
 // Merging the plans
 // ---------------------------------------------------------------------------------------------------
@@ -981,20 +923,13 @@ export async function compileClaimFilters({
   sort = '-_lastUpdated',
 }: {
   oystehr: Oystehr;
-  params: ClaimFilterInput;
+  params: Pick<SearchBillingClaimsInputV2, 'filters'>;
   // Unset leaves the server's order (the search text clauses keep their own).
   sort?: string;
 }): Promise<CompiledClaimFilters> {
   const plans: ClaimFilterPlan[] = [];
-  let conditions: ClaimFilterCondition[];
-  if ('filters' in params) {
-    conditions = params.filters;
-  } else {
-    conditions = legacyClaimSearchParamsToConditions(params);
-    plans.push(...(await legacyOnlyFilterPlans(oystehr, params)));
-  }
   // One at a time, so a refused condition stops the reads the later ones would make.
-  for (const condition of conditions) plans.push(await compileClaimCondition(condition, oystehr));
+  for (const condition of params.filters) plans.push(await compileClaimCondition(condition, oystehr));
   return mergeClaimFilterPlans(plans, sort);
 }
 
@@ -1237,13 +1172,8 @@ export const claimSearchBranches = (compiled: CompiledClaimFilters): ClaimSearch
 
 const SEARCH_BRANCH_CONCURRENCY = 2;
 
-// What a claims list search takes: the filters, plus a search text (patientNameOnly is V1's: V2
-// searches a patient name with a patient filter instead) and a sort.
-export type ClaimSearchInput = ClaimFilterInput & {
-  searchText?: string;
-  patientNameOnly?: boolean;
-  sort?: ClaimSort;
-};
+// What a claims list search takes: the filters, plus a search text and a sort.
+export type ClaimSearchInput = Pick<SearchBillingClaimsInputV2, 'filters' | 'searchText' | 'sort'>;
 
 interface ClaimSearchOptions {
   oystehr: Oystehr;
@@ -1267,7 +1197,7 @@ const compileClaimSearch = ({ oystehr, params, stableOrder }: ClaimSearchOptions
  * by the server: a search text, an in-memory filter, a sort with no search parameter, or a sum across
  * all matches. Bounded by the scan limits, so `incomplete` reports whether claims were left out.
  */
-export async function scanMatchingClaims({
+export async function scanClaimsByFilters({
   withServiceDate,
   withTotal,
   ...options
@@ -1306,7 +1236,7 @@ interface ClaimSearch {
  * server while reading the page is refused as too broad a search (a failure while resolving the
  * filters is not: it isn't the page's).
  */
-export async function searchClaims({
+export async function searchClaimsByFilters({
   offset,
   count,
   ...options
@@ -1332,7 +1262,7 @@ export async function searchClaims({
  * scan can find no matches among the claims it checked yet leave others unchecked, and its
  * `incomplete` must reach the caller.
  */
-export async function* walkClaims({
+export async function* walkClaimsByFilters({
   pageSize,
   ...options
 }: Omit<ClaimSearchOptions, 'stableOrder'> & { pageSize: number }): AsyncGenerator<ClaimSearchPage> {
@@ -1436,7 +1366,6 @@ async function scanCompiledClaims({
           withServiceDateElements: Boolean(withServiceDate),
           withTotalElements: withTotal,
           extraElements: compiled.elements,
-          patientNameOnly: params.patientNameOnly,
         })
       : scanClaimIds({
           oystehr,

@@ -382,37 +382,6 @@ describe('WorkQueueDetail', () => {
     expect(getBillingWorkQueuesMock).not.toHaveBeenCalled();
   });
 
-  it("keeps a V2 queue's filters and layout when its details are saved, without opening the claims list on them", async () => {
-    const v2Filters = {
-      searchText: 'smith',
-      filters: [{ field: 'status' as const, op: 'anyOf' as const, values: [{ id: 'submitted', label: 'Submitted' }] }],
-    };
-    getBillingWorkQueueMock.mockResolvedValue({
-      queue: { ...savedQueue, filters: v2Filters, layout: { columnOrder: ['billed'] } },
-    });
-    saveBillingWorkQueueMock.mockImplementation(async (_client, { queueId, ...input }) => ({
-      queue: { ...input, id: queueId },
-    }));
-
-    renderAt('/work-queues/q-1');
-
-    expect(await screen.findByText(/can't show yet/)).toBeInTheDocument();
-    expect(claimsListViewMock).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-
-    fireEvent.change(screen.getByLabelText(/Queue Name/), { target: { value: 'Renamed' } });
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() =>
-      expect(saveBillingWorkQueueMock).toHaveBeenCalledWith(
-        mockOystehrZambda,
-        expect.objectContaining({ name: 'Renamed', filters: v2Filters, layout: { columnOrder: ['billed'] } })
-      )
-    );
-    await waitFor(() => expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument());
-  });
-
   it("says so when the queue can't be loaded", async () => {
     getBillingWorkQueueMock.mockRejectedValue(new Error('Not found'));
 

@@ -27,7 +27,7 @@ export const CLAIM_SELECTION_FILTER_FIELDS = [
   'modifier',
   'orderingProvider',
   'ndcCode',
-  // Not in the filter catalog; kept so the existing place-of-service filter still translates.
+  // Not in the filter catalog; V1 filters by it.
   'placeOfService',
 ] as const;
 
@@ -228,60 +228,4 @@ export function claimFilterApplication(condition: Pick<ClaimFilterCondition, 'fi
   if (condition.op === 'anyOf' && SEARCHED_WHEN_INCLUDED_FIELDS.has(condition.field)) return 'search';
   if (condition.op === 'anyOf' && NARROWED_WHEN_INCLUDED_FIELDS.has(condition.field)) return 'narrowed';
   return 'memory';
-}
-
-// The flat claim search params the filter conditions replace. Every one translates to conditions
-// (see legacyClaimSearchParamsToConditions), so callers still sending them get the same claims.
-export interface LegacyClaimFilterParams {
-  type?: string[];
-  arStage?: string[];
-  status?: string[];
-  tag?: string[];
-  tagMatch?: 'any' | 'all';
-  excludeTag?: string[];
-  planType?: string[];
-  createdFrom?: string;
-  createdTo?: string;
-  serviceDateFrom?: string;
-  serviceDateTo?: string;
-  payerId?: string[];
-  nonInsurancePayerId?: string[];
-  service?: string[];
-  patientId?: string[];
-  cptCode?: string[];
-  modifier?: string[];
-  placeOfService?: string[];
-}
-
-export function legacyClaimSearchParamsToConditions(params: LegacyClaimFilterParams): ClaimFilterCondition[] {
-  const conditions: ClaimFilterCondition[] = [];
-  const select = (
-    field: ClaimSelectionFilterField,
-    ids: string[] | undefined,
-    op: ClaimSelectionFilterOp = 'anyOf'
-  ): void => {
-    if (!ids?.length) return;
-    conditions.push({ field, op, values: ids.map((id) => ({ id, label: id })) });
-  };
-  const between = (field: ClaimDateFilterField, from: string | undefined, to: string | undefined): void => {
-    if (!from && !to) return;
-    conditions.push({ field, op: 'between', ...(from ? { from } : {}), ...(to ? { to } : {}) });
-  };
-
-  select('claimType', params.type);
-  select('arStage', params.arStage);
-  select('status', params.status);
-  select('tag', params.tag, params.tagMatch === 'all' ? 'allOf' : 'anyOf');
-  select('tag', params.excludeTag, 'noneOf');
-  select('insuranceType', params.planType);
-  between('createdDate', params.createdFrom, params.createdTo);
-  between('serviceDate', params.serviceDateFrom, params.serviceDateTo);
-  select('payer', params.payerId);
-  select('nonInsuranceOrg', params.nonInsurancePayerId);
-  select('service', params.service);
-  select('patient', params.patientId);
-  select('cptCode', params.cptCode);
-  select('modifier', params.modifier);
-  select('placeOfService', params.placeOfService);
-  return conditions;
 }

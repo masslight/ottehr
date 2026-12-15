@@ -5,11 +5,7 @@ import { ReactElement, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
-import {
-  ClaimsListViewConfig,
-  isClaimsListFiltersV2,
-  isSameClaimsListView,
-} from 'utils/lib/types/data/billing/claims-list-view.schemas';
+import { ClaimsListViewConfig, isSameClaimsListView } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { WorkQueue } from 'utils/lib/types/data/billing/work-queue.schemas';
 import { getBillingWorkQueue, saveBillingWorkQueue } from '../api/api';
 import { DeleteWorkQueueDialog } from '../components/work-queue/DeleteWorkQueueDialog';
@@ -35,10 +31,6 @@ const sameDetails = (a: WorkQueueDetails, b: WorkQueueDetails): boolean =>
 
 // A work queue: the claims list as the queue saved it (filters, column order, sort), plus its name,
 // description, and owner. Changes stay local until Save writes them for everyone.
-//
-// The claims list edits only V1 filters. A queue saved with V2 filters isn't handed to it: it would
-// drop the conditions, show claims the queue doesn't pick, and Save would overwrite them. Such a queue
-// keeps its filters and layout as saved; only its details can be edited here.
 export default function WorkQueueDetail(): ReactElement {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -62,7 +54,7 @@ export default function WorkQueueDetail(): ReactElement {
       const { queue } = await getBillingWorkQueue(oystehrZambda, { queueId: id });
       setSaved(queue);
       setDetails(detailsOf(queue));
-      setView(isClaimsListFiltersV2(queue.filters) ? null : { filters: queue.filters, layout: queue.layout });
+      setView({ filters: queue.filters, layout: queue.layout });
     } catch (err) {
       setLoadError(getApiError({ error: err, defaultError: 'Failed to load the work queue' }));
     } finally {
@@ -80,8 +72,9 @@ export default function WorkQueueDetail(): ReactElement {
 
   const dirty =
     !!saved &&
+    !!view &&
     (!sameDetails(details, detailsOf(saved)) ||
-      (!!view && !isSameClaimsListView(view, { filters: saved.filters, layout: saved.layout })));
+      !isSameClaimsListView(view, { filters: saved.filters, layout: saved.layout }));
 
   useEffect(() => {
     if (!dirty) return;
@@ -92,7 +85,7 @@ export default function WorkQueueDetail(): ReactElement {
 
   const handleSave = async (): Promise<void> => {
     setShowErrors(true);
-    if (!oystehrZambda || !saved || workQueueNameError(details.name)) return;
+    if (!oystehrZambda || !saved || !view || workQueueNameError(details.name)) return;
     setSaving(true);
     try {
       const { queue } = await saveBillingWorkQueue(oystehrZambda, {
@@ -100,9 +93,8 @@ export default function WorkQueueDetail(): ReactElement {
         name: details.name.trim(),
         description: details.description.trim() || undefined,
         owner: details.owner,
-        // A V2 queue has no view: its filters and layout go back as they were saved.
-        filters: view?.filters ?? saved.filters,
-        layout: view?.layout ?? saved.layout,
+        filters: view.filters,
+        layout: view.layout,
       });
       setSaved(queue);
       setDetails(detailsOf(queue));
@@ -140,37 +132,6 @@ export default function WorkQueueDetail(): ReactElement {
     );
   }
 
-  const title = (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
-      <Typography variant="h4" color="primary.dark" fontWeight={600} noWrap>
-        {details.name.trim() || saved.name}
-      </Typography>
-      {dirty && <Chip label="Unsaved changes" size="small" color="warning" variant="outlined" />}
-    </Box>
-  );
-
-  const actions = (
-    <Box sx={{ display: 'flex', gap: 1 }}>
-      <Button
-        variant="outlined"
-        color="error"
-        startIcon={<DeleteOutlineIcon />}
-        onClick={() => setDeleteOpen(true)}
-        disabled={saving}
-      >
-        Delete
-      </Button>
-      <Button
-        variant="outlined"
-        startIcon={saving ? <CircularProgress size={16} /> : <SaveIcon />}
-        onClick={() => void handleSave()}
-        disabled={saving || !dirty}
-      >
-        Save
-      </Button>
-    </Box>
-  );
-
   return (
     <Box>
       {backButton}
@@ -194,27 +155,41 @@ export default function WorkQueueDetail(): ReactElement {
           inline
         />
       </Box>
-      {isClaimsListFiltersV2(saved.filters) ? (
-        <Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
-            {title}
-            {actions}
+      <ClaimsListView
+        key={saved.id}
+        title={
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }}>
+            <Typography variant="h4" color="primary.dark" fontWeight={600} noWrap>
+              {details.name.trim() || saved.name}
+            </Typography>
+            {dirty && <Chip label="Unsaved changes" size="small" color="warning" variant="outlined" />}
           </Box>
-          <Alert severity="info">
-            This queue&apos;s filters were saved in a format this page can&apos;t show yet. You can still edit its name,
-            description, and owner; its filters and layout are kept as they are.
-          </Alert>
-        </Box>
-      ) : (
-        <ClaimsListView
-          key={saved.id}
-          title={title}
-          actions={actions}
-          initialFilters={saved.filters}
-          initialLayout={saved.layout}
-          onStateChange={handleViewChange}
-        />
-      )}
+        }
+        actions={
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button
+              variant="outlined"
+              color="error"
+              startIcon={<DeleteOutlineIcon />}
+              onClick={() => setDeleteOpen(true)}
+              disabled={saving}
+            >
+              Delete
+            </Button>
+            <Button
+              variant="outlined"
+              startIcon={saving ? <CircularProgress size={16} /> : <SaveIcon />}
+              onClick={() => void handleSave()}
+              disabled={saving || !dirty}
+            >
+              Save
+            </Button>
+          </Box>
+        }
+        initialFilters={saved.filters}
+        initialLayout={saved.layout}
+        onStateChange={handleViewChange}
+      />
       <DeleteWorkQueueDialog
         queue={deleteOpen ? saved : null}
         onClose={() => setDeleteOpen(false)}

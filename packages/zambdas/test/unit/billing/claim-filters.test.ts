@@ -17,11 +17,6 @@ import {
   ClaimFilterCondition,
 } from 'utils/lib/types/data/billing/claim-filters.schemas';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
-import {
-  ClaimsListFilters,
-  claimsListFiltersToSearchInput,
-  toClaimsListFiltersV2,
-} from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -40,8 +35,8 @@ import {
   hasInMemoryClaimFilters,
   matchesSelection,
   mergeClaimFilterPlans,
-  scanMatchingClaims,
-  walkClaims,
+  scanClaimsByFilters,
+  walkClaimsByFilters,
 } from '../../../src/billing/claim-filters';
 import { EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER } from '../../../src/billing/shared';
 import { fetchWriteOffsByClaimIds } from '../../../src/billing/write-offs';
@@ -233,91 +228,20 @@ describe('compileClaimFilters: conditions the server applies', () => {
 
   // No such day, then forms luxon reads but the FHIR search doesn't take.
   it.each(['2026-02-30', '20260701', '2026-W27', '12:30', '2026-07-01T25:00:00Z', '2026-07-01,2026-07-02'])(
-    'refuses %s as a created or last updated date, in V1 and V2',
+    'refuses %s as a created date',
     async (date) => {
       const created = { code: APIErrorCode.INVALID_INPUT, message: `"${date}" is not a valid created date` };
       await expect(compile([{ field: 'createdDate', op: 'on', date }])).rejects.toMatchObject(created);
-      await expect(compileClaimFilters({ oystehr: noOystehr, params: { createdFrom: date } })).rejects.toMatchObject(
-        created
-      );
-      await expect(compileClaimFilters({ oystehr: noOystehr, params: { updatedBefore: date } })).rejects.toMatchObject({
-        code: APIErrorCode.INVALID_INPUT,
-        message: `"${date}" is not a valid last updated date`,
-      });
     }
   );
 
   it.each(['2026-07-01', '2026-07-01T23:30:00-05:00', '2026-07-01T23:30:00.123Z'])(
-    'sends %s as given, as a created or last updated date',
+    'sends %s as given, as a created date',
     async (date) => {
       const { searchParams } = await compile([{ field: 'createdDate', op: 'after', date }]);
       expect(paramsNamed(searchParams, 'created')).toEqual([`gt${date}`]);
-
-      const v1 = await compileClaimFilters({ oystehr: noOystehr, params: { updatedBefore: date } });
-      expect(paramsNamed(v1.searchParams, '_lastUpdated')).toEqual([`le${date}`]);
     }
   );
-
-  it('compiles V1 flat filters to the same search as their V2 conditions', async () => {
-    const v1 = await compileClaimFilters({
-      oystehr: noOystehr,
-      params: { tag: ['a', 'b'], tagMatch: 'all', excludeTag: ['x'], createdFrom: '2026-01-01' },
-    });
-    const v2 = await compile([
-      { field: 'tag', op: 'allOf', values: [value('a'), value('b')] },
-      { field: 'tag', op: 'noneOf', values: [value('x')] },
-      { field: 'createdDate', op: 'between', from: '2026-01-01' },
-    ]);
-    expect(v1.searchParams).toEqual(v2.searchParams);
-  });
-
-  it('ignores V1-only filters in a V2 request', async () => {
-    const { searchParams } = await compileClaimFilters({
-      oystehr: noOystehr,
-      params: { filters: [], updatedBefore: '2026-01-01' } as unknown as { filters: [] },
-    });
-    expect(searchParams).toEqual([{ name: '_sort', value: '-_lastUpdated' }]);
-  });
-});
-
-describe('a kept V1 view turned V2', () => {
-  it('searches exactly as it did', async () => {
-    const oystehr = { fhir: { search: vi.fn().mockResolvedValue({ unbundle: () => [] }) } } as unknown as Oystehr;
-    const v1: ClaimsListFilters = {
-      arStage: [AR_STAGE_NONE, AR_STAGE.patient],
-      status: ['submitted'],
-      tag: ['a', 'b'],
-      tagMatch: 'all',
-      excludeTag: ['x'],
-      type: ['professional'],
-      planType: ['12'],
-      service: ['Urgent Care'],
-      cptCode: ['99213'],
-      modifier: ['25'],
-      createdFrom: '2026-01-01',
-      createdTo: '2026-01-31',
-      serviceDateFrom: '2026-01-01',
-      payers: [{ id: 'org-1', name: 'Medicaid', payerId: 'MC' }],
-      nonInsuranceOrgs: [{ id: '5b0261af-71c6-4f7e-9a51-e0d16a468980', name: 'FedEx' }],
-      patients: [{ id: 'pt-1', name: 'Jones, Alex' }],
-    };
-    const before = await compileClaimFilters({ oystehr, params: claimsListFiltersToSearchInput(v1) });
-    const after = await compileClaimFilters({
-      oystehr,
-      params: claimsListFiltersToSearchInput(toClaimsListFiltersV2(v1)),
-    });
-
-    // The same search params (in any order), the same scanned elements and the same in-memory stages.
-    const sorted = (params: { name: string; value: string }[]): string[] =>
-      params.map((param) => `${param.name}=${param.value}`).sort();
-    expect(sorted(after.searchParams)).toEqual(sorted(before.searchParams));
-    expect([...after.elements].sort()).toEqual([...before.elements].sort());
-    expect(after.claimMatchers).toHaveLength(before.claimMatchers.length);
-    const lookups = (compiled: typeof before): string[] =>
-      compiled.lookups.map((filter) => `${filter.lookup}:${filter.need ?? ''}`);
-    expect(lookups(after)).toEqual(lookups(before));
-    expect(lookups(after)).toEqual(['primaryCoverage:planType']);
-  });
 });
 
 describe('compileClaimFilters: provider and facility names', () => {
@@ -401,7 +325,7 @@ describe('compileClaimFilters: provider and facility names', () => {
       );
       const oystehr = { fhir: { search } } as unknown as Oystehr;
       const found = async (...labels: string[]): Promise<(string | undefined)[]> => {
-        const { claims: kept } = await scanMatchingClaims({
+        const { claims: kept } = await scanClaimsByFilters({
           oystehr,
           params: { filters: [{ field, op: 'anyOf', values: labels.map(named) }] },
         });
@@ -470,7 +394,7 @@ describe('compileClaimFilters: provider and facility names', () => {
       return bundleOf([practitioner('john-smith', 'John', 'Smith'), practitioner('mary-smith', 'Mary', 'Smith')]);
     });
     const oystehr = { fhir: { search } } as unknown as Oystehr;
-    const { claims: kept } = await scanMatchingClaims({
+    const { claims: kept } = await scanClaimsByFilters({
       oystehr,
       params: {
         filters: [{ field: 'billingProvider', op: 'anyOf', values: [named('John Smith'), named('Ann Jones')] }],
@@ -559,7 +483,7 @@ describe('compileClaimFilters: provider and facility names', () => {
       return bundleOf([practitioner('smith-copy', 'Smith'), practitioner('lee-copy', 'Lee')]);
     });
     const oystehr = { fhir: { search } } as unknown as Oystehr;
-    const { claims: kept, incomplete } = await scanMatchingClaims({
+    const { claims: kept, incomplete } = await scanClaimsByFilters({
       oystehr,
       params: { filters: [{ field: 'renderingProvider', op: 'anyOf', values: [named('smi')] }] },
     });
@@ -569,7 +493,7 @@ describe('compileClaimFilters: provider and facility names', () => {
   });
 });
 
-describe('walkClaims', () => {
+describe('walkClaimsByFilters', () => {
   // A search over claims a..e that has to be scanned (a payer exclusion is checked in memory), with
   // the claims in `deleted` gone by the time a page reads them by id.
   const walk = async (deleted: string[], pageSize: number): Promise<ClaimSearchPage[]> => {
@@ -581,7 +505,7 @@ describe('walkClaims', () => {
     });
     const oystehr = { fhir: { search } } as unknown as Oystehr;
     const pages: ClaimSearchPage[] = [];
-    for await (const page of walkClaims({
+    for await (const page of walkClaimsByFilters({
       oystehr,
       params: { filters: [{ field: 'payer', op: 'noneOf', values: [value('P1')] }] },
       pageSize,
