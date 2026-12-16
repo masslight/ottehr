@@ -46,6 +46,10 @@ vi.mock('../../src/shared/stripeIntegration', async (importOriginal) => ({
   getStripeClient: vi.fn(() => external.stripe),
 }));
 
+// Skip when Candid claims routing is not in the billing path for this environment
+const secrets = loadZambdaSecrets();
+const candidInPath = ['candid', 'all'].includes(secrets.BILLING_INTEGRATION) || !secrets.BILLING_INTEGRATION;
+
 const deleteTaggedResources = async (
   oystehr: Oystehr,
   processId: string,
@@ -64,7 +68,7 @@ const deleteTaggedResources = async (
   }
 };
 
-describe('sub-patient-payment-candid-sync-and-receipt', () => {
+describe.skipIf(!candidInPath)('sub-patient-payment-candid-sync-and-receipt', () => {
   let oystehr: Oystehr;
   let processId: string;
   let token: string;

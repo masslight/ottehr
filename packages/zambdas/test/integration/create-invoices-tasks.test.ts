@@ -13,7 +13,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
-import { invokeZambdaHandler } from '../helpers/invoke-zambda-handler';
+import { invokeZambdaHandler, loadZambdaSecrets } from '../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -29,7 +29,11 @@ vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => ({
   getCandidInventoryPages: candid.getCandidInventoryPages,
 }));
 
-describe('create-invoices-tasks', () => {
+// Skip when Candid invoicing is not in the billing path for this environment
+const secrets = loadZambdaSecrets();
+const candidInPath = ['candid', 'all'].includes(secrets.BILLING_INTEGRATION) || !secrets.BILLING_INTEGRATION;
+
+describe.skipIf(!candidInPath)('create-invoices-tasks', () => {
   let oystehr: Oystehr;
   let token: string;
   let cleanup: () => Promise<void>;

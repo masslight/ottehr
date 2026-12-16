@@ -14,7 +14,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
-import { invokeZambdaHandler } from '../helpers/invoke-zambda-handler';
+import { invokeZambdaHandler, loadZambdaSecrets } from '../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -32,6 +32,10 @@ vi.mock('../../src/shared/candid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shared/candid')>()),
   createEncounterFromAppointment: candid.createEncounterFromAppointment,
 }));
+
+// Skip when Candid claims routing is not in the billing path for this environment
+const secrets = loadZambdaSecrets();
+const candidInPath = ['candid', 'all'].includes(secrets.BILLING_INTEGRATION) || !secrets.BILLING_INTEGRATION;
 
 const deleteTaggedResources = async (
   oystehr: Oystehr,
@@ -51,7 +55,7 @@ const deleteTaggedResources = async (
   }
 };
 
-describe('sub-send-claim', () => {
+describe.skipIf(!candidInPath)('sub-send-claim', () => {
   let oystehr: Oystehr;
   let processId: string;
   let token: string;

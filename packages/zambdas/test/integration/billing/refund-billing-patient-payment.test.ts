@@ -24,7 +24,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../../helpers/integration-test-seed-data-setup';
-import { InvokedZambdaResponse, invokeZambdaHandler } from '../../helpers/invoke-zambda-handler';
+import { InvokedZambdaResponse, invokeZambdaHandler, loadZambdaSecrets } from '../../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -48,6 +48,10 @@ vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('utils/lib/helpers/candidApi')>();
   return { ...actual, getOrCreateCandidApiClient: vi.fn(async () => candidApiClient) };
 });
+
+// Determine whether Candid is in the billing path so Candid-specific assertions can be skipped
+const _secrets = loadZambdaSecrets();
+const candidInPath = ['candid', 'all'].includes(_secrets.BILLING_INTEGRATION) || !_secrets.BILLING_INTEGRATION;
 
 describe('refund-billing-patient-payment', () => {
   let oystehr: Oystehr;
@@ -256,13 +260,15 @@ describe('refund-billing-patient-payment', () => {
       payee: { reference: `Organization/${providerId}` },
     });
 
-    expect(syncCandidPatientRefunds).toHaveBeenCalledWith(
-      expect.objectContaining({
-        encounterId,
-        candidApiClient,
-        refunds: [expect.objectContaining({ stripeRefundId: refundId, amountInCents: 2000 })],
-      })
-    );
+    if (candidInPath) {
+      expect(syncCandidPatientRefunds).toHaveBeenCalledWith(
+        expect.objectContaining({
+          encounterId,
+          candidApiClient,
+          refunds: [expect.objectContaining({ stripeRefundId: refundId, amountInCents: 2000 })],
+        })
+      );
+    }
     expect(stripe.refunds.create).not.toHaveBeenCalled();
 
     const history = (
