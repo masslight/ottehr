@@ -94,6 +94,7 @@ export const SIDE_BUTTON_ORDER: JournalActionKey[] = [
 ];
 
 export const NO_PROGRESS_NOTE_REASON = 'No Progress Note yet';
+export const NOT_CHARTED_REASON = "This visit hasn't been charted yet";
 export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
 export const ALREADY_PROVIDER_REASON = 'You are already the provider for this chart.';
 
@@ -189,7 +190,7 @@ export const buildJournalActions = (
   );
   if (visit) {
     // The addendum goes on the visit Progress Note opens and the side column shows. Without a note there, a single
-    // to-do visit with a note; with several and none shown, the side column.
+    // to-do visit with a note; with several, there's no one visit to pick, so it's disabled until this one is charted.
     const noteVisits = itemVisits(row).filter((v) => v.hasProgressNote);
     const target = chartVisit?.hasProgressNote
       ? chartVisit
@@ -205,8 +206,8 @@ export const buildJournalActions = (
       label: 'Addendum',
       tooltip: 'Add Addendum',
       icon: <PostAddIcon />,
-      disabledReason: anyNote ? undefined : NO_PROGRESS_NOTE_REASON,
-      onClick: target ? () => handlers.onAddendum(row, target) : () => handlers.onSelect(ref.key),
+      disabledReason: !anyNote ? NO_PROGRESS_NOTE_REASON : target ? undefined : NOT_CHARTED_REASON,
+      onClick: target ? () => handlers.onAddendum(row, target) : undefined,
     });
   }
   actions.push({

@@ -177,6 +177,21 @@ describe('journal row actions and the row visits', () => {
     expect(handlers.onAddendum).toHaveBeenCalledWith(onlyOlder, today);
   });
 
+  it('disables Addendum on an uncharted visit whose patient has to-dos on several earlier visits, with a hover saying why', () => {
+    const booked = visit('booked', { status: 'arrived', hasProgressNote: false });
+    const older = visit('older', { start: '2026-11-03T14:00:00Z', status: 'completed' });
+    const newer = visit('newer', { start: '2026-11-08T14:00:00Z', status: 'completed' });
+    const row: JournalRow = {
+      patient,
+      visit: booked,
+      visits: [booked, newer, older],
+      items: [todo('enc-newer'), todo('enc-older')],
+    };
+    const addendum = byKey(actions('cu', row), 'addendum');
+    expect(addendum?.disabledReason).toBe("This visit hasn't been charted yet");
+    expect(addendum?.onClick).toBeUndefined();
+  });
+
   it("gives a clinician's virtual Ready row Start Intake, as the tracking board does; the provider's opens the chart", () => {
     const ready = visit('tm', { status: 'ready', isTelemed: true, hasProgressNote: false });
     const clinician = actions('cu', { patient, visit: ready, visits: [ready], items: [] }, 'clinician');
