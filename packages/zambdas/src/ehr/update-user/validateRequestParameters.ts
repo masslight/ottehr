@@ -9,6 +9,7 @@ import { PROVIDER_TYPE_VALUES } from 'utils/lib/types/api/practitioner.types';
 import { UpdateUserParams } from 'utils/lib/types/api/update-user/update-user.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { z } from 'zod';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse, safeValidate } from '../../shared/validation';
@@ -29,7 +30,7 @@ const UpdateUserSchema = z
     npi: z.string().optional(),
     birthDate: z.string().optional(),
     faxNumber: z.string().optional(),
-    addressLine1: z.string().optional(),
+    addressLine1: z.string().trim().max(ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE).optional(),
     addressLine2: z.string().optional(),
     addressCity: z.string().optional(),
     addressState: z.string().optional(),
@@ -94,7 +95,7 @@ export function validateRequestParameters(input: ZambdaInput): UpdateUserParams 
     secrets: input.secrets,
     birthDate: validated.birthDate ? validated.birthDate.trim() : validated.birthDate,
     faxNumber: validated.faxNumber ? validated.faxNumber.trim() : validated.faxNumber,
-    addressLine1: validated.addressLine1 ? validated.addressLine1.trim() : validated.addressLine1,
+    addressLine1: validated.addressLine1,
     addressLine2: validated.addressLine2 ? validated.addressLine2.trim() : validated.addressLine2,
     addressCity: validated.addressCity ? validated.addressCity.trim() : validated.addressCity,
     addressState: validated.addressState ? validated.addressState.trim() : validated.addressState,

@@ -93,6 +93,7 @@ interface ReferralFormProps {
   appointmentId?: string;
   referral?: ReferralDTO;
   diagnosisQuickPicks?: ReferralDiagnosis[];
+  onDiagnosesAdded?: (diagnoses: ReferralDiagnosis[]) => void;
   onSaved?: (referral: ReferralDTO) => void;
   onDiscard?: () => void;
   /** Open the parent's fax dialog for this referral; the parent owns the fax so it outlives this form. */
@@ -136,6 +137,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   appointmentId,
   referral,
   diagnosisQuickPicks,
+  onDiagnosesAdded,
   specialtyOptions,
   onSaved,
   onDiscard,
@@ -151,11 +153,13 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const saveMutation = useSaveReferralMutation();
   const statusMutation = useUpdateReferralStatusMutation();
   const pickedName = useRef(referral?.recipient?.name ?? '');
+  const savedDiagnoses = useRef(referral?.diagnoses ?? []);
 
   useEffect(() => {
     if (referral) {
       reset(toReferralFormValues(referral, true, specialtyOptions));
       pickedName.current = referral.recipient?.name ?? '';
+      savedDiagnoses.current = referral.diagnoses;
       setSavedId(referral.id);
     }
     // Only a different referral, or a status change, replaces what is on the form.
@@ -240,9 +244,14 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           unavailableDocuments: [...unavailableDocuments.keys()],
         })
       );
+      const addedDiagnoses = saved.diagnoses.filter(
+        ({ code }) => !savedDiagnoses.current.some((diagnosis) => diagnosis.code === code)
+      );
+      savedDiagnoses.current = saved.diagnoses;
       setSavedId(saved.id);
       reset(toReferralFormValues(saved, true, specialtyOptions));
       pickedName.current = saved.recipient?.name ?? '';
+      if (addedDiagnoses.length) onDiagnosesAdded?.(addedDiagnoses);
       return saved;
     } catch (error) {
       console.error(error);
@@ -465,6 +474,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
               variant="outlined"
               size="small"
               label="Prior authorization needed"
+              slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}
               disabled={disabled}
               data-testid={dataTestIds.referrals.priorAuthorizationNeeded}
             >

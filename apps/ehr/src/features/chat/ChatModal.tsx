@@ -18,9 +18,10 @@ import {
   useTheme,
 } from '@mui/material';
 import Typography from '@mui/material/Typography';
+import { useQueryClient } from '@tanstack/react-query';
 import { Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, memo, ReactElement, UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { getPatientName } from 'src/shared/utils/getPatientName';
 import { initialsFromName } from 'utils/lib/fhir/chat';
@@ -34,7 +35,9 @@ import { useApiClients } from '../../hooks/useAppClients';
 import useEvolveUser, { EvolveUser } from '../../hooks/useEvolveUser';
 import {
   buildQuickTextVariables,
+  CHAT_MESSAGES_POLL_MS,
   hasUnresolvedTokens,
+  markChatMessagesReadInCache,
   QuickTextsContext,
   resolveQuickText,
   useFetchChatMessagesQuery,
@@ -85,6 +88,7 @@ const ChatModal = memo(
     patient,
     onClose,
     onMarkAllRead,
+    onReadStateSettled,
     quickTextsContext,
     sendDisabled = false,
   }: {
@@ -93,13 +97,20 @@ const ChatModal = memo(
     currentLocation?: Location;
     onClose: () => void;
     onMarkAllRead: () => void;
+    onReadStateSettled?: () => void;
     quickTextsContext: QuickTextsContext;
     sendDisabled?: boolean;
   }): ReactElement => {
     const theme = useTheme();
     const { oystehrZambda } = useApiClients();
     const currentUser = useEvolveUser();
+    const queryClient = useQueryClient();
     const [_messages, _setMessages] = useState<MessageModel[]>([]);
+    // A conversation request started before mark-read finished still has these as unread.
+    const markedReadIds = useRef(new Set<string>());
+    const setMessagesKeepingReads = useCallback((next: MessageModel[]) => {
+      _setMessages(next.map((m) => (markedReadIds.current.has(m.id) ? { ...m, isRead: true } : m)));
+    }, []);
     const [messageText, setMessageText] = useState<string>('');
     const [quickTextsOpen, setQuickTextsOpen] = useState<boolean>(false);
     const [quickTextSearchTerm, setQuickTextSearchTerm] = useState<string>('');
@@ -144,7 +155,7 @@ const ChatModal = memo(
           void refetchMessages()
             .then((result) => {
               if (result.data && !result.isError) {
-                _setMessages(result.data);
+                setMessagesKeepingReads(result.data);
               } else {
                 console.error('failed to refresh messages after send: ', result.error);
                 keepSendResult();
@@ -165,7 +176,7 @@ const ChatModal = memo(
       }
     );
 
-    const { isFetching: isMessagesFetching, refetch: refetchMessages } = useFetchChatMessagesQuery(
+    const { isLoading: isMessagesLoading, refetch: refetchMessages } = useFetchChatMessagesQuery(
       timezone,
       patientFromAppointment.id,
       numbersToSendTo,
@@ -174,8 +185,9 @@ const ChatModal = memo(
           return;
         }
         // Polling also lands here, so this must not clear pendingMessageSend; the post-send refetch does that.
-        _setMessages(messages);
-      }
+        setMessagesKeepingReads(messages);
+      },
+      CHAT_MESSAGES_POLL_MS
     );
 
     const [messages]: [MessageModel[]] = useMemo(() => {
@@ -190,27 +202,22 @@ const ChatModal = memo(
       })?.id;
     }, [messages]);
 
-    const hasUnreadMessages = model?.hasUnreadMessages;
-
     const markAllRead = async (): Promise<void> => {
       const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
-      if (currentUser && oystehrZambda && hasUnreadMessages && unreadPatientMessageIds.length > 0) {
+      if (currentUser && oystehrZambda && unreadPatientMessageIds.length > 0) {
+        onMarkAllRead();
         try {
           await markChatMessagesRead(oystehrZambda, {
             patientId: patientFromAppointment.id,
             messageIds: unreadPatientMessageIds,
           });
-          _setMessages(
-            messages.map((m) => {
-              return {
-                ...m,
-                isRead: true,
-              };
-            })
-          );
-          onMarkAllRead();
+          unreadPatientMessageIds.forEach((id) => markedReadIds.current.add(id));
+          _setMessages((current) => current.map((m) => (markedReadIds.current.has(m.id) ? { ...m, isRead: true } : m)));
+          markChatMessagesReadInCache(queryClient, patientFromAppointment.id, markedReadIds.current);
         } catch (e) {
           console.error('failed to mark messages as read: ', e);
+        } finally {
+          onReadStateSettled?.();
         }
       }
     };
@@ -263,7 +270,7 @@ const ChatModal = memo(
     }, [visibleQuickTexts, quickTextSearchTerm]);
 
     const MessageBodies: JSX.Element[] = useMemo(() => {
-      if (pendingMessageSend === undefined && isMessagesFetching) {
+      if (pendingMessageSend === undefined && isMessagesLoading) {
         return [];
       }
       return messages.map((message) => {
@@ -281,7 +288,7 @@ const ChatModal = memo(
           />
         );
       });
-    }, [isMessagesFetching, messages, newMessagesStartId, pendingMessageSend, timezone]);
+    }, [isMessagesLoading, messages, newMessagesStartId, pendingMessageSend, timezone]);
 
     useEffect(() => {
       if (MessageBodies.length) {
@@ -347,7 +354,7 @@ const ChatModal = memo(
             id="message-container"
             sx={{ height: '400px', overflowY: 'scroll', padding: '24px 32px 16px 24px' }}
           >
-            {(pendingMessageSend === undefined && isMessagesFetching) || isMessagingConfigLoading ? (
+            {(pendingMessageSend === undefined && isMessagesLoading) || isMessagingConfigLoading ? (
               <Grid
                 item
                 xs={12}
