@@ -122,10 +122,16 @@ export const normalizeNdcTo11Digits = (ndc: string): string => {
   if (labeler.length + product.length + pkg.length !== 10) return ndc;
   return `${labeler.padStart(5, '0')}-${product.padStart(4, '0')}-${pkg.padStart(2, '0')}`;
 };
+export const NDC_FORMAT_ERROR_MESSAGE = 'NDC must be in XXXXX-XXXX-XX format (e.g. 12345-6789-01)';
+export const isDashed542Ndc = (ndc: string): boolean => /^\d{5}-\d{4}-\d{2}$/.test(ndc);
 // Values that aren't 11 digits (e.g. legacy entries) are shown as stored.
 export const formatNdcForDisplay = (ndc: string): string => {
   const digits = ndcToDigits(ndc);
   return /^\d{11}$/.test(digits) ? `${digits.slice(0, 5)}-${digits.slice(5, 9)}-${digits.slice(9)}` : ndc;
+};
+export const toDashed542Ndc = (ndc: string): string => {
+  const normalized = normalizeNdcTo11Digits(ndc.trim());
+  return NDC_REGEX.test(normalized) ? formatNdcForDisplay(normalized) : ndc;
 };
 
 export const X12_ADJUSTMENT_GROUP_CODE = {

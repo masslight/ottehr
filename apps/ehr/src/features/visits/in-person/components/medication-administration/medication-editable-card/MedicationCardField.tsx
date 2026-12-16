@@ -74,6 +74,7 @@ interface MedicationCardFieldProps {
   onChange: <Field extends keyof MedicationData>(field: Field, value: MedicationData[Field]) => void;
   required?: boolean;
   showError?: boolean;
+  errorMessage?: string;
   isEditable?: boolean;
   selectsOptions: OrderFieldsSelectsOptions;
   renderValue?: string;
@@ -107,6 +108,7 @@ export const MedicationCardField: React.FC<MedicationCardFieldProps> = ({
   onChange,
   required = false,
   showError = false,
+  errorMessage,
   isEditable = true,
   selectsOptions = emptySelectsOptions,
   renderValue,
@@ -478,8 +480,8 @@ export const MedicationCardField: React.FC<MedicationCardFieldProps> = ({
       rows={isInstruction ? 3 : undefined}
       InputLabelProps={type === 'datetime' || isInstruction ? { shrink: true } : undefined}
       required={required}
-      error={showError && required && !value}
-      helperText={showError && required && !value ? REQUIRED_FIELD_ERROR_MESSAGE : ''}
+      error={Boolean(errorMessage) || (showError && required && !value)}
+      helperText={errorMessage ?? (showError && required && !value ? REQUIRED_FIELD_ERROR_MESSAGE : '')}
       // https://github.com/mui/material-ui/issues/7960#issuecomment-1858083123
       {...(type === 'number'
         ? { onFocus: (e) => e.target.addEventListener('wheel', (e) => e.preventDefault(), { passive: false }) }
