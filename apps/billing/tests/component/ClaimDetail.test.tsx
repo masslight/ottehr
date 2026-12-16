@@ -1,8 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserverResult } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import {
   BillingCoverageOption,
   ClaimDetailResponse,
@@ -68,6 +69,7 @@ vi.mock('../../src/hooks/useAppClients', () => ({
   }),
 }));
 vi.mock('../../src/hooks/useInvoicingInBillingApp', () => ({ useInvoicingInBillingApp: () => false }));
+vi.mock('../../src/hooks/useGetEligibilityChecks', () => ({ useGetEligibilityChecks: () => [[], () => {}] }));
 
 const { enqueueSnackbarMock } = vi.hoisted(() => ({ enqueueSnackbarMock: vi.fn() }));
 
@@ -288,6 +290,10 @@ describe('ClaimDetail — payer links', () => {
               refetchClaim={vi.fn()}
               showAddButton={false}
               onAdd={vi.fn()}
+              eligibilityChecks={[]}
+              refetchEligibilityChecks={async (): Promise<QueryObserverResult<CoverageCheckWithDetails[], Error>> => {
+                return {} as QueryObserverResult<CoverageCheckWithDetails[], Error>;
+              }}
             />
           </QueryClientProvider>
         </MemoryRouter>

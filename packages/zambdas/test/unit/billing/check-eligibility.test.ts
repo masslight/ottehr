@@ -131,7 +131,7 @@ describe('check-eligibility', () => {
           billingProviderRef: undefined,
           coverageType: 'primary',
           patientId: 'patient-1',
-          servicedDate: new Date('2026-01-01'),
+          servicedDate: '2026-01-01',
           secrets: {},
         })
       ).resolves.toEqual({
@@ -186,7 +186,7 @@ describe('check-eligibility', () => {
           billingProviderRef: 'Organization/other-org-2',
           coverageType: 'primary',
           patientId: 'patient-1',
-          servicedDate: new Date('2026-01-01'),
+          servicedDate: '2026-01-01',
           secrets: {},
         })
       ).resolves.toEqual({

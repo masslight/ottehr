@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { Appointment, CoverageEligibilityResponse, Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { makeCoverageEligibilityRequest, parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
@@ -112,8 +112,11 @@ describe('get-eligibility — date of service', () => {
   });
 
   describe('parseCoverageEligibilityResponse', () => {
-    const response = (extra: Partial<CoverageEligibilityResponse>): CoverageEligibilityResponse => ({
+    const response = (
+      extra: Partial<CoverageEligibilityResponse>
+    ): FhirResourceReturnValue<CoverageEligibilityResponse> => ({
       resourceType: 'CoverageEligibilityResponse',
+      id: 'cer-1',
       status: 'active',
       purpose: ['benefits'],
       patient: { reference: `Patient/${PATIENT_ID}` },
