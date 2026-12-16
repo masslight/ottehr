@@ -88,7 +88,8 @@ vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility',
 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useAppointmentData: () => ({
-    resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' }, location: { id: 'loc-1' } },
+    encounter: { id: 'enc-1', location: [{ location: { reference: 'Location/loc-1' } }] },
+    resources: { encounter: { id: 'enc-1' }, patient: { id: 'pat-1' } },
   }),
 }));
 
@@ -232,7 +233,7 @@ describe('ImmunizationOrderCreateEdit — ordering', () => {
     expect(useImmunizationOrderStore.getState().hasDraft('enc-1')).toBe(false);
   });
 
-  it("asks for the lots of the picked vaccine at the visit's location once Administration is opened", async () => {
+  it("asks for the lots of the picked vaccine at the encounter's location once Administration is opened", async () => {
     const user = userEvent.setup();
     render(<ImmunizationOrderCreateEdit />);
     await pickVaccine(user, 'Tdap');

@@ -38,8 +38,9 @@ vi.mock('src/features/visits/shared/hooks/useGetAppointmentAccessibility', () =>
 }));
 vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useAppointmentData: () => ({
+    encounter: { id: 'enc-1', location: [{ location: { reference: 'Location/loc-1' } }] },
     mappedData: {},
-    resources: { patient: { resourceType: 'Patient', id: 'patient-1' }, location: { id: 'loc-1' } },
+    resources: { patient: { resourceType: 'Patient', id: 'patient-1' } },
   }),
 }));
 vi.mock('src/features/visits/shared/hooks/useOystehrAPIClient', () => ({ useOystehrAPIClient: () => ({}) }));
@@ -223,7 +224,7 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(sentences()).toHaveAttribute('data-need-administration', 'true');
   });
 
-  it("lists the lots on hand at the visit's location", () => {
+  it("lists the lots on hand at the encounter's location", () => {
     renderCard('L1');
 
     expect(sentences()).toHaveAttribute('data-location-id', 'loc-1');

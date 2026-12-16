@@ -22,6 +22,7 @@ import { cleanupProperties } from 'src/helpers/misc.helper';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { useGetPatientAccount } from 'src/hooks/useGetPatient';
 import { BASE_ROUTE_OPTIONS } from 'src/shared/utils/options';
+import { getEncounterLocationId } from 'utils/lib/fhir/encounter';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
@@ -89,8 +90,9 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
 
   const { id: appointmentId } = useParams();
   const {
+    encounter,
     mappedData,
-    resources: { patient, location },
+    resources: { patient },
   } = useAppointmentData(appointmentId);
   const apiClient = useOystehrAPIClient();
   const showsPatientEmergencyContact = order.status === 'pending' || order.status === 'administered-not';
@@ -197,7 +199,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
             errors={attempted ? errorsFor(administrationType) : []}
             readOnly={isReadOnly}
             needAdministration
-            locationId={location?.id}
+            locationId={getEncounterLocationId(encounter)}
           >
             <Sentence>
               Emergency contact:{' '}
