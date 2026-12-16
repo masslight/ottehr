@@ -154,15 +154,14 @@ describe('deliverDocumentPacket', () => {
 
   it('records what a referral packet fulfils, and the version it was built from, on every delivery attempt', async () => {
     await deliverDocumentPacket(
-      deliverArgs([{ faxNumber: '+12125551234' }], {
+      deliverArgs([{ faxNumber: '+12125551234' }, { email: 'referrals@riverside.example' }], {
         plan: plan({ basedOnReference: 'ServiceRequest/referral-1', basedOnVersionId: '3' }),
       })
     );
 
-    expect(mockSendFaxAttempt.mock.calls[0][0]).toMatchObject({
-      basedOnReference: 'ServiceRequest/referral-1',
-      basedOnVersionId: '3',
-    });
+    const referral = { basedOnReference: 'ServiceRequest/referral-1', basedOnVersionId: '3' };
+    expect(mockSendFaxAttempt.mock.calls[0][0]).toMatchObject(referral);
+    expect(mockSendDocumentLinkEmailAttempt.mock.calls[0][0]).toMatchObject(referral);
   });
 
   it('sends a patient-level packet that names no visit', async () => {

@@ -7,6 +7,7 @@ import { Controller } from 'react-hook-form';
 import { InputMask } from 'ui-components/lib/components/InputMask';
 import { isValidNANPNumber } from 'utils/lib/helpers/helpers';
 import { AllStates } from 'utils/lib/types/common';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { phoneRegex, zipRegex } from 'utils/lib/validation/regex';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { BasicInformationProps } from './types';
@@ -204,13 +205,23 @@ export function BasicInformation({ control, existingUser, isActive }: BasicInfor
           <Controller
             name="addressLine1"
             control={control}
-            render={({ field: { onChange, value } }) => (
+            rules={{
+              validate: (value) =>
+                !value || value.trim().length <= ADDRESS_LINE_1_MAX_LENGTH || ADDRESS_LINE_1_TOO_LONG_MESSAGE,
+            }}
+            render={({ field: { onChange, value, ref }, fieldState: { error } }) => (
               <TextField
+                inputRef={ref}
                 label="Address line 1"
                 data-testid={dataTestIds.employeesPage.addressLine1}
                 value={value || ''}
                 disabled={fieldsDisabled}
                 onChange={onChange}
+                error={error?.message !== undefined}
+                helperText={error?.message ?? ''}
+                FormHelperTextProps={{
+                  sx: { ml: 0, mt: 1 },
+                }}
                 sx={{ width: '100%' }}
                 margin="dense"
               />

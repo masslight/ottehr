@@ -38,7 +38,7 @@ import {
   GetEmployeesResponse,
   isCustomerSupport,
 } from 'utils/lib/types/api/get-employees/get-employees.types';
-import { AVAILABLE_EMPLOYEE_ROLES, RoleType } from 'utils/lib/types/api/user.types';
+import { AVAILABLE_EMPLOYEE_ROLES, getRoleLabels, RoleType } from 'utils/lib/types/api/user.types';
 import { AllStates } from 'utils/lib/types/common';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { getEmployees } from '../api/api';
@@ -580,16 +580,12 @@ function StateSelect({ onChange, selectedState }: StateSelectProps): ReactElemen
   );
 }
 
-/** Display label for a role, falling back to the raw value for roles not offered in the picker. */
-const roleLabel = (role: RoleType): string =>
-  AVAILABLE_EMPLOYEE_ROLES.find((entry) => entry.value === role)?.label ?? role;
-
 /**
  * Users can hold several roles, so show all of them rather than an arbitrary first. Users awaiting
  * review hold none yet — the NEEDS REVIEW chip in the name column already says so, so a dash here
  * keeps the row from reading as though something failed to load.
  */
-const formatRoles = (roles: RoleType[]): string => (roles.length > 0 ? roles.map(roleLabel).join(', ') : '-');
+const formatRoles = (roles: RoleType[]): string => (roles.length > 0 ? getRoleLabels(roles) : '-');
 
 interface StatusSelectProps {
   selectedStatus: EmployeeStatusFilter;
@@ -641,7 +637,7 @@ function RoleSelect({ selectedRoles, onChange }: RoleSelectProps): ReactElement 
         value={selectedRoles}
         inputProps={{ 'data-testid': dataTestIds.employeesPage.roleFilter }}
         onChange={(event) => onChange(event.target.value)}
-        renderValue={(selected) => (selected as RoleType[]).map(roleLabel).join(', ')}
+        renderValue={(selected) => getRoleLabels(selected as RoleType[])}
       >
         {options.map((role) => (
           <MenuItem key={role.value} value={role.value}>

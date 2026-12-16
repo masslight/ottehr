@@ -231,7 +231,7 @@ export default function AppointmentNotesHistory({
           </>
         }
         onSubmit={handleNoteUpdate}
-        submitButtonName="Update note"
+        submitButtonName="Update Note"
         loading={updateAppointmentNoteMutation.isPending}
         error={updateAppointmentNoteMutation.isError}
         errorMessage="Failed to update note"

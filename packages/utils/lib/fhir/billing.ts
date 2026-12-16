@@ -452,15 +452,19 @@ export function getPaymentAmountFromPatientBenefit({
 }
 
 export const getCopayAndRemainingDeductible = (
-  coverageCheck: { copay?: PatientPaymentBenefit[]; deductible?: PatientPaymentBenefit[] } | undefined
+  coverageCheck: { copay?: PatientPaymentBenefit[]; deductible?: PatientPaymentBenefit[] } | undefined,
+  copayServiceTypeCode: string | undefined
 ): { copayAmount: PatientPaymentBenefit | undefined; remainingDeductibleAmount: PatientPaymentBenefit | undefined } => {
-  const copayAmount = getPaymentAmountFromPatientBenefit({
-    coverage: coverageCheck?.copay?.filter((item) => item.inNetwork === true) || [],
-    code: 'UC',
-    coverageCode: 'B',
-    levelCode: 'IND',
-    periodCode: undefined,
-  });
+  const copayAmount =
+    copayServiceTypeCode === undefined
+      ? undefined
+      : getPaymentAmountFromPatientBenefit({
+          coverage: coverageCheck?.copay?.filter((item) => item.inNetwork === true) || [],
+          code: copayServiceTypeCode,
+          coverageCode: 'B',
+          levelCode: 'IND',
+          periodCode: undefined,
+        });
 
   const remainingDeductibleAmount = getPaymentAmountFromPatientBenefit({
     coverage: coverageCheck?.deductible?.filter((item) => item.inNetwork === true) || [],

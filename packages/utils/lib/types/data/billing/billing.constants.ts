@@ -3,6 +3,10 @@ import { ClaimResponse, Invoice, Patient, PaymentReconciliation, Task } from 'fh
 // An applied claim tag is `{ system: CLAIM_TAG_SYSTEM, code: <tag name> }`; the tag's definition
 // (description, system flag) is a separate Basic resource (see save-billing-tag).
 export const CLAIM_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/claim-tag';
+// The same tags applied to an ERA: `{ system: ERA_TAG_SYSTEM, code: <tag name> }` on the
+// PaymentReconciliation's meta.tag. ERAs take user-defined tags only; the system-managed ones are
+// about claims.
+export const ERA_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/era-tag';
 
 export const TAG_NAME_FORBIDDEN_CHARACTERS = /[&=:,|\\$#%]|\p{C}|[^\S ]/u;
 export const TAG_NAME_FORBIDDEN_CHARACTERS_ERROR =

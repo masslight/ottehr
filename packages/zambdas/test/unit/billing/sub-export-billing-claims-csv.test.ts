@@ -215,7 +215,7 @@ describe('sub-export-billing-claims-csv', () => {
 
     const [headers, row, ...rest] = await csvRows();
     expect(rest).toHaveLength(0);
-    // The identifiers the claims list has no room for lead the export.
+    // A Task naming no columns writes every claims list column, in the list's default order.
     expect(
       headers.startsWith(
         'Claim ID,Patient Name,Patient DOB,Service Date,Payer Name,Payer ID,Non-insurance Organization,Member ID'
@@ -234,6 +234,16 @@ describe('sub-export-billing-claims-csv', () => {
       taskStatus: 'completed',
       statusReason: 'Exported 1 claim(s)',
     });
+  });
+
+  it('writes only the columns the claims list showed, in the order it showed them', async () => {
+    stubSearches({ claimPages: [[makeClaim('claim-1'), patient]] });
+
+    await runExport(makeTask({ columns: ['billed', 'patientName', 'claimId', 'tags'] }));
+
+    const [headers, row] = await csvRows();
+    expect(headers).toBe('Billed,Patient Name,Claim ID,Tags');
+    expect(row).toBe('250.50,"Doe, Jane",claim-1,rebill');
   });
 
   it('keeps paging until every matched claim is exported', async () => {

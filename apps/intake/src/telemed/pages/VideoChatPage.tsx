@@ -1,16 +1,14 @@
-import { Container } from '@mui/material';
+import { Box, Container } from '@mui/material';
 import {
   DeviceLabels,
   GlobalStyles,
   lightTheme,
   MeetingProvider,
   MeetingStatus,
-  useAudioInputs,
   useAudioVideo,
   useLocalVideo,
   useMeetingManager,
   useMeetingStatus,
-  useVideoInputs,
 } from 'amazon-chime-sdk-component-library-react';
 import { MeetingSessionConfiguration } from 'amazon-chime-sdk-js';
 import { FC, useEffect } from 'react';
@@ -21,6 +19,8 @@ import { useAppointmentStore } from 'src/telemed/features/appointments/appointme
 import { CustomContainer } from 'src/telemed/features/common/CustomContainer';
 import { useIntakeCommonStore } from 'src/telemed/features/common/intake-common.store';
 import { useCallSettingsStore } from 'src/telemed/features/video-call/call-settings.store';
+import { resetMediaInputFailureReports } from 'src/telemed/features/video-call/media-input-failure';
+import { useLocalMediaInputs } from 'src/telemed/features/video-call/useLocalMediaInputs';
 import { useJoinCall } from 'src/telemed/features/video-call/video-call.queries';
 import { useVideoCallStore } from 'src/telemed/features/video-call/video-call.store';
 import { VideoRoom } from 'src/telemed/features/video-call/VideoRoom';
@@ -32,19 +32,16 @@ import { intakeFlowPageRoute } from '../../App';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { getVideoCallAppointmentId } from './video-chat-helpers';
 
+const MIN_VIDEO_WIDTH = 400;
+
 const VideoChatPage: FC = () => {
   const { meetingData } = getSelectors(useVideoCallStore, ['meetingData']);
-  const { videoInput, audioInput, audioOutput } = getSelectors(useCallSettingsStore, [
-    'videoInput',
-    'audioInput',
-    'audioOutput',
-  ]);
+  const { audioOutput } = getSelectors(useCallSettingsStore, ['audioOutput']);
   const meetingManager = useMeetingManager();
   const audioVideo = useAudioVideo();
   const meetingStatus = useMeetingStatus();
   const { isVideoEnabled } = useLocalVideo();
-  const { devices: videoInputs, selectedDevice: selectedVideoDevice } = useVideoInputs();
-  const { devices: audioInputs, selectedDevice: selectedAudioDevice } = useAudioInputs();
+  const { startMicrophone, startCamera } = useLocalMediaInputs();
   const isMobile = useIsMobile();
 
   const apiClient = useOystehrAPIClient();
@@ -62,28 +59,19 @@ const VideoChatPage: FC = () => {
   }, [appointmentID, urlAppointmentID]);
 
   useEffect(() => {
+    if (!audioVideo || !meetingData || !isVideoEnabled) {
+      return;
+    }
+    void startCamera();
+  }, [audioVideo, meetingData, isVideoEnabled, startCamera]);
+
+  useEffect(() => {
     const start = async (): Promise<void> => {
       if (!audioVideo || !meetingData) {
         return;
       }
 
-      if (isVideoEnabled) {
-        const newVideoInput =
-          videoInput && videoInputs.map(({ deviceId }) => deviceId).includes(videoInput)
-            ? videoInput
-            : selectedVideoDevice;
-        if (newVideoInput) {
-          await audioVideo.startVideoInput(newVideoInput);
-        }
-      }
-
-      const newAudioInput =
-        audioInput && audioInputs.map(({ deviceId }) => deviceId).includes(audioInput)
-          ? audioInput
-          : selectedAudioDevice;
-      if (newAudioInput) {
-        await audioVideo.startAudioInput(newAudioInput);
-      }
+      await startMicrophone();
 
       if (audioOutput) {
         await audioVideo.chooseAudioOutput(audioOutput);
@@ -95,18 +83,7 @@ const VideoChatPage: FC = () => {
     };
 
     void start();
-  }, [
-    videoInput,
-    audioInput,
-    audioOutput,
-    audioVideo,
-    meetingData,
-    isVideoEnabled,
-    audioInputs,
-    selectedAudioDevice,
-    videoInputs,
-    selectedVideoDevice,
-  ]);
+  }, [audioOutput, audioVideo, meetingData, startMicrophone]);
 
   useEffect(() => {
     return () => {
@@ -146,7 +123,8 @@ const VideoChatPage: FC = () => {
         return;
       }
 
-      useVideoCallStore.setState({ meetingData: response });
+      useVideoCallStore.setState({ meetingData: response, mediaInputFailures: {} });
+      resetMediaInputFailureReports();
 
       const meetingSessionConfiguration = new MeetingSessionConfiguration(response.Meeting, response.Attendee);
       const options = {
@@ -189,8 +167,10 @@ const VideoChatPage: FC = () => {
   } else {
     return (
       <CustomContainer useEmptyBody title="">
-        <Container maxWidth="xl" sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
-          <VideoRoom />
+        <Container maxWidth="xl" sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'flex-start' }}>
+          <Box sx={{ flex: `1 1 ${MIN_VIDEO_WIDTH}px`, minWidth: 0 }}>
+            <VideoRoom />
+          </Box>
           {isRegularParticipant && <CallSideCard />}
         </Container>
       </CustomContainer>

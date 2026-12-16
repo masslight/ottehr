@@ -1,8 +1,8 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Basic, Claim, FhirResource, ProvenanceAgent } from 'fhir/r4b';
+import { Basic, Claim, FhirResource, PaymentReconciliation, ProvenanceAgent } from 'fhir/r4b';
 import { versionLockedPatches } from 'utils/lib/fhir/helpers';
-import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { CLAIM_TAG_SYSTEM, ERA_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SaveBillingTagInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { collidingSystemManagedTagName } from 'utils/lib/types/data/billing/system-tags';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
@@ -11,6 +11,7 @@ import { fetchAllPages } from '../../shared/fhir';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
+import { eraMetaTagsPatchRequest } from '../era-write';
 import { claimMetaTagsWithProvenanceRequests, resolveClaimActor } from '../provenance';
 import { createBillingClient, fetchById, isSystemTag, TAG_CODE_SYSTEM, TAG_DESCRIPTION_URL } from '../shared';
 
@@ -78,14 +79,19 @@ export async function performEffect(
       ],
     });
 
-    // When the name changed, rewrite meta.tag on all claims that reference the old name
+    // When the name changed, rewrite meta.tag on all claims and ERAs that reference the old name
     if (agent) {
-      const failedIds = await rewriteClaimTags(oystehr, oldName, params.name, agent);
-      if (failedIds.length) {
-        throw INVALID_INPUT_ERROR(
-          `Tag renamed but ${failedIds.length} claim(s) failed to update: ${failedIds.slice(0, 10).join(', ')}`
-        );
-      }
+      const failedClaimIds = await rewriteClaimTags(oystehr, oldName, params.name, agent);
+      const failedEraIds = await rewriteEraTags(oystehr, oldName, params.name);
+      const failures = [
+        ...(failedClaimIds.length
+          ? [`${failedClaimIds.length} claim(s) failed to update: ${failedClaimIds.slice(0, 10).join(', ')}`]
+          : []),
+        ...(failedEraIds.length
+          ? [`${failedEraIds.length} ERA(s) failed to update: ${failedEraIds.slice(0, 10).join(', ')}`]
+          : []),
+      ];
+      if (failures.length) throw INVALID_INPUT_ERROR(`Tag renamed but ${failures.join('; ')}`);
     }
 
     return { id: existing.id };
@@ -152,4 +158,40 @@ async function fetchAllTaggedClaims(oystehr: Oystehr, tagName: string): Promise<
   }, 100);
 
   return allClaims;
+}
+
+// The ERA counterpart of rewriteClaimTags. ERAs keep no tag history, so each is just patched,
+// locked to the version fetched.
+async function rewriteEraTags(oystehr: Oystehr, oldName: string, newName: string): Promise<string[]> {
+  const eras: PaymentReconciliation[] = [];
+  await fetchAllPages(async (offset, count) => {
+    const bundle = await oystehr.fhir.search<PaymentReconciliation>({
+      resourceType: 'PaymentReconciliation',
+      params: [
+        { name: '_tag', value: `${ERA_TAG_SYSTEM}|${oldName}` },
+        { name: '_count', value: String(count) },
+        { name: '_offset', value: String(offset) },
+      ],
+    });
+    eras.push(...bundle.unbundle());
+    return bundle;
+  }, 100);
+
+  const failedIds: string[] = [];
+  const BATCH_SIZE = 25;
+  for (let i = 0; i < eras.length; i += BATCH_SIZE) {
+    const chunk = eras.slice(i, i + BATCH_SIZE);
+    const results = await Promise.allSettled(
+      chunk.map((era) => {
+        const updatedTags = (era.meta?.tag ?? []).map((t) =>
+          t.system === ERA_TAG_SYSTEM && t.code === oldName ? { ...t, code: newName } : t
+        );
+        return oystehr.fhir.transaction<FhirResource>({ requests: [eraMetaTagsPatchRequest(era, updatedTags)] });
+      })
+    );
+    results.forEach((result, j) => {
+      if (result.status === 'rejected') failedIds.push(chunk[j].id ?? 'unknown');
+    });
+  }
+  return failedIds;
 }

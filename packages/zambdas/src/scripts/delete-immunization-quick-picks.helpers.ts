@@ -1,7 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { ActivityDefinition } from 'fhir/r4b';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { IMMUNIZATION_QUICK_PICK_CATEGORY } from '../ehr/shared/quick-pick-categories';
 import { activityDefinitionToQuickPick, QUICK_PICK_TAG_SYSTEM } from '../ehr/shared/quick-pick-helpers';
 

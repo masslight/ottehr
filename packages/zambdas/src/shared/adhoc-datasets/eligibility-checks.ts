@@ -12,7 +12,9 @@ import {
   PATIENT_ACCOUNT_ELIGIBILITY_CHECK_COUNT,
 } from 'utils/lib/types/api/patient-account';
 import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
+import { DEFAULT_ELIGIBILITY_CONFIG } from 'utils/lib/utils/eligibility-config';
 import { fetchScopedResources } from '../adhoc-report';
+import { getEligibilityConfigPayload } from '../eligibility-config';
 
 interface EligibilityCheckCandidate {
   id: string;
@@ -22,6 +24,7 @@ interface EligibilityCheckCandidate {
 export interface EligibilityCheckIndex {
   latestCheckId: (patientRef: string, coverage: Coverage | undefined) => string | undefined;
   load: (ids: string[]) => Promise<Map<string, InsuranceCheckStatusWithDate>>;
+  copayServiceTypeCode: string;
 }
 
 // A check carries every benefit line the payer returned (insurance[].item) and its raw reply (extensions), tens of KB
@@ -34,13 +37,15 @@ const chunked = <T>(items: T[]): T[][] =>
   );
 
 export async function indexEligibilityChecks(oystehr: Oystehr, patientRefs: string[]): Promise<EligibilityCheckIndex> {
-  const listed = await fetchScopedResources<CoverageEligibilityResponse>(
-    oystehr,
-    'CoverageEligibilityResponse',
-    'patient',
-    patientRefs,
-    [{ name: '_elements', value: 'id,created,patient' }]
-  );
+  const [listed, eligibilityConfig] = await Promise.all([
+    fetchScopedResources<CoverageEligibilityResponse>(oystehr, 'CoverageEligibilityResponse', 'patient', patientRefs, [
+      { name: '_elements', value: 'id,created,patient' },
+    ]),
+    getEligibilityConfigPayload(oystehr).catch((error) => {
+      console.error('Failed to read the eligibility config; reporting Urgent Care copays', error);
+      return DEFAULT_ELIGIBILITY_CONFIG;
+    }),
+  ]);
 
   // As get-patient-account: only the patient's most recent checks count, whichever insurance they were for.
   const recentByPatient = new Map<string, { id: string; created: string }[]>();
@@ -117,6 +122,7 @@ export async function indexEligibilityChecks(oystehr: Oystehr, patientRefs: stri
   );
 
   return {
+    copayServiceTypeCode: eligibilityConfig.primaryCode,
     latestCheckId: (patientRef, coverage) =>
       coverage
         ? (candidatesByPatient.get(patientRef) ?? []).find(
@@ -144,7 +150,8 @@ export async function indexEligibilityChecks(oystehr: Oystehr, patientRefs: stri
 
 /** A parsed check as report fields: its status and time, why it failed, and the copay / remaining deductible. */
 export const eligibilityCheckFields = (
-  check: InsuranceCheckStatusWithDate | undefined
+  check: InsuranceCheckStatusWithDate | undefined,
+  copayServiceTypeCode: string
 ): {
   status: InsuranceCheckStatusWithDate['status'] | null;
   checkedAt: string | null;
@@ -152,7 +159,7 @@ export const eligibilityCheckFields = (
   copayAmount: number | null;
   remainingDeductible: number | null;
 } => {
-  const { copayAmount, remainingDeductibleAmount } = getCopayAndRemainingDeductible(check);
+  const { copayAmount, remainingDeductibleAmount } = getCopayAndRemainingDeductible(check, copayServiceTypeCode);
 
   return {
     status: check?.status ?? null,

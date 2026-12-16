@@ -1,0 +1,40 @@
+{
+  "id": "components/AppointmentTableRowMobile.statusTime",
+  "status": "ok",
+  "title": "Visit status time breakdown (mobile tracking board)",
+  "source": "apps/ehr/src/components/AppointmentTableRowMobile.tsx",
+  "base": "MUI Modal",
+  "kind": "info",
+  "where": "Tracking board on a phone-width screen → tap the status timer on a visit row",
+  "notes": "Mobile-only modal, captured in a 390×844 phone-size window.",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "shot": "components__AppointmentTableRowMobile.statusTime.png",
+  "full": "components__AppointmentTableRowMobile.statusTime.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 312,
+      "height": 338,
+      "padding": "32px",
+      "radius": "0px",
+      "maxWidth": "none",
+      "muiMaxWidth": null,
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": null,
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": false,
+    "buttons": []
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute"
+  ]
+}

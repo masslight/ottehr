@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
@@ -100,6 +101,8 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   patientGender: 'female',
   patientId: 'patient-1',
   patientOriginalId: 'patient-orig-1',
+  patientClinicalId: 'patient-clinical-1',
+  patientFriendlyId: 'PID-1',
   patientAddress: '',
   patientAddressParts: emptyAddressParts,
   coverageFhirId: '',
@@ -230,13 +233,22 @@ const cellTexts = (row: HTMLElement | null): (string | null)[] => {
 };
 
 function renderDetail(): void {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
   render(
-    <MemoryRouter initialEntries={['/claims/claim-1']}>
-      <Routes>
-        <Route path="/claims/:id" element={<ClaimDetail />} />
-        <Route path="/eras/:id" element={<div>ERA page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/claims/claim-1']}>
+        <Routes>
+          <Route path="/claims/:id" element={<ClaimDetail />} />
+          <Route path="/eras/:id" element={<div>ERA page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -249,6 +261,13 @@ describe('ClaimDetail — payer links', () => {
   ] as const)(
     'links %s payer %s only when its identity is available',
     async (coverageType, payorId, payorFhirId, href) => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+          },
+        },
+      });
       getBillingCoverageMock.mockResolvedValue({
         id: 'coverage-1',
         status: 'active',
@@ -259,14 +278,17 @@ describe('ClaimDetail — payer links', () => {
       } satisfies BillingCoverageOption);
       render(
         <MemoryRouter>
-          <InsuranceSection
-            coverageType={coverageType}
-            getCoverageIdFromClaim={() => 'coverage-1'}
-            claim={makeClaim(AR_STAGE.insurancePayer)}
-            updateResource={vi.fn()}
-            showAddButton={false}
-            onAdd={vi.fn()}
-          />
+          <QueryClientProvider client={queryClient}>
+            <InsuranceSection
+              coverageType={coverageType}
+              getCoverageIdFromClaim={() => 'coverage-1'}
+              claim={makeClaim(AR_STAGE.insurancePayer)}
+              updateResource={vi.fn()}
+              showAddButton={false}
+              onAdd={vi.fn()}
+              refetchClaim={vi.fn()}
+            />
+          </QueryClientProvider>
         </MemoryRouter>
       );
 

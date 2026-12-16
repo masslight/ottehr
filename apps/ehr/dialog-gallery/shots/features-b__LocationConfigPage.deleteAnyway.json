@@ -1,0 +1,79 @@
+{
+  "id": "features-b/LocationConfigPage.deleteAnyway",
+  "status": "ok",
+  "title": "Delete location — has dependents (\"Delete anyway?\")",
+  "source": "apps/ehr/src/features/locations/LocationConfigPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Locations → a location → \"Delete location\" → Delete, when the location still has schedules / provider roles / appointments",
+  "notes": "Same Dialog as \"Delete location\" in its escalated state: the mocked delete-location zambda answers with RESOURCE_HAS_DEPENDENTS (the real error object from utils), and the dialog shows that message.",
+  "route": "/admin/locations/location-1",
+  "routePath": "/admin/locations/:location-id",
+  "shot": "features-b__LocationConfigPage.deleteAnyway.png",
+  "full": "features-b__LocationConfigPage.deleteAnyway.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 264,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete anyway?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Anyway"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Anyway",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 288
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-payment-locations/execute"
+  ]
+}

@@ -74,6 +74,17 @@ describe('delete-billing-tag performEffect', () => {
     expect(deleteFn).not.toHaveBeenCalled();
   });
 
+  it('refuses to delete a tag that only ERAs use', async () => {
+    mockSearches(tagBasic('VIP'), 0);
+    const searchset = (total: number): unknown => ({
+      entry: [{ resource: { resourceType: 'Bundle', type: 'searchset', total } }],
+    });
+    // the claim count is requested first, then the ERA count
+    batch.mockResolvedValueOnce(searchset(0)).mockResolvedValueOnce(searchset(2));
+    await expect(performEffect(oystehr, params)).rejects.toThrow(/associated with one or more claims or ERAs/);
+    expect(deleteFn).not.toHaveBeenCalled();
+  });
+
   it('refuses to delete a tag whose usage could not be counted', async () => {
     mockSearches(tagBasic('VIP'), undefined);
     await expect(performEffect(oystehr, params)).rejects.toThrow(/Unable to verify tag usage/);

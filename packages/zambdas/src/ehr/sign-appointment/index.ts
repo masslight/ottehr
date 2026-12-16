@@ -156,14 +156,16 @@ export const performEffect = async (
     }
     if (useOttehrBilling) {
       tasks.push(
-        oystehr.zambda.execute({ id: 'create-billing-claim-task', encounterId }).catch(async (error) => {
-          // The visit is already signed. Report billing failures without failing the sign request.
-          console.error('Failed to enqueue billing claim task', { encounterId, error });
-          await sendErrors(error, getOptionalSecret(SecretsKeys.ENVIRONMENT, secrets) ?? '', {
-            zambda: ZAMBDA_NAME,
-            encounterId,
-          }).catch((reportError) => console.error('Failed to report billing enqueue error', reportError));
-        })
+        oystehr.zambda
+          .execute({ id: 'create-billing-claim-task', encounterId, patientId: patient.id })
+          .catch(async (error) => {
+            // The visit is already signed. Report billing failures without failing the sign request.
+            console.error('Failed to enqueue billing claim task', { encounterId, error });
+            await sendErrors(error, getOptionalSecret(SecretsKeys.ENVIRONMENT, secrets) ?? '', {
+              zambda: ZAMBDA_NAME,
+              encounterId,
+            }).catch((reportError) => console.error('Failed to report billing enqueue error', reportError));
+          })
       );
     }
 

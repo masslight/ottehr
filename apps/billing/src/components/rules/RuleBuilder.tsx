@@ -9,7 +9,6 @@ import {
   FormLabel,
   IconButton,
   InputLabel,
-  ListSubheader,
   MenuItem,
   Radio,
   RadioGroup,
@@ -36,17 +35,13 @@ import {
   FIELD_CATALOGS,
   FieldCatalog,
   FieldCatalogType,
-  FieldDefBase,
   getFieldDef,
   getServiceLinePropertyDef,
   POS_SOURCE_CATALOG,
   PosSourceSelectValue,
-  RULE_FIELD_CATALOG,
-  RULE_FIELD_GROUP_LABELS,
   RULE_VALUE_FORMATS,
   ruleConditionValueProblem,
   RuleFieldDef,
-  RuleFieldGroup,
   RuleFieldOption,
   RuleFieldValueType,
   SERVICE_LINE_PROPERTY_CATALOG,
@@ -87,6 +82,7 @@ import { FacilitySelect } from '../FacilitySelect';
 import { NioSelect } from '../NioSelect';
 import { PayerSelect } from '../PayerSelect';
 import { ProcedureCodeAutocomplete } from '../ProcedureCodeAutocomplete';
+import { PropertySelectorAutocomplete } from '../PropertySelectorAutocomplete';
 import { ProviderSelect } from '../ProviderSelect';
 import { ServiceSelect } from '../ServiceSelect';
 import { TagSelect } from '../TagSelect';
@@ -118,51 +114,6 @@ const LOGIC_LABELS: Record<RuleLogic, string> = {
   and: 'All (AND)',
   or: 'Any (OR)',
 };
-
-// Labels shared by fields in more than one group (e.g. "Member ID" on every coverage, "First name"
-// on the patient and each policy holder). The menu's group subheaders tell them apart, but the
-// closed select shows only the label, so these get their group prepended there.
-const AMBIGUOUS_FIELD_LABELS = (() => {
-  const groupsByLabel = new Map<string, Set<RuleFieldDef['group']>>();
-  for (const field of RULE_FIELD_CATALOG) {
-    groupsByLabel.set(field.label, (groupsByLabel.get(field.label) ?? new Set()).add(field.group));
-  }
-  return new Set([...groupsByLabel].filter(([, groups]) => groups.size > 1).map(([label]) => label));
-})();
-
-// The selected property as shown in the closed select: "Primary insurance - Member ID" rather than
-// "Member ID" when the bare label could mean more than one field.
-const fieldDisplayLabel = (fieldId: string, catalog: FieldCatalogType): string => {
-  const def = getFieldDef(fieldId, catalog);
-  if (!def) return fieldId;
-  return AMBIGUOUS_FIELD_LABELS.has(def.label) && 'group' in def
-    ? `${RULE_FIELD_GROUP_LABELS[def.group as RuleFieldGroup]} - ${def.label}`
-    : def.label;
-};
-
-// Property menu items with a subheader per field group. The catalog is authored grouped, so a
-// group's fields are contiguous; a subheader is emitted whenever the group changes.
-function fieldMenuItems<T extends FieldDefBase<any>>(fields: T[]): ReactElement[] {
-  const items: ReactElement[] = [];
-  let lastGroup: RuleFieldDef['group'] | undefined;
-  for (const field of fields) {
-    if ('group' in field && typeof field.group === 'string' && field.group !== lastGroup) {
-      const group = field.group as RuleFieldGroup;
-      items.push(
-        <ListSubheader key={`group-${field.group}`} color="primary">
-          {RULE_FIELD_GROUP_LABELS[group]}
-        </ListSubheader>
-      );
-      lastGroup = group;
-    }
-    items.push(
-      <MenuItem key={field.id} value={field.id}>
-        {field.label}
-      </MenuItem>
-    );
-  }
-  return items;
-}
 
 const textToList = (text: string): string[] =>
   text
@@ -763,16 +714,14 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
   return (
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start', mt: 1 }}>
       <FormControl size="small" sx={{ minWidth: 200 }}>
-        <InputLabel>Property</InputLabel>
-        {/* Making this a searchable Autocomplete requires a MUI upgrade. v7+ has `renderValue`, which is needed
-        to have the in-menu options be a flat name (`Payer ID`) while the value rendered in the input box includes
-        the category name for disambiguation (`Latest ERA -- Payer ID`). */}
-        <Select
-          label="Property"
+        <PropertySelectorAutocomplete
+          catalog={catalog}
+          fields={catalogFields}
           value={value.field}
-          renderValue={(id) => fieldDisplayLabel(id, catalog)}
-          onChange={(e) => {
-            const field = e.target.value;
+          onChange={(val) => {
+            // Handle clearing the value
+            if (!val) return replace({ type: 'field', field: 'none', operator: 'eq' });
+            const field = val.id;
             const nextDef = getFieldDef(field, catalog);
             const operator =
               nextDef && !nextDef.operators.includes(value.operator) ? nextDef.operators[0] : value.operator;
@@ -784,9 +733,7 @@ function FieldConditionEditor({ name, catalog }: { name: string; catalog: FieldC
             replace({ ...value, field, operator, value: '', itemCondition });
             clearErrors(name);
           }}
-        >
-          {fieldMenuItems<(typeof catalogFields)[number]>(catalogFields)}
-        </Select>
+        />
       </FormControl>
 
       <FieldOperatorValueEditor name={name} catalog={catalog} />
@@ -1421,19 +1368,19 @@ function ActionEditor({
       {value.type === RULE_ACTION_TYPE.setField && (
         <>
           <FormControl size="small" sx={{ minWidth: 200 }}>
-            <InputLabel>Property</InputLabel>
-            <Select
-              label="Property"
+            <PropertySelectorAutocomplete
+              catalog={catalog}
+              fields={SETTABLE_FIELDS(catalog)}
               value={value.field}
-              renderValue={(id) => fieldDisplayLabel(id, catalog)}
-              onChange={(e) => {
-                // Reset the value: it's meaningless across a property change.
-                replace({ ...value, field: e.target.value, value: '' });
+              onChange={(val) => {
+                // Handle clearing the value
+                if (!val) return replace({ ...value, field: 'none', value: '' });
+                const field = val.id;
+                // Reset the value: it's meaningless across a property change (e.g. payer id -> gender).
+                replace({ ...value, field, value: '' });
                 clearErrors(name);
               }}
-            >
-              {fieldMenuItems(SETTABLE_FIELDS(catalog))}
-            </Select>
+            />
           </FormControl>
           <Controller
             key={value.field}

@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/CountLotDialog",
+  "status": "ok",
+  "title": "Count a lot (record a shelf count)",
+  "source": "apps/ehr/src/features/admin/inventory/CountLotDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Inventory → drug row → lot → \"Count\"",
+  "notes": "Opened via its `open` prop; a count of 16 typed against 18 expected, so the dialog shows the difference it will record.",
+  "shot": "develop-new__CountLotDialog.png",
+  "full": "develop-new__CountLotDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 337,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Count lot",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save Count"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save Count",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 467
+      }
+    ]
+  },
+  "unmatched": []
+}

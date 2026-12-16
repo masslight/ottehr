@@ -1,0 +1,27 @@
+{
+  "id": "visits-a/EditableMedicationCard.confirmNot.validation",
+  "status": "error",
+  "title": "Medication Not Administered (reason missing)",
+  "source": "apps/ehr/src/features/visits/in-person/components/medication-administration/medication-editable-card/EditableMedicationCard.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person visit → In-house Medications → open a pending order (dispense form) → Not Administered",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "error": "Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(testId=dialog-proceed-button)(label=Mark as Not Administered)\nError: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(testId=dialog-proceed-button)(label=Mark as Not Administered)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost.move (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2735:65)\n    at pointerAction (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3152:33)\n    at Object.pointer$1 [as pointer] (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3120:9)",
+  "logs": [
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"encounterNotes\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"history\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"screening\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"exam\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"assessment\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"plan\",null]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"notes\",\"{\\\"types\\\":[\\\"addendum\\\",\\\"allergy\\\",\\\"hospitalization\\\",\\\"intake\\\",\\\"intake-medication\\\",\\\"medical-condition\\\",\\\"medication\\\",\\\"screening\\\",\\\"surgical-history\\\",\\\"vitals\\\"]}\"]",
+    "Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: [\"chart-section\",\"6c0f4f0e-2f0b-4d0c-8a3e-0d7a6f1e2b02\",\"aiChat\",null]",
+    "[gallery] story failed Error: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(testId=dialog-proceed-button)(label=Mark as Not Administered)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-even"
+  ]
+}

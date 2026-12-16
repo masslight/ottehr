@@ -1,6 +1,7 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { DateTime } from 'luxon';
 import { getEmCodes } from 'utils/lib/helpers/em-codes';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import {
   BillingSuggestionOutput,
   MedicationDTO,
@@ -17,7 +18,6 @@ import { validateRequestParameters } from './validateRequestParameters';
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
 let m2mToken: string;
 
-const EXCLUDED_PRESCRIPTION_STATUSES = new Set(['cancelled', 'entered-in-error', 'stopped']);
 const CURRENT_MEDICATION_PROMPT_LIMIT = 20;
 
 // Logs how long an async step takes. Used to pinpoint which part of the endpoint dominates latency
@@ -40,10 +40,9 @@ function formatRenewalStatus(isRenewal: boolean | undefined): string {
 export function formatPrescribedMedicationsForBillingPrompt(
   prescribedMedications: PrescribedMedicationDTO[] | undefined
 ): string {
-  const currentVisitPrescriptions = (prescribedMedications ?? []).filter((medication) => {
-    if (!medication.name && !medication.instructions) return false;
-    return !medication.status || !EXCLUDED_PRESCRIPTION_STATUSES.has(medication.status);
-  });
+  const currentVisitPrescriptions = excludeCancelledPrescriptions(prescribedMedications).filter(
+    (medication) => medication.name || medication.instructions
+  );
 
   if (currentVisitPrescriptions.length === 0) return '';
 

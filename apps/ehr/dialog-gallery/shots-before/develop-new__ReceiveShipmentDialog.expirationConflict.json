@@ -1,0 +1,85 @@
+{
+  "id": "develop-new/ReceiveShipmentDialog.expirationConflict",
+  "status": "ok",
+  "title": "Receive shipment: lot already exists with another expiration",
+  "source": "apps/ehr/src/features/admin/inventory/ReceiveShipmentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Receive Shipment → a lot number already on hand with a different expiration date → Receive",
+  "notes": "The receive zambda is mocked to answer with an expiration conflict for lot K7392B (on hand, expiring 08/31/2027) after 09/30/2027 was entered.",
+  "shot": "develop-new__ReceiveShipmentDialog.expirationConflict.png",
+  "full": "develop-new__ReceiveShipmentDialog.expirationConflict.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 395,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Lot K7392B already exists at Main Street Urgent Care with expiration 08/31/2027. Current balance: 18 vials.",
+      "isDialogTitle": true,
+      "fontSize": "18px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 16px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Add as a Separate Lot",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "200px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Correct the Existing Lot to 09/30/2027",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "200px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "200px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 32,
+        "x": 320
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,0 +1,77 @@
+{
+  "id": "telemed-admin/EditChargeItem.caseRate",
+  "status": "ok",
+  "title": "Switch fee schedule to case rate",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/EditChargeItem.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Billing → Fee Schedules → a fee schedule → Settings → \"Switch to Case Rate\"",
+  "notes": "Only shown when the fee schedule already has procedure codes (the mock has five).",
+  "route": "/admin/billing/fee-schedules/fs-1",
+  "routePath": "/admin/billing/fee-schedules/:id",
+  "shot": "telemed-admin__EditChargeItem.caseRate.png",
+  "full": "telemed-admin__EditChargeItem.caseRate.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 232,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Switch to case rate",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Switch to Case Rate"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Switch to Case Rate",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 253
+      }
+    ]
+  },
+  "unmatched": []
+}

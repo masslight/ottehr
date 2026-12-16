@@ -70,7 +70,7 @@ export class HospitalizationPage {
 
   async editHospitalizationNote(originalNote: string, editedNote: string): Promise<void> {
     const editDialog = await this.#clickEditNoteButton(originalNote);
-    await editDialog.verifyTitle('Edit Hospitalization Note');
+    await editDialog.verifyTitle('Edit hospitalization note');
     await editDialog.clearNote();
     await editDialog.enterNote(editedNote);
     await editDialog.clickProceedButton();
