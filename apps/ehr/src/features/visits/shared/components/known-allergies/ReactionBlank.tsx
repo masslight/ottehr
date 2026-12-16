@@ -1,5 +1,5 @@
 import CheckIcon from '@mui/icons-material/Check';
-import { Box, Divider, List, ListItemButton, TextField, Tooltip } from '@mui/material';
+import { alpha, Box, Divider, List, ListItemButton, TextField, Tooltip } from '@mui/material';
 import { FC, ReactNode, useRef, useState } from 'react';
 import { formatList } from 'src/shared/utils/formatList';
 import {
@@ -35,18 +35,45 @@ interface ReactionBlankProps {
   openSignal?: number;
 }
 
-const ReactionRow: FC<{ selected: boolean; onClick: () => void; color?: string; children: ReactNode }> = ({
-  selected,
-  onClick,
-  color,
-  children,
-}) => (
+const ReactionRow: FC<{
+  selected: boolean;
+  /** Highlighted by typing or the arrow keys: Enter picks it. */
+  active: boolean;
+  onHover: () => void;
+  onClick: () => void;
+  color?: string;
+  children: ReactNode;
+}> = ({ selected, active, onHover, onClick, color, children }) => (
   <ListItemButton
     role="option"
     aria-selected={selected}
     selected={selected}
+    onMouseMove={() => !active && onHover()}
     onClick={onClick}
-    sx={{ gap: '10px', px: 2, py: '7px', fontSize: '15px' }}
+    sx={(theme) => ({
+      gap: '10px',
+      px: 2,
+      py: '7px',
+      fontSize: '15px',
+      // The agent/substance menu's highlight; a picked row gets MUI's own picked-and-hovered shade.
+      '&&': active
+        ? {
+            backgroundColor: selected
+              ? alpha(
+                  theme.palette.primary.main,
+                  theme.palette.action.selectedOpacity + theme.palette.action.hoverOpacity
+                )
+              : theme.palette.action.hover,
+          }
+        : // Only the highlighted row looks hovered, wherever the mouse rests after the arrow keys move it.
+          {
+            '&:hover': {
+              backgroundColor: selected
+                ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity)
+                : 'transparent',
+            },
+          },
+    })}
   >
     <Box component="span" sx={{ width: 18, flex: '0 0 18px', display: 'inline-flex', color: 'primary.main' }}>
       {selected && <CheckIcon sx={{ fontSize: 18 }} />}
@@ -81,13 +108,32 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
   const typedReactions = draft.filter((name) => !findAllergyReaction(name) && !isUnknownAllergyReaction(name));
   const all = [...ALLERGY_REACTIONS.map((reaction) => reaction.label), ...typedReactions];
   const shown = all.filter((name) => allergyReactionMatchesSearch(name, typed));
-  // A search word names its list item, so it isn't offered as a typed reaction.
-  const showUse = Boolean(typed) && !all.some((name) => allergyReactionMatchesSearch(name, typed, true));
+  // A search word names its list item, so it isn't offered as a typed reaction. Nor is "unknown": staff pick
+  // "unknown / patient unsure", which is coded.
+  const showUse =
+    Boolean(typed) &&
+    !all.some((name) => allergyReactionMatchesSearch(name, typed, true)) &&
+    !sameText(typed, 'unknown') &&
+    !sameText(typed, ALLERGY_REACTION_UNKNOWN);
   const showUnknown = allergyReactionMatchesSearch(ALLERGY_REACTION_UNKNOWN, typed);
+  // Every row in list order, for the arrow keys and Enter.
+  const rowCount = shown.length + (showUse ? 1 : 0) + (showUnknown ? 1 : 0);
+  const useRow = showUse ? shown.length : -1;
+  const unknownRow = showUnknown ? rowCount - 1 : -1;
+  // While staff type, the first row is highlighted, so Enter picks it; the arrow keys move the highlight.
+  const [activeState, setActive] = useState<number>();
+  const active = activeState !== undefined && activeState < rowCount ? activeState : typed ? 0 : undefined;
 
   const toggle = (name: string): void => {
     const others = draft.filter((reaction) => !isUnknownAllergyReaction(reaction));
     setDraft(picked(name) ? others.filter((reaction) => !sameText(reaction, name)) : [...others, name]);
+  };
+
+  // Picking "unknown / patient unsure" clears the rest and closes the list: nothing else can go with it. Staff
+  // who unpick it stay in the list to pick what they now know.
+  const pickUnknown = (close: () => void): void => {
+    setDraft([ALLERGY_REACTION_UNKNOWN]);
+    close();
   };
 
   const text = reactionBlankText(draft);
@@ -107,6 +153,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
           openSignal={openSignal}
           onClose={() => {
             setQuery('');
+            setActive(undefined);
             if (!sameReactions(draftRef.current, normalizeAllergyReactions(value))) onCommit(draftRef.current);
           }}
         >
@@ -119,24 +166,42 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                   label="Reaction"
                   placeholder="Search or type a reaction"
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    // Enter picks the only listed match (it beats "Use …": a listed reaction is coded), else uses the text.
-                    const only = typed && shown.length === 1 ? shown[0] : undefined;
-                    if (event.key !== 'Enter' || (!only && !showUse)) return;
-                    event.preventDefault();
-                    if (!only) toggle(typed);
-                    else if (!picked(only)) toggle(only);
-                    setQuery('');
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setActive(undefined);
                   }}
-                  inputProps={{ autoComplete: 'off' }}
+                  onKeyDown={(event) => {
+                    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rowCount) {
+                      event.preventDefault();
+                      const step = event.key === 'ArrowDown' ? 1 : -1;
+                      setActive(
+                        active === undefined ? (step > 0 ? 0 : rowCount - 1) : (active + step + rowCount) % rowCount
+                      );
+                      return;
+                    }
+                    if (event.key !== 'Enter' || active === undefined) return;
+                    event.preventDefault();
+                    // Enter picks the highlighted row; a reaction already picked stays picked.
+                    if (active === unknownRow) {
+                      if (!unknownPicked) pickUnknown(close);
+                      return;
+                    }
+                    if (active === useRow) toggle(typed);
+                    else if (!picked(shown[active])) toggle(shown[active]);
+                    setQuery('');
+                    setActive(undefined);
+                  }}
+                  // A combobox, as in the agent/substance menu: the arrow keys move the highlight, not the focus.
+                  inputProps={{ role: 'combobox', 'aria-expanded': true, autoComplete: 'off' }}
                 />
               </Box>
               <List dense disablePadding role="listbox" aria-label="Reactions" aria-multiselectable>
-                {shown.map((name) => (
+                {shown.map((name, row) => (
                   <ReactionRow
                     key={name}
                     selected={picked(name)}
+                    active={active === row}
+                    onHover={() => setActive(row)}
                     onClick={() => toggle(name)}
                     color={isDangerousAllergyReaction(name) ? 'error.dark' : undefined}
                   >
@@ -146,9 +211,12 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                 {showUse && (
                   <ReactionRow
                     selected={false}
+                    active={active === useRow}
+                    onHover={() => setActive(useRow)}
                     onClick={() => {
                       toggle(typed);
                       setQuery('');
+                      setActive(undefined);
                     }}
                   >
                     Use “{typed}”
@@ -159,11 +227,9 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                     <Divider component="li" sx={{ my: '6px' }} />
                     <ReactionRow
                       selected={unknownPicked}
-                      onClick={() => {
-                        setDraft(unknownPicked ? [] : [ALLERGY_REACTION_UNKNOWN]);
-                        // Only picking it closes the list: staff who unpick it go on to pick what they now know.
-                        if (!unknownPicked) close();
-                      }}
+                      active={active === unknownRow}
+                      onHover={() => setActive(unknownRow)}
+                      onClick={() => (unknownPicked ? setDraft([]) : pickUnknown(close))}
                     >
                       {ALLERGY_REACTION_UNKNOWN}
                     </ReactionRow>

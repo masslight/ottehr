@@ -18,7 +18,7 @@ import {
   MEDICATION_MENU_PAPER_SX,
   MedicationMenu,
 } from '../../../in-person/components/medication-administration/medication-editable-card/OrderSentences';
-import { PopoverBlank, Sentence, TextBlank } from '../../../in-person/components/procedures/narrative/InlineBlanks';
+import { PopoverBlank, Sentence } from '../../../in-person/components/procedures/narrative/InlineBlanks';
 import { useChartData } from '../../hooks/useChartData';
 import { useChartDataArrayValue } from '../../hooks/useChartDataArrayValue';
 import { useGetAppointmentAccessibility } from '../../hooks/useGetAppointmentAccessibility';
@@ -343,6 +343,8 @@ const StatusChip: FC<{ current: boolean; disabled: boolean; onToggle: () => void
 };
 
 const OTHER_ALLERGY = 'Other';
+/** The last search result, "Add “abc”": saved as "Other (abc)". */
+const ADD_TYPED = 'add-typed';
 const QUICK_PICK_LIMIT = 10;
 const SEARCH_MIN_LENGTH = 3;
 
@@ -361,8 +363,8 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   // Picking an agent/substance opens its reaction list straight away.
   const [reactionsOpenSignal, setReactionsOpenSignal] = useState(0);
   const openReactions = (): void => setReactionsOpenSignal((signal) => signal + 1);
-  // "Other" picked: the blank becomes a text box for the allergy's name.
-  const [otherName, setOtherName] = useState<string | null>(null);
+  // "Add" clicked with nothing picked: the agent/substance blank is outlined in red until something is.
+  const [missingAllergen, setMissingAllergen] = useState(false);
   const [query, setQuery] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
   const { isFetching: isSearching, data } = useGetAllergiesSearch(debouncedSearchTerm);
@@ -391,7 +393,6 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
 
   const resetDraft = (): void => {
     setPicked(null);
-    setOtherName(null);
     setReactions([]);
   };
 
@@ -453,21 +454,21 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   }, []);
   usePendingQuickPick('allergies', handlePendingQuickPick);
 
-  const otherTyped = otherName?.trim();
-  const draftAllergen: PickedAllergen | null =
-    otherName !== null ? (otherTyped ? { name: `${OTHER_ALLERGY} (${otherTyped})` } : null) : picked;
-
   const busyReason = isChartDataLoading ? 'Loading…' : isLoading ? 'Saving…' : undefined;
-  const addDisabledReason =
-    busyReason ??
-    (draftAllergen ? undefined : otherName !== null ? 'Type the allergy name first' : 'Pick an agent/substance first');
+  const pickAllergen = (allergen: PickedAllergen, close: () => void): void => {
+    setPicked(allergen);
+    setMissingAllergen(false);
+    close();
+    openReactions();
+  };
 
   const searchReady = query.length >= SEARCH_MIN_LENGTH;
   const searchSettled = searchReady && query === debouncedSearchTerm && !isSearching;
+  const typedAllergen = query.trim();
   const searchItems = searchSettled
     ? [
         ...allergiesSearchResults.map((result, index) => ({ value: String(index), label: result.name })),
-        { value: OTHER_ALLERGY, label: OTHER_ALLERGY },
+        { value: ADD_TYPED, label: `Add “${typedAllergen}”` },
       ]
     : [];
   const searchMessage = !searchReady
@@ -475,76 +476,55 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
     : !searchSettled
     ? 'Loading…'
     : allergiesSearchResults.length === 0
-    ? 'Nothing found for this search'
+    ? 'Nothing found'
     : undefined;
 
   const agentBlank = (
     <Tooltip title={busyReason ?? ''}>
       <span>
-        {otherName !== null ? (
-          <TextBlank
-            label="agent/substance"
-            placeholder="Please specify"
-            value={otherName}
-            onChange={(raw) => setOtherName(raw === '' ? null : raw)}
-            // Left empty: back to the agent/substance blank, so the search is there again.
-            onBlur={() => !otherName?.trim() && setOtherName(null)}
-            readOnly={false}
-            autoFocus
-            disabled={Boolean(busyReason)}
-            dataTestId={dataTestIds.allergies.knownAllergiesInput}
-          />
-        ) : (
-          <PopoverBlank
-            label="agent/substance"
-            title="Agent/Substance"
-            hideTitle
-            paperSx={MEDICATION_MENU_PAPER_SX}
-            value={picked?.name}
-            readOnly={false}
-            disabled={Boolean(busyReason)}
-            dataTestId={dataTestIds.allergies.knownAllergiesInput}
-            onClose={() => setQuery('')}
-          >
-            {(close) => (
-              <MedicationMenu
-                label="Agent/Substance"
-                medicationsHeading="Agents/Substances"
-                quickPicksHeading="Quick picks"
-                quickPicksFirst
-                quickPickLimit={QUICK_PICK_LIMIT}
-                medications={searchItems}
-                medicationsLoading={false}
-                medicationsMessage={searchMessage}
-                onQueryChange={(value) => {
-                  setQuery(value);
-                  debouncedHandleInputChange(value);
-                }}
-                quickPicks={allergyQuickPicks.map((quickPick) => ({
-                  key: quickPick.id ?? quickPick.name,
-                  label: quickPick.name,
-                  onSelect: () => {
-                    setPicked({ name: quickPick.name, id: quickPick.allergyId?.toString() });
-                    close();
-                    openReactions();
-                  },
-                }))}
-                quickPicksLoading={allergyQuickPicksLoading}
-                onMedication={(value) => {
-                  if (value === OTHER_ALLERGY) {
-                    setPicked(null);
-                    setOtherName('');
-                  } else {
-                    const result = allergiesSearchResults[Number(value)];
-                    if (result) setPicked(result);
-                  }
-                  close();
-                  if (value !== OTHER_ALLERGY) openReactions();
-                }}
-              />
-            )}
-          </PopoverBlank>
-        )}
+        <PopoverBlank
+          label="agent/substance"
+          title="Agent/Substance"
+          hideTitle
+          paperSx={MEDICATION_MENU_PAPER_SX}
+          value={picked?.name}
+          invalid={missingAllergen && !picked}
+          readOnly={false}
+          disabled={Boolean(busyReason)}
+          dataTestId={dataTestIds.allergies.knownAllergiesInput}
+          onClose={() => setQuery('')}
+        >
+          {(close) => (
+            <MedicationMenu
+              label="Agent/Substance"
+              medicationsHeading="Agents/Substances"
+              quickPicksHeading="Quick picks"
+              quickPicksFirst
+              quickPickLimit={QUICK_PICK_LIMIT}
+              medications={searchItems}
+              medicationsLoading={false}
+              medicationsMessage={searchMessage}
+              onQueryChange={(value) => {
+                setQuery(value);
+                debouncedHandleInputChange(value);
+              }}
+              quickPicks={allergyQuickPicks.map((quickPick) => ({
+                key: quickPick.id ?? quickPick.name,
+                label: quickPick.name,
+                onSelect: () => pickAllergen({ name: quickPick.name, id: quickPick.allergyId?.toString() }, close),
+              }))}
+              quickPicksLoading={allergyQuickPicksLoading}
+              onMedication={(value) => {
+                // Typed in: saved as "Other (abc)" in the other-allergy code system, as before.
+                const result =
+                  value === ADD_TYPED
+                    ? { name: `${OTHER_ALLERGY} (${typedAllergen})` }
+                    : allergiesSearchResults[Number(value)];
+                if (result) pickAllergen(result, close);
+              }}
+            />
+          )}
+        </PopoverBlank>
       </span>
     </Tooltip>
   );
@@ -574,13 +554,13 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
           .
         </Sentence>
       </Box>
-      <Tooltip title={addDisabledReason ?? ''}>
+      <Tooltip title={busyReason ?? ''}>
         <span>
           <RoundedButton
             variant="contained"
-            disabled={Boolean(addDisabledReason)}
+            disabled={Boolean(busyReason)}
             data-testid={dataTestIds.allergies.knownAllergiesAddButton}
-            onClick={() => draftAllergen && void handleSelectOption(draftAllergen, reactions, resetDraft)}
+            onClick={() => (picked ? void handleSelectOption(picked, reactions, resetDraft) : setMissingAllergen(true))}
           >
             Add
           </RoundedButton>

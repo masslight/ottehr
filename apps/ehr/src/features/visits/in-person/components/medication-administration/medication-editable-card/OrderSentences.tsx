@@ -207,7 +207,11 @@ export const MedicationMenu: FC<{
         {quickPickPicks.map((pick, row) => option(pick, 1 - medicationsColumn, row))}
       </Box>
       {quickPickPicks.length === 0 &&
-        (quickPicksLoading ? <MenuMessage>Loading…</MenuMessage> : <MenuMessage>No quick picks match</MenuMessage>)}
+        (quickPicksLoading ? (
+          <MenuMessage>Loading…</MenuMessage>
+        ) : (
+          <MenuMessage>{quickPicks.length ? 'No quick picks match' : 'No quick picks set up'}</MenuMessage>
+        ))}
       {quickPicksCut && <MenuMessage>Type to search more</MenuMessage>}
     </Box>
   );

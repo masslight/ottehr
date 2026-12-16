@@ -8,7 +8,7 @@ import { AllergiesNotes } from './AllergiesNotes';
 
 export const AllergiesBody: FC = () => (
   <Stack spacing={1}>
-    <InfoAlert text="Ask: Does the patient have any known allergies to medications, latex, or food? What happened when they were exposed?" />
+    <InfoAlert text="Ask: Does the patient have any known allergies to medications, latex, or food? What was the allergic reaction?" />
     <MedicalHistoryDoubleCard
       patientSide={<KnownAllergiesPatientColumn />}
       patientSideLabel="Patient provided"

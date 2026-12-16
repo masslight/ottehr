@@ -176,6 +176,10 @@ export const BlankButton: FC<BlankButtonProps> = ({
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
         ...(value && danger ? { color: theme.palette.error.dark } : {}),
+        // A required blank left empty when staff tried to save: the error colour, as required fields in dialogs.
+        ...(!value && invalid
+          ? { color: theme.palette.error.main, border: `1px solid ${theme.palette.error.main}` }
+          : {}),
         ...(disabled
           ? { color: theme.palette.text.disabled, borderColor: theme.palette.text.disabled, cursor: 'default' }
           : {}),

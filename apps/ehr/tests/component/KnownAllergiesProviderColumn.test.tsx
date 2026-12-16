@@ -9,6 +9,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // MOCKS
 // ============================================================================
 
+// src/helpers reaches the API module through the appointment table; nothing here calls it.
+vi.mock('src/api/api', () => ({}));
+
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom');
   return {
@@ -166,12 +169,25 @@ describe('KnownAllergiesProviderColumn', () => {
   };
 
   describe('rendering', () => {
-    it('shows the empty agent/substance blank and a disabled Add', () => {
+    it('shows the empty agent/substance blank and an enabled Add', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       expect(agentBlank()).toHaveTextContent('agent/substance');
-      expect(addButton()).toBeDisabled();
-      expect(screen.getByLabelText('Pick an agent/substance first')).toBeInTheDocument();
+      expect(addButton()).toBeEnabled();
+    });
+
+    it('Add with nothing picked marks the agent/substance blank and saves nothing', async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(addButton());
+      expect(agentBlank()).toHaveAttribute('aria-invalid', 'true');
+      expect(mockChartDataArrayValueOnSubmit).not.toHaveBeenCalled();
+
+      await user.click(agentBlank());
+      await user.click(screen.getByRole('option', { name: 'Latex' }));
+      expect(agentBlank()).not.toHaveAttribute('aria-invalid');
     });
 
     it('shows each allergy as a sentence with its name in bold', () => {
@@ -249,51 +265,29 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
-    it('"Other" turns the blank into a text box; Add waits for a name', { timeout: 30_000 }, async () => {
+    it('says when the practice has no quick picks', async () => {
       const user = userEvent.setup();
+      mockQuickPicks = [];
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-      await searchAndPick(user, 'Bana', 'Other');
-
-      const otherInput = screen.getByPlaceholderText('Please specify');
-      expect(addButton()).toBeDisabled();
-      expect(screen.getByLabelText('Type the allergy name first')).toBeInTheDocument();
-
-      await user.type(otherInput, 'Kiwi');
-      await user.click(addButton());
-      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Other (Kiwi)' }));
-    });
-
-    it('clearing the "Other" text returns the empty blank', { timeout: 30_000 }, async () => {
-      const user = userEvent.setup();
-      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
-
-      await searchAndPick(user, 'Bana', 'Other');
-      const otherInput = screen.getByPlaceholderText('Please specify');
-      await user.type(otherInput, 'K');
-      await user.clear(otherInput);
-
-      expect(screen.queryByPlaceholderText('Please specify')).not.toBeInTheDocument();
-      expect(agentBlank()).toHaveTextContent('agent/substance');
+      await user.click(agentBlank());
+      expect(screen.getByText('No quick picks set up')).toBeInTheDocument();
     });
 
     it(
-      'clicking outside an empty "Other" box returns the agent/substance blank; typed text stays',
+      'the last search result adds the typed text as "Other (…)" and opens the reaction list',
       { timeout: 30_000 },
       async () => {
         const user = userEvent.setup();
         render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
-        await searchAndPick(user, 'Bana', 'Other');
-        expect(screen.getByPlaceholderText('Please specify')).toHaveFocus();
-        await user.click(document.body);
-        expect(screen.queryByPlaceholderText('Please specify')).not.toBeInTheDocument();
-        expect(agentBlank()).toHaveTextContent('agent/substance');
+        await searchAndPick(user, 'Bana', 'Add “Bana”');
+        expect(agentBlank()).toHaveTextContent('Other (Bana)');
+        expect(await screen.findByRole('listbox', { name: 'Reactions' })).toBeInTheDocument();
 
-        await searchAndPick(user, 'Bana', 'Other');
-        await user.type(screen.getByPlaceholderText('Please specify'), 'Kiwi');
         await user.click(document.body);
-        expect(screen.getByPlaceholderText('Please specify')).toHaveValue('Kiwi');
+        await user.click(addButton());
+        expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Other (Bana)' }));
       }
     );
 
@@ -436,7 +430,7 @@ describe('KnownAllergiesProviderColumn', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(reactionBlank());
-      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
       await user.type(search, 'hiv');
       expect(option('hives')).toBeInTheDocument();
       expect(option('Use “hiv”')).toBeInTheDocument();
@@ -464,7 +458,7 @@ describe('KnownAllergiesProviderColumn', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(reactionBlank());
-      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
       const rows = (): (string | null)[] =>
         within(screen.getByRole('listbox', { name: 'Reactions' }))
           .getAllByRole('option')
@@ -502,7 +496,7 @@ describe('KnownAllergiesProviderColumn', () => {
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(reactionBlank());
-      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
       expect(option('unknown / patient unsure')).toBeInTheDocument();
       expect(within(screen.getByRole('listbox', { name: 'Reactions' })).getByRole('separator')).toBeInTheDocument();
 
@@ -517,13 +511,13 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(reactionBlank()).toHaveTextContent(/^unknown$/);
     });
 
-    it('Enter picks the only listed match, even with "Use …" shown, and otherwise adds the typed reaction', async () => {
+    it('typing highlights the first row; the arrow keys move the highlight and Enter picks it', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([])] };
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(reactionBlank());
-      const search = screen.getByRole('textbox', { name: 'Reaction' });
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
       await user.type(search, 'Hives{Enter}');
       expect(search).toHaveValue('');
       expect(option('hives')).toHaveAttribute('aria-selected', 'true');
@@ -532,16 +526,13 @@ describe('KnownAllergiesProviderColumn', () => {
       await user.type(search, 'hiv{Enter}');
       expect(option('hives')).toHaveAttribute('aria-selected', 'true');
 
-      // "itch" shows itching and "Use “itch”": Enter picks the listed one.
-      await user.type(search, 'itch');
-      expect(option('Use “itch”')).toBeInTheDocument();
-      await user.type(search, '{Enter}');
-      expect(option('itching')).toHaveAttribute('aria-selected', 'true');
-
-      // Two listed matches and no "Use …": Enter does nothing.
-      await user.type(search, 'swelling{Enter}');
-      expect(search).toHaveValue('swelling');
-      await user.clear(search);
+      // "sw" lists swelling, swelling (angioedema) and "Use “sw”": Enter picks the first, ↓ moves down.
+      await user.type(search, 'sw{ArrowDown}{Enter}');
+      expect(option('swelling (angioedema)')).toHaveAttribute('aria-selected', 'true');
+      expect(option('swelling')).toHaveAttribute('aria-selected', 'false');
+      await user.type(search, 'sw{ArrowUp}{Enter}');
+      expect(screen.queryByRole('option', { name: 'Use “sw”' })).not.toBeInTheDocument();
+      expect(option('sw')).toHaveAttribute('aria-selected', 'true');
 
       // No listed match: Enter adds the typed reaction.
       await user.type(search, 'Swollen eyes{Enter}');
@@ -549,9 +540,26 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.click(document.body);
       expect(mockSaveMutate).toHaveBeenCalledWith(
-        { allergies: [expect.objectContaining({ reactions: ['hives', 'itching', 'Swollen eyes'] })] },
+        {
+          allergies: [expect.objectContaining({ reactions: ['hives', 'swelling (angioedema)', 'sw', 'Swollen eyes'] })],
+        },
         expect.any(Object)
       );
+    });
+
+    it('typing "unknown" offers only "unknown / patient unsure", not "Use “unknown”"', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
+      await user.type(search, 'Unknown');
+      expect(option('unknown / patient unsure')).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Use “Unknown”' })).not.toBeInTheDocument();
+
+      await user.type(search, '{Enter}');
+      expect(reactionBlank()).toHaveTextContent(/^unknown$/);
     });
 
     it('the note box saves the reactions the allergy has now, not those from when the switch last changed', async () => {
@@ -620,7 +628,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.click(agentBlank());
       await user.click(screen.getByRole('option', { name: 'Latex' }));
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Reaction' })).toHaveFocus());
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reaction' })).toHaveFocus());
       await user.click(await screen.findByRole('option', { name: 'hives' }));
       await user.click(addButton());
 
