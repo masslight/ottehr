@@ -1,0 +1,63 @@
+{
+  "id": "visits-b/AddVisitPatientSearchDialog.noSelection",
+  "status": "ok",
+  "title": "Add visit: select existing patient (nothing selected yet)",
+  "source": "apps/ehr/src/features/visits/shared/components/staff-add-visit/AddVisitPatientSearchDialog.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Add visit → search for patient → results",
+  "notes": "As the dialog first opens: no patient picked, so the conditional \"Prefill for …\" button is absent.",
+  "shot": "visits-b__AddVisitPatientSearchDialog.noSelection.png",
+  "full": "visits-b__AddVisitPatientSearchDialog.noSelection.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 313,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Select Patient",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "16px 24px",
+      "dividers": true
+    },
+    "actions": {
+      "justify": "space-between",
+      "padding": "16px 24px",
+      "labels": [
+        "Patient Not Found - Add Manually"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Patient Not Found - Add Manually",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 24
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,0 +1,91 @@
+{
+  "id": "develop-new-b/AddPatient.duplicate",
+  "status": "ok",
+  "title": "Add patient — patient may already exist",
+  "source": "apps/ehr/src/pages/AddPatient.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Patients → Add Patient (or Visits → Add Visit) → search, \"Patient not found\", enter a new patient → submit, when a patient with the same name and date of birth exists",
+  "route": "/patients/add",
+  "notes": "Add Patient page (patient only). The patient search returns nothing (empty mocked bundle); the check-duplicate-patients zambda is mocked to return one matching patient, which is preselected.",
+  "shot": "develop-new-b__AddPatient.duplicate.png",
+  "full": "develop-new-b__AddPatient.duplicate.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 265,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Patient may already exist",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Continue as New Patient",
+        "Use Existing Patient"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Continue as New Patient",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 201
+      },
+      {
+        "label": "Use Existing Patient",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 408
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute",
+    "POST https://mock.invalid/fhir/Patient/_search"
+  ]
+}

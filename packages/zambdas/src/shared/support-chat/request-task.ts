@@ -3,6 +3,7 @@ import { Operation } from 'fast-json-patch';
 import {
   Appointment,
   Bundle,
+  Communication,
   Encounter,
   FhirResource,
   Location,
@@ -27,9 +28,9 @@ import { PROVIDER_NOTIFICATION_TAG_SYSTEM } from 'utils/lib/types/api/practition
 import { SUPPORT_CHAT_TOPIC_LABEL, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { TIMEZONES } from 'utils/lib/types/constants';
 import { getTaskInputValue, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { getPractitionerRoles } from '../auth';
-import { mapWithConcurrency } from '../concurrency';
 import { createOwnerReference, createTask } from '../tasks';
 import { mapEncountersToAppointmentIds } from '../visits';
 import { PatientRequestCode } from './bot';
@@ -48,6 +49,7 @@ export interface Visit {
   patient: Patient;
   location?: { id: string; name?: string };
   providerId?: string;
+  date: string;
   label: string;
 }
 
@@ -83,7 +85,9 @@ export async function getVisits(
       const encounter = encounters[appointment.id!];
       const locationId = encounter.location?.[0]?.location?.reference?.replace('Location/', '');
       const location = places.find((r): r is Location => r.resourceType === 'Location' && r.id === locationId);
-      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, places) });
+      const date = DateTime.fromISO(appointment.start!, { zone: getLocationTimezone(locationId, places) }).toFormat(
+        'MM/dd/yyyy'
+      );
 
       return [
         {
@@ -92,11 +96,19 @@ export async function getVisits(
           patient,
           location: locationId ? { id: locationId, name: location?.name } : undefined,
           providerId: getAttendingPractitionerId(encounter),
-          label: `${getFullestAvailableName(patient)} ${date.toFormat('MM/dd/yyyy')}`,
+          date,
+          label: `${getFullestAvailableName(patient)} ${date}`,
         },
       ];
     });
 }
+
+export const findLatestVisitLocation = (visits: Visit[], patientId: string | undefined): Visit['location'] =>
+  visits.find((visit) => visit.patient.id === patientId)?.location;
+
+export const getDefaultPatientId = (thread: Communication[], visits: Visit[]): string | undefined =>
+  thread.findLast((message) => message.about && message.subject)?.subject?.reference?.replace('Patient/', '') ??
+  visits[0]?.patient.id;
 
 async function searchVisitResources(
   oystehr: Oystehr,
@@ -295,11 +307,12 @@ export function buildRequestTask(input: {
   threadId: string;
   patient: Patient;
   visit?: Visit;
+  location?: Visit['location'];
   owner?: Reference;
   text?: string;
   details?: string;
 }): Task {
-  const { code, threadId, patient, visit, owner, text, details } = input;
+  const { code, threadId, patient, visit, location, owner, text, details } = input;
   const patientName = getFullestAvailableName(patient) ?? '';
   const title = buildRequestTitle(code, visit?.label ?? patientName, text);
 
@@ -308,7 +321,7 @@ export function buildRequestTask(input: {
     title,
     code: { system: PATIENT_REQUEST_TASK.system, code },
     encounterId: visit?.encounterId,
-    location: visit?.location,
+    location: visit ? visit.location : location,
     input: [
       { type: MANUAL_TASK.input.title, valueString: title },
       { type: MANUAL_TASK.input.details, valueString: details },

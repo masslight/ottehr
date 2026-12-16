@@ -4,6 +4,7 @@ import { BILLING_INVOICE_LIMITS, MANUAL_ERA_LIMITS, TAG_NAME_FORBIDDEN_CHARACTER
 import {
   AddEraAttachmentInputSchema,
   CreateBillingCoverageInputSchema,
+  ExportBillingClaimsInputSchema,
   RecordBillingManualPaymentInputSchema,
   RenameEraAttachmentInputSchema,
   SaveBillingTagInputSchema,
@@ -193,5 +194,28 @@ describe('billing coverage groupNumber', () => {
 
   it('leaves an omitted group number on update undefined', () => {
     expect(UpdateBillingCoverageInputSchema.parse({ coverageId: 'cov-1' }).groupNumber).toBeUndefined();
+  });
+});
+
+describe('ExportBillingClaimsInputSchema columns', () => {
+  it('takes the claims list columns to write, in order', () => {
+    expect(ExportBillingClaimsInputSchema.parse({ columns: ['billed', 'patientName'] })).toEqual({
+      columns: ['billed', 'patientName'],
+    });
+  });
+
+  it('leaves the columns unset when none are named', () => {
+    expect(ExportBillingClaimsInputSchema.parse({})).toEqual({});
+  });
+
+  it('drops columns this deployment does not know and repeats, keeping the order', () => {
+    expect(
+      ExportBillingClaimsInputSchema.parse({ columns: ['billed', 'newerColumn', 'patientName', 'billed'] })
+    ).toEqual({ columns: ['billed', 'patientName'] });
+  });
+
+  it('refuses a list with no column the claims list has', () => {
+    expect(ExportBillingClaimsInputSchema.safeParse({ columns: ['ssn'] }).success).toBe(false);
+    expect(ExportBillingClaimsInputSchema.safeParse({ columns: [] }).success).toBe(false);
   });
 });

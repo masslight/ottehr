@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { findCvxVaccine } from './cvx-vaccine-lookup';
 import { CVX_VACCINES } from './cvx-vaccines.generated';
 import { MVX_MANUFACTURERS } from './mvx-manufacturers.generated';
 import { parseCdcCvx, parseCdcMvx } from './vaccine-codes';
+import { findCvxVaccine } from './vaccine-lookup';
 
 const SOURCE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../../../scripts/data/cdc-vaccines');
 const readSource = (file: string): Buffer => readFileSync(resolve(SOURCE_DIR, file));

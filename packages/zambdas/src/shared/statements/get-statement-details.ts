@@ -20,6 +20,7 @@ import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { findOrgMatchingReference, getPayerId } from 'utils/lib/helpers/helpers';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { StatementDetails } from 'utils/lib/statements/generate-statement';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { formatDateToMDYWithTime } from 'utils/lib/utils/date';
 import { createBillingClient, createEraReadClient } from '../../billing/shared';
@@ -421,54 +422,55 @@ function createStatementDetails(
 export async function getStatementDetails(input: GetStatementDetailsInput): Promise<StatementDetails> {
   const { encounterId, secrets, oystehr, amountsSource } = input;
   const resources = await getResources(encounterId, oystehr);
-  const { guarantorResource, coverages, insuranceOrgs } = await getAccountAndCoverageResourcesForPatient(
-    resources.patient.id ?? '',
-    oystehr
-  );
-
-  if (!guarantorResource) {
-    throw new Error(`Guarantor resource not found for Patient/${resources.patient.id}`);
-  }
-
-  const insuranceDetails = getInsuranceDetails(coverages, insuranceOrgs);
-  const { serviceLines, totals } =
+  const [accountResult, statementLinesResult, billerDetailsResult] = await Promise.allSettled([
+    getAccountAndCoverageResourcesForPatient(resources.patient.id ?? '', oystehr),
     amountsSource.source === 'candid'
-      ? await getCandidStatementLines(resources.encounter, amountsSource.candidApiClient, oystehr)
-      : await getBillingStatementLines({
+      ? getCandidStatementLines(resources.encounter, amountsSource.candidApiClient, oystehr)
+      : getBillingStatementLines({
           encounterId,
           billingOystehr: amountsSource.billingOystehr,
           eraReadOystehr: amountsSource.eraReadOystehr,
           clinicalOystehr: oystehr,
-        });
-  const paymentUrl = getSecret(SecretsKeys.PATIENT_LOGIN_REDIRECT_URL, secrets);
+        }),
+    (async (): Promise<StatementBillerDetails> => {
+      try {
+        const defaultBillingResource = await getDefaultBillingProviderResource(secrets, oystehr);
+        if (defaultBillingResource.resourceType !== 'Organization') {
+          throw new Error(
+            `DEFAULT_BILLING_RESOURCE must reference an Organization for statements. Received ${defaultBillingResource.resourceType}.`
+          );
+        }
 
-  let billerDetails: StatementBillerDetails = {
-    name: UNKNOWN_BILLER_VALUE,
-    addressLine1: UNKNOWN_BILLER_VALUE,
-    addressLine2: UNKNOWN_BILLER_VALUE,
-    city: UNKNOWN_BILLER_VALUE,
-    provinceOrState: UNKNOWN_BILLER_VALUE,
-    postalOrZip: UNKNOWN_BILLER_VALUE,
-    countryCode: 'US',
-    website: UNKNOWN_BILLER_VALUE,
-    email: UNKNOWN_BILLER_VALUE,
-  };
-  try {
-    const defaultBillingResource = await getDefaultBillingProviderResource(secrets, oystehr);
-    if (defaultBillingResource.resourceType !== 'Organization') {
-      throw new Error(
-        `DEFAULT_BILLING_RESOURCE must reference an Organization for statements. Received ${defaultBillingResource.resourceType}.`
-      );
-    }
-
-    billerDetails = getBillerDetails(defaultBillingResource);
-  } catch (error: unknown) {
-    captureException(error);
-    console.error(
-      'Failed to resolve default billing resource for statement details; using unknown biller fields',
-      error
-    );
+        return getBillerDetails(defaultBillingResource);
+      } catch (error: unknown) {
+        captureException(error);
+        console.error(
+          'Failed to resolve default billing resource for statement details; using unknown biller fields',
+          error
+        );
+        return {
+          name: UNKNOWN_BILLER_VALUE,
+          addressLine1: UNKNOWN_BILLER_VALUE,
+          addressLine2: UNKNOWN_BILLER_VALUE,
+          city: UNKNOWN_BILLER_VALUE,
+          provinceOrState: UNKNOWN_BILLER_VALUE,
+          postalOrZip: UNKNOWN_BILLER_VALUE,
+          countryCode: 'US',
+          website: UNKNOWN_BILLER_VALUE,
+          email: UNKNOWN_BILLER_VALUE,
+        };
+      }
+    })(),
+  ]);
+  const { guarantorResource, coverages, insuranceOrgs } = settledValueOrThrow(accountResult);
+  if (!guarantorResource) {
+    throw new Error(`Guarantor resource not found for Patient/${resources.patient.id}`);
   }
+  const { serviceLines, totals } = settledValueOrThrow(statementLinesResult);
+  const billerDetails = settledValueOrThrow(billerDetailsResult);
+
+  const insuranceDetails = getInsuranceDetails(coverages, insuranceOrgs);
+  const paymentUrl = getSecret(SecretsKeys.PATIENT_LOGIN_REDIRECT_URL, secrets);
 
   return createStatementDetails(
     input,

@@ -1,8 +1,9 @@
 import { Encounter } from 'fhir/r4b';
 import { CODE_SYSTEM_ACT_CODE_V3 } from 'utils/lib/helpers/rcm/constants';
 import { NOTE_TYPE, NoteDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
-import { describe, expect, it } from 'vitest';
-import { composePlanData } from '../../src/shared/pdf/sections/visit-note/plan';
+import { describe, expect, it, vi } from 'vitest';
+import { composePlanData, createPlanSection } from '../../src/shared/pdf/sections/visit-note/plan';
+import { PdfAssets, PdfClient, PdfStyles, PlanData } from '../../src/shared/pdf/types';
 import { AllChartData, FullAppointmentResourcePackage } from '../../src/shared/pdf/visit-details-pdf/types';
 
 const makeAppointmentPackage = (timezone: string): FullAppointmentResourcePackage =>
@@ -92,5 +93,59 @@ describe('composePlanData — addendum mapping', () => {
       ]),
     });
     expect(plan.addendumNotes).toHaveLength(2);
+  });
+});
+
+describe('createPlanSection', () => {
+  const styles = {
+    textStyles: { regularText: {}, blockSubHeader: {} },
+    lineStyles: { separator: {} },
+  } as unknown as PdfStyles;
+
+  const renderPlan = (plan: PlanData): string[] => {
+    const drawn: string[] = [];
+    const client = {
+      drawText: vi.fn((text: string) => drawn.push(text)),
+      newLine: vi.fn(),
+      drawSeparatedLine: vi.fn(() => drawn.push('<separator>')),
+      getTextDimensions: vi.fn().mockReturnValue({ height: 10, width: 100 }),
+      getY: vi.fn().mockReturnValue(700),
+      addNewPage: vi.fn(),
+    } as unknown as PdfClient;
+    createPlanSection<{ plan?: PlanData }>().render(client, plan, styles, {} as PdfAssets);
+    return drawn;
+  };
+
+  it('ends the Addendum block with a separator, like the blocks before it', () => {
+    const drawn = renderPlan({
+      disposition: { header: '', text: '', labService: '', virusTest: '' },
+      workSchoolExcuse: ['There was a work note generated'],
+      addendumNotes: [{ text: 'Late lab review', authorName: 'Dr. Smith', timestamp: '05/21/2026 10:00 AM' }],
+    });
+
+    expect(drawn).toEqual([
+      'School / Work Excuse',
+      'There was a work note generated',
+      '<separator>',
+      'Addendum',
+      'Late lab review',
+      '05/21/2026 10:00 AM by Dr. Smith',
+      '<separator>',
+    ]);
+  });
+
+  it('ends an Addendum-only plan with a separator, also after a deleted entry', () => {
+    const drawn = renderPlan({
+      disposition: { header: '', text: '', labService: '', virusTest: '' },
+      addendumNote: 'Legacy addendum',
+      addendumNotes: [{ text: '', authorName: 'Dr. Smith', timestamp: '05/21/2026 10:00 AM', deleted: true }],
+    });
+
+    expect(drawn).toEqual([
+      'Addendum',
+      'Legacy addendum',
+      '05/21/2026 10:00 AM Dr. Smith deleted the note',
+      '<separator>',
+    ]);
   });
 });

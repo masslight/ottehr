@@ -62,7 +62,6 @@ import {
 import {
   BillingCoverageOption,
   BillingProviderOption,
-  BillingTag,
   ClaimCoverageType,
   ClaimDetailResponse,
   ServiceFacilityItem,
@@ -95,7 +94,6 @@ import {
   renameClaimAttachment,
   runBillingRulesEngine,
   saveBillingServiceFacility,
-  searchBillingTags,
   tagBillingClaim,
   updateBillingCoverage,
   updateBillingPatient,
@@ -140,6 +138,7 @@ import { ProviderDetailForm } from '../components/ProviderDetailSection';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
 import { ServiceFacilityDetailForm } from '../components/ServiceFacilityDetailSection';
+import { TagAdder } from '../components/TagAdder';
 import { WriteOffsSection } from '../components/WriteOffsSection';
 import { AccidentInfoData } from '../constants/accidentInfo';
 import { claimStatusValueColor, provisionalBalanceHint } from '../constants/claimStatus';
@@ -220,19 +219,25 @@ export default function ClaimDetail(): ReactElement {
     quaternary: !!claim?.quaternaryCoverageFhirId,
   });
 
-  const fetchDetail = useCallback(async () => {
-    if (!oystehrZambda || !id) return;
+  const loadClaim = useCallback(async (): Promise<ClaimDetailResponse | undefined> => {
+    if (!oystehrZambda || !id) return undefined;
     setLoading(true);
     setError(null);
     try {
       const data = await getBillingClaimDetail(oystehrZambda, { claimId: id });
       setClaim(data);
+      return data;
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to load claim' }));
+      return undefined;
     } finally {
       setLoading(false);
     }
   }, [oystehrZambda, id]);
+
+  const fetchDetail = useCallback(async (): Promise<void> => {
+    await loadClaim();
+  }, [loadClaim]);
 
   useEffect(() => {
     void fetchDetail();
@@ -614,7 +619,14 @@ export default function ClaimDetail(): ReactElement {
             sx={{ borderRadius: '4px' }}
           />
         ))}
-        <TagAdder claimId={claim.id} oystehrZambda={oystehrZambda} onAdded={fetchDetail} existingTags={claim.tags} />
+        <TagAdder
+          existingTags={claim.tags}
+          onAdd={async (tagName) => {
+            if (!oystehrZambda) return;
+            await tagBillingClaim(oystehrZambda, { claimId: claim.id, action: 'add', tagName });
+            await fetchDetail();
+          }}
+        />
       </Box>
 
       <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
@@ -668,6 +680,7 @@ export default function ClaimDetail(): ReactElement {
               coverageType="primary"
               claim={claim}
               updateResource={updateResource}
+              refetchClaim={loadClaim}
               getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
               showAddButton={!showCoverageMap.secondary}
               onAdd={() =>
@@ -684,6 +697,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="secondary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
                 showAddButton={!showCoverageMap.tertiary}
                 onAdd={() =>
@@ -703,6 +717,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="tertiary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
                 showAddButton={!showCoverageMap.quaternary}
                 onAdd={() =>
@@ -722,6 +737,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="quaternary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
                 showAddButton={false}
                 onAdd={() => {}}
@@ -733,7 +749,7 @@ export default function ClaimDetail(): ReactElement {
             <NonInsurancePayerSection claim={claim} updateResource={updateResource} />
             <RenderingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
             <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
-            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={loadClaim} />
             <AccidentInfoSection claim={claim} updateResource={updateResource} />
             {claim.type === 'institutional' && (
               <InstitutionalClaimAdditionalFieldsSection claim={claim} updateResource={updateResource} />
@@ -772,6 +788,9 @@ export default function ClaimDetail(): ReactElement {
               tertiaryPayerId={claim.tertiaryPayerId}
               quaternaryPayerName={claim.quaternaryPayerName}
               quaternaryPayerId={claim.quaternaryPayerId}
+              nonInsurancePayerName={claim.nonInsurancePayerName}
+              nonInsurancePayerFhirId={claim.nonInsurancePayerFhirId}
+              arStage={claim.statuses.arStage}
             />
           </TabPanel>
 
@@ -887,6 +906,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim,
   claim,
   updateResource,
+  refetchClaim,
   showAddButton,
   onAdd,
 }: {
@@ -894,6 +914,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim: (claim: ClaimDetailResponse) => string | undefined;
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
   showAddButton: boolean;
   onAdd: () => void;
 }): ReactElement {
@@ -945,8 +966,15 @@ export function InsuranceSection({
       if (!coverageId) {
         if (selectedCoverage?.id) {
           // Selected from some base, add it to claim and update below
-          await updateResource('Claim', claim.id, { coverageId: selectedCoverage.id, coverageType });
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            { coverageId: selectedCoverage.id, coverageType },
+            false
+          );
+          if (attachError) return attachError;
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           coverageId = getCoverageIdFromClaim(updatedClaim);
         } else {
           // No base selected, make a new one and attach it
@@ -1508,7 +1536,7 @@ function BillingProviderSection({
 }: {
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
-  refetchClaim: () => Promise<void>;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
 
@@ -1547,14 +1575,20 @@ function BillingProviderSection({
         'providerId' in payload && payload.providerId && !selectedProvider ? payload.providerId : undefined;
       if (!providerId) {
         if (selectedProvider?.id) {
-          const attachError = await updateResource('Claim', claim.id, {
-            billingProvider: {
-              id: selectedProvider.id,
-              type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            {
+              billingProvider: {
+                id: selectedProvider.id,
+                type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+              },
             },
-          });
+            false
+          );
           if (attachError) return attachError;
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           providerId = updatedClaim.billingProviderFhirId;
           await updateBillingProvider(oystehrZambda, { ...payload, providerId, claimId: claim.id });
           await refetchClaim();
@@ -2122,87 +2156,6 @@ export function Meta({ label, value, copyable }: { label: string; value: string;
         displayedValue
       )}
     </Box>
-  );
-}
-
-function TagAdder({
-  claimId,
-  oystehrZambda,
-  onAdded,
-  existingTags,
-}: {
-  claimId: string;
-  oystehrZambda: ReturnType<typeof useApiClients>['oystehrZambda'];
-  onAdded: () => Promise<void>;
-  existingTags: string[];
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [allTags, setAllTags] = useState<BillingTag[]>([]);
-  const [addError, setAddError] = useState<string | null>(null);
-
-  const loadTags = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda) return;
-    setAddError(null);
-    try {
-      const res = await searchBillingTags(oystehrZambda);
-      setAllTags(res.tags ?? []);
-    } catch (err) {
-      setAllTags([]);
-      setAddError(getApiError({ error: err, defaultError: 'Failed to load tags' }));
-    }
-  }, [oystehrZambda]);
-
-  const handleAdd = useCallback(
-    async (tagName: string): Promise<void> => {
-      if (!oystehrZambda) return;
-      setAddError(null);
-      try {
-        await tagBillingClaim(oystehrZambda, { claimId, action: 'add', tagName });
-      } catch (err) {
-        setAddError(getApiError({ error: err, defaultError: 'Failed to add tag' }));
-        return;
-      }
-      setOpen(false);
-      await onAdded();
-    },
-    [oystehrZambda, claimId, onAdded]
-  );
-
-  const available = allTags.filter((t) => !existingTags.includes(t.name));
-
-  return (
-    <>
-      <Chip
-        label="+ Tag"
-        size="small"
-        variant="outlined"
-        onClick={() => {
-          setOpen(!open);
-          if (!open) void loadTags();
-        }}
-        sx={{ borderRadius: '4px', cursor: 'pointer', borderStyle: 'dashed' }}
-      />
-      {open && available.length > 0 && (
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
-          {available.map((t) => (
-            <Chip
-              key={t.id || t.name}
-              label={t.name}
-              size="small"
-              color="primary"
-              variant="outlined"
-              onClick={() => void handleAdd(t.name)}
-              sx={{ borderRadius: '4px', cursor: 'pointer' }}
-            />
-          ))}
-          {addError && (
-            <Typography variant="caption" color="error">
-              {addError}
-            </Typography>
-          )}
-        </Box>
-      )}
-    </>
   );
 }
 

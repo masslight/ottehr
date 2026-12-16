@@ -1,0 +1,86 @@
+{
+  "id": "features-a/SendFaxDialog",
+  "status": "ok",
+  "title": "Send documents (visit documents)",
+  "source": "apps/ehr/src/features/send-documents/ui/SendDocumentsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person visit header → \"Send Documents\"; also patient page (Medical Record → \"Send by Fax or Email\") and patient documents (\"Send document\")",
+  "notes": "Driven by the real useSendDocuments controller (opened programmatically instead of from the visit header button); preview zambda mocked with a PCP on file, so the first recipient is prefilled.",
+  "shot": "features-a__SendFaxDialog.png",
+  "full": "features-a__SendFaxDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 626,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Send documents",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Send Documents"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Add Recipient",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Send Documents",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 429
+      }
+    ]
+  },
+  "unmatched": []
+}

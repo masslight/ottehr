@@ -1,0 +1,75 @@
+{
+  "id": "features-a/LabsTableContainer.manualSubmit",
+  "status": "ok",
+  "title": "Manually submit lab order after electronic submit failed",
+  "source": "apps/ehr/src/features/external-labs/components/labs-orders/LabsTableContainer.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "In-person visit → External labs → \"Submit & Print Order(s)\" when the lab rejects the electronic order",
+  "notes": "submit-lab-order is mocked to report one failed order number, which is what opens this dialog.",
+  "shot": "features-a__LabsTableContainer.manualSubmit.png",
+  "full": "features-a__LabsTableContainer.manualSubmit.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 272,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Manually submitting lab order",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Confirm Manual Submit"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Confirm Manual Submit",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 231
+      }
+    ]
+  },
+  "unmatched": []
+}

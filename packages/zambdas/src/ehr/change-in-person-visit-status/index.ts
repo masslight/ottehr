@@ -10,6 +10,7 @@ import {
   ChangeInPersonVisitStatusResponse,
 } from 'utils/lib/types/api/change-in-person-visit-status/change-in-person-visit-status.types';
 import { User } from 'utils/lib/types/api/user.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { produceDischargeOutreach } from '../../rcm/scheduled-outreach/producers/shared/produce-discharge-outreach';
 import { completeInProgressAiQuestionnaireResponseIfPossible } from '../../shared/ai-complete-questionnaire-response';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -58,7 +59,11 @@ export const complexValidation = async (
 }> => {
   const { encounterId, userToken, updatedStatus, secrets } = params;
 
-  const visitResources = await getVisitResources(oystehr, encounterId);
+  const [visitResourcesResult, userResult] = await Promise.allSettled([
+    getVisitResources(oystehr, encounterId),
+    userMe(userToken, secrets),
+  ]);
+  const visitResources = settledValueOrThrow(visitResourcesResult);
   if (!visitResources) {
     throw new Error(`Visit resources are not properly defined for encounter ${encounterId}`);
   }
@@ -67,7 +72,7 @@ export const complexValidation = async (
 
   if (!encounter?.id) throw new Error('Encounter not found');
 
-  const user = await userMe(userToken, secrets);
+  const user = settledValueOrThrow(userResult);
   if (!user) {
     throw new Error('user unexpectedly not found');
   }

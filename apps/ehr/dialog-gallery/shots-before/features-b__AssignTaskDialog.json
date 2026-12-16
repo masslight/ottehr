@@ -1,0 +1,78 @@
+{
+  "id": "features-b/AssignTaskDialog",
+  "status": "ok",
+  "title": "Assign task",
+  "source": "apps/ehr/src/features/tasks/components/AssignTaskDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Tasks board → ⋮ on a task row → \"Assign to someone else\"",
+  "notes": "Rendered directly with a mock inbound-fax task; no assignee picked yet.",
+  "route": "/tasks",
+  "shot": "features-b__AssignTaskDialog.png",
+  "full": "features-b__AssignTaskDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 580,
+      "height": 295,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Assign Task",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "start",
+      "padding": "8px 16px",
+      "labels": [
+        "Assign",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Assign",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 148
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-employees/execute"
+  ]
+}

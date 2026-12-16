@@ -1,5 +1,9 @@
 import Oystehr from '@oystehr/sdk';
 import { apiErrorToThrow, chooseJson } from 'utils/lib/helpers/oystehrApi';
+import {
+  GetBillingPatientMessagesInputSchema,
+  GetBillingPatientMessagesResponse,
+} from 'utils/lib/types/api/billing-patient-messages.types';
 import { InvoiceConfigResponse, SaveInvoiceConfigInput } from 'utils/lib/types/api/invoice-config.types';
 import { RefundPatientPaymentResponse, VoidPatientPaymentResponse } from 'utils/lib/types/api/patient-payment-types';
 import {
@@ -84,6 +88,7 @@ import {
   SearchErasInputSchema,
   SearchServiceFacilitiesInputSchema,
   TagBillingClaimInputSchema,
+  TagBillingEraInputSchema,
   UnmatchClaimResponseInputSchema,
   UpdateBillingClaimTaskInputSchema,
   UpdateBillingCoverageInputSchema,
@@ -243,6 +248,12 @@ export const cancelOutreachTask = (
   oystehr: Oystehr,
   parameters: z.input<typeof BillingOutreachTaskInputSchema>
 ): Promise<unknown> => executeBillingZambda(oystehr, 'cancel-billing-outreach-task', parameters);
+
+export const getOutreachHistory = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingPatientMessagesInputSchema>
+): Promise<GetBillingPatientMessagesResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-outreach-history', parameters);
 
 // --- Invoices ---
 
@@ -470,6 +481,11 @@ export const tagBillingClaim = (
   oystehr: Oystehr,
   parameters: z.input<typeof TagBillingClaimInputSchema>
 ): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-claim', parameters);
+
+export const tagBillingEra = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof TagBillingEraInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-era', parameters);
 
 export const addBillingClaimNote = (
   oystehr: Oystehr,

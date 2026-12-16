@@ -1,12 +1,30 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
+import type { MvxManufacturer } from '../../data/immunization/vaccine-codes';
+import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
+import { findCvxVaccine } from '../../data/immunization/vaccine-lookup';
 
-export interface CreateInHouseMedicationInput {
-  name: string;
-  ndc?: string;
-  medispanID: string;
-  medispanIDForInteractions?: string;
-}
+const CreateInHouseMedicationInputSchema = z.object({
+  name: z.string().min(1),
+  ndc: z.string().optional(),
+  medispanID: z.string().min(1),
+  medispanIDForInteractions: z.string().optional(),
+});
+export type CreateInHouseMedicationInput = z.infer<typeof CreateInHouseMedicationInputSchema>;
+
+const CreateCatalogVaccineInputSchema = z.object({
+  vaccine: z.object({
+    cvx: z.string().refine((cvx) => findCvxVaccine(cvx) !== undefined, 'Must be a CVX code from the vaccine list'),
+  }),
+});
+export type CreateCatalogVaccineInput = z.infer<typeof CreateCatalogVaccineInputSchema>;
+
+export const CreateInHouseMedicationRequestSchema = z.union([
+  CreateInHouseMedicationInputSchema.extend({ vaccine: z.undefined() }),
+  CreateCatalogVaccineInputSchema,
+]);
+
+export type CatalogMedicationType = 'medication' | 'vaccine';
 
 export const MEDICATION_COUNTED_AS_OPTIONS = [
   'vial',
@@ -21,8 +39,10 @@ export const MEDICATION_COUNTED_AS_OPTIONS = [
   'packet',
   'other',
 ] as const;
-export type MedicationCountedAs = (typeof MEDICATION_COUNTED_AS_OPTIONS)[number];
+export const VACCINE_COUNTED_AS_OPTIONS = ['dose', ...MEDICATION_COUNTED_AS_OPTIONS] as const;
+export type MedicationCountedAs = (typeof VACCINE_COUNTED_AS_OPTIONS)[number];
 export const MEDICATION_COUNTED_AS_LABELS: Record<MedicationCountedAs, { singular: string; plural: string }> = {
+  dose: { singular: 'Dose', plural: 'doses' },
   vial: { singular: 'Vial', plural: 'vials' },
   ampule: { singular: 'Ampule', plural: 'ampules' },
   syringe: { singular: 'Syringe', plural: 'syringes' },
@@ -54,7 +74,7 @@ const MedicationAmountSchema = z.object({
 });
 
 export const InHouseMedicationInventorySchema = z.object({
-  countedAs: z.enum(MEDICATION_COUNTED_AS_OPTIONS),
+  countedAs: z.enum(VACCINE_COUNTED_AS_OPTIONS),
   eachContains: MedicationAmountSchema.extend({ in: MedicationAmountSchema.optional() }),
   use: z.enum(MEDICATION_USE_OPTIONS),
   reorderLevels: z
@@ -63,12 +83,29 @@ export const InHouseMedicationInventorySchema = z.object({
 });
 export type InHouseMedicationInventory = z.infer<typeof InHouseMedicationInventorySchema>;
 
-export type UpdateInHouseMedicationInput = Partial<CreateInHouseMedicationInput> & {
-  medicationID: string;
-  status?: string;
-  /** `undefined` leaves the inventory setup unchanged; `null` clears it so the drug is no longer tracked. */
-  inventory?: InHouseMedicationInventory | null;
+export const VACCINE_DEFAULT_INVENTORY: InHouseMedicationInventory = {
+  countedAs: 'dose',
+  eachContains: { amount: 1, unit: 'unit' },
+  use: 'single-use',
+  reorderLevels: [],
 };
+
+export const UpdateInHouseMedicationInputSchema = z
+  .object({
+    medicationID: z.string().min(1),
+    status: z.enum(['active', 'inactive']).optional(),
+    name: z.string().min(1).optional(),
+    ndc: z.string().optional(),
+    medispanID: z.string().optional(),
+    medispanIDForInteractions: z.string().optional(),
+    /** `undefined` leaves the inventory setup unchanged; `null` clears it so the drug is no longer tracked. */
+    inventory: InHouseMedicationInventorySchema.nullable().optional(),
+  })
+  .refine((input) => input.status !== undefined || input.name !== undefined, {
+    message: 'Required unless status is given',
+    path: ['name'],
+  });
+export type UpdateInHouseMedicationInput = z.infer<typeof UpdateInHouseMedicationInputSchema>;
 
 export const INVENTORY_ENTRY_TYPES = [
   'received',
@@ -124,7 +161,9 @@ export interface InventoryLot {
   expirationDate: string;
   ndc?: string;
   manufacturer?: string;
+  mvx?: string;
   vendor?: string;
+  fundingSource?: VaccineFundingSource;
   onHand: number;
   unit: string;
   status: 'active' | 'inactive';
@@ -158,7 +197,9 @@ export const ReceiveMedicationShipmentInputSchema = z.object({
   quantity: z.number().int().positive(),
   ndc: z.string().trim().min(1),
   manufacturer: z.string().trim().min(1).optional(),
+  mvx: z.string().trim().min(1).optional(),
   vendor: z.string().trim().min(1).optional(),
+  fundingSource: VaccineFundingSourceSchema.optional(),
   expirationConflict: z.enum(['separate-lot', 'correct-existing']).optional(),
   lotId: z.string().uuid().optional(),
 });
@@ -176,8 +217,13 @@ export interface ReceiveExpirationConflict {
   unit: string;
 }
 
+export interface ReceiveManufacturerMismatch {
+  lotManufacturer: MvxManufacturer;
+  shipmentManufacturer: MvxManufacturer;
+}
+
 export type ReceiveMedicationShipmentResponse =
-  | InventoryStockWriteResponse
+  | (InventoryStockWriteResponse & { manufacturerMismatch?: ReceiveManufacturerMismatch })
   | { expirationConflict: ReceiveExpirationConflict };
 
 export const LookupNdcInputSchema = z.object({
@@ -207,7 +253,7 @@ export const GetMedicationInventoryInputSchema = z.object({
 export type GetMedicationInventoryInput = z.infer<typeof GetMedicationInventoryInputSchema>;
 
 export interface GetMedicationInventoryResponse {
-  lastReceivedLot?: Pick<InventoryLot, 'id' | 'locationId' | 'lotNumber' | 'ndc' | 'manufacturer' | 'vendor'>;
+  lastReceivedLot?: Pick<InventoryLot, 'id' | 'locationId' | 'lotNumber' | 'ndc' | 'manufacturer' | 'mvx' | 'vendor'>;
   lots?: InventoryLot[];
 }
 
@@ -261,6 +307,7 @@ export interface InventoryLotRow extends InventoryLot {
 export interface InventoryDrugRow {
   medicationId: string;
   name: string;
+  type: CatalogMedicationType;
   countedAs: MedicationCountedAs;
   use: MedicationUse;
   onHand: number;

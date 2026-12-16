@@ -20,6 +20,7 @@ import { AdminInHouseLabItemDefinitionSchema } from 'utils/lib/types/data/in-hou
 import { AdminInHouseLabItemDefinition } from 'utils/lib/types/data/in-house/in-house.types';
 import { APIError } from 'utils/lib/types/errors';
 import CPTCodeList from './components/CPTCodeList';
+import LoincCodeField from './components/LoincCodeField';
 import TestComponentList from './components/TestComponentList';
 
 type OystehrSdkError = Oystehr.OystehrSdkError;
@@ -140,6 +141,15 @@ export default function AdminInHouseLabform(props: AdminInHouseLabFormProps): Re
 
         <SubSection label="CPT Codes" theme={theme}>
           <CPTCodeList theme={theme} />
+        </SubSection>
+
+        <SubSection label="LOINC Codes" theme={theme}>
+          <LoincCodeField
+            name="loincCode"
+            id="test-loinc-code-input"
+            label="Test LOINC Code"
+            helperText="Code for the whole test or panel"
+          />
         </SubSection>
 
         <SubSection label="Test Components" theme={theme}>

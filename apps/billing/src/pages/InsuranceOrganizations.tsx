@@ -11,14 +11,14 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { BillingPayerOption, PayerAttachmentsSupport } from 'utils/lib/types/data/billing/billing.types';
 import { CustomInsuranceOrgItem } from 'utils/lib/types/data/billing/custom-insurance-org.types';
 import { deleteBillingCustomInsuranceOrg, searchBillingCustomInsuranceOrgs, searchBillingPayers } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { CustomInsuranceOrgDetailSection } from '../components/insurance-org/CustomInsuranceOrgDetailSection';
 import { CustomInsuranceOrgDialog } from '../components/insurance-org/CustomInsuranceOrgDialog';
 import { useApiClients } from '../hooks/useAppClients';
@@ -68,7 +68,7 @@ function customOrgToRow(item: CustomInsuranceOrgItem): InsuranceOrgRow {
   };
 }
 
-const columns: GridColDef<InsuranceOrgRow>[] = [
+const columns: DataTableColumn<InsuranceOrgRow>[] = [
   { field: 'name', headerName: 'Name', flex: 1, minWidth: 240 },
   { field: 'payerId', headerName: 'Payer ID', width: 160 },
   {
@@ -76,7 +76,6 @@ const columns: GridColDef<InsuranceOrgRow>[] = [
     headerName: 'Attachments',
     width: 180,
     sortable: false,
-    display: 'flex',
     renderCell: ({ row }) => {
       if (!row.attachments) return '—';
       const chip = ATTACHMENTS_CHIP[row.attachments];
@@ -194,13 +193,11 @@ export function InsuranceOrganizationsList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={rows}
         columns={columns}
         getRowId={(row) => row.rowId}
         loading={loading}
-        disableRowSelectionOnClick
-        disableColumnMenu
         hideFooter
         onRowClick={(params) => {
           navigate(
@@ -211,11 +208,9 @@ export function InsuranceOrganizationsList(): ReactElement {
         }}
         getRowClassName={() => 'clickable-row'}
         sx={{
-          ...dataGridSx,
           height: 'calc(100vh - 360px)',
           '& .clickable-row': { cursor: 'pointer' },
         }}
-        slots={dataGridSlots()}
       />
 
       {!searchName && nextCursor && (
