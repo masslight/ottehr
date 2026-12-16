@@ -3,11 +3,7 @@ import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName, R
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
-import {
-  CODE_SYSTEM_CLAIM_TYPE,
-  CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
-  CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM,
-} from 'utils/lib/helpers/rcm/constants';
+import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import {
@@ -54,6 +50,7 @@ import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
   ClaimSearchParam,
   EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER,
+  getClaimRenderingProvider,
   patientSearchParam,
   readClaimItemDrug,
   resolveLinkedPatientIds,
@@ -314,21 +311,9 @@ const conditionIds = (condition: ClaimSelectionCondition): string[] => {
   return [...new Set(condition.values.map((value) => referenceId(value.id) as string))];
 };
 
-// The rendering provider is the care team member in the rendering role (82); claims written before
-// roles were set have it first.
-export const claimRenderingProviderReference = (claim: Pick<Claim, 'careTeam'>): string | undefined =>
-  (
-    claim.careTeam?.find(
-      (member) =>
-        member.role?.coding?.some(
-          (coding) => coding.system === CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE && coding.code === '82'
-        )
-    ) ?? claim.careTeam?.[0]
-  )?.provider?.reference;
-
 const namedReferenceOf: Record<ClaimNamedReferenceField, (claim: Claim) => string | undefined> = {
   billingProvider: (claim) => claim.provider?.reference,
-  renderingProvider: claimRenderingProviderReference,
+  renderingProvider: (claim) => getClaimRenderingProvider(claim)?.reference,
   facility: (claim) => claim.facility?.reference,
 };
 // The Claim search parameter each field's reference is searched by, the types it may point at, and

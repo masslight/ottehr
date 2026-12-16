@@ -3,7 +3,11 @@ import { Claim, ClaimResponse, Coverage, Location, Organization, Patient, Practi
 import { CANDID_PLAN_TYPE_SYSTEM } from 'utils/lib/fhir/insurance';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
-import { CODE_SYSTEM_CLAIM_TYPE, EXTENSION_CLAIM_INSURANCE_TYPE } from 'utils/lib/helpers/rcm/constants';
+import {
+  CODE_SYSTEM_CLAIM_TYPE,
+  CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
+  EXTENSION_CLAIM_INSURANCE_TYPE,
+} from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import {
@@ -354,6 +358,25 @@ describe('mapClaimToItem: rendering provider', () => {
       makeLookups(new Map(), new Map(), [organization])
     );
     expect(item.renderingProvider).toBe('Riverside Group');
+  });
+
+  it('names the member in the rendering role, not the referring provider listed before it', () => {
+    const member = (sequence: number, code: string, reference: string): NonNullable<Claim['careTeam']>[number] => ({
+      sequence,
+      provider: { reference },
+      role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code }] },
+    });
+    const claim: Claim = {
+      ...makeClaim('claim-1', 100),
+      careTeam: [member(1, 'DN', 'Practitioner/referring'), member(2, '82', 'Practitioner/rendering')],
+    };
+    const providers: Practitioner[] = [
+      { resourceType: 'Practitioner', id: 'referring', name: [{ family: 'Reed', given: ['Rita'] }] },
+      { resourceType: 'Practitioner', id: 'rendering', name: [{ family: 'Black', given: ['Oliver'] }] },
+    ];
+
+    const item = mapClaimToItem(claim, makeLookups(new Map(), new Map(), providers));
+    expect(item.renderingProvider).toBe('Black, Oliver');
   });
 
   it('leaves the column blank when the claim has no care team', () => {
