@@ -468,7 +468,9 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
       ]
     : [];
   const searchMessage = !searchReady
-    ? 'Type to search medications, foods and other substances'
+    ? query.trim()
+      ? `Type ${SEARCH_MIN_LENGTH} or more letters to search`
+      : 'Type to search medications, foods and other substances'
     : !searchSettled
     ? 'Loading…'
     : allergiesSearchResults.length === 0

@@ -270,6 +270,15 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
+    it('asks for 3 or more letters before searching', async () => {
+      const user = userEvent.setup();
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+      await user.type(screen.getByRole('combobox', { name: 'Agent/Substance' }), 'pe');
+      expect(screen.getByText('Type 3 or more letters to search')).toBeInTheDocument();
+    });
+
     it('says when the practice has no quick picks', async () => {
       const user = userEvent.setup();
       mockQuickPicks = [];
