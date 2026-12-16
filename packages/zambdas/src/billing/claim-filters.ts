@@ -2,7 +2,6 @@ import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, Resource } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
@@ -23,7 +22,7 @@ import {
 } from 'utils/lib/types/data/billing/claim-filters.schemas';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { CLAIM_SEARCH_TOO_BROAD_ERROR, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
@@ -39,6 +38,7 @@ import {
   fetchClaimsPageByIds,
   fetchPrimaryCoverages,
   getClaimServiceDay,
+  refuseOversizedClaimRead,
   scanClaimIds,
   searchClaimsBySearchText,
   sortScannedClaims,
@@ -1145,15 +1145,7 @@ export async function searchClaimsByFilters({
   ...options
 }: Omit<ClaimSearchOptions, 'stableOrder'> & { offset: number; count: number }): Promise<ClaimSearchPage> {
   const search = await openClaimSearch(options);
-  try {
-    return await search.page(offset, count);
-  } catch (error) {
-    if (isResponseSizeExceededError(error)) {
-      console.error('Claim search exceeded the FHIR response size limit:', error);
-      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
-    }
-    throw error;
-  }
+  return refuseOversizedClaimRead(() => search.page(offset, count));
 }
 
 /**

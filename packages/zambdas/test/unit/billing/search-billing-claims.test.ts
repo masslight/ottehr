@@ -495,6 +495,37 @@ describe('search-billing-claims V2 filters', () => {
     expect(response.total).toBe(1);
   });
 
+  it('asks the biller to narrow the search when what the rows show is too large to read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubSearches([billedClaim('a', 10)]);
+    const searchStub = mockOystehrClient.fhir.search.getMockImplementation()!;
+    mockOystehrClient.fhir.search.mockImplementation(async (arg: any) => {
+      if (arg.resourceType === 'ClaimResponse') throw responseTooLarge();
+      return searchStub(arg);
+    });
+
+    await expect(handler(makeInput({ filters: [], pageSize: 25 }))).rejects.toMatchObject({
+      code: APIErrorCode.CLAIM_SEARCH_TOO_BROAD,
+    });
+    // The page itself was read: the failure is the enrichment's.
+    expect(claimSearches()).toHaveLength(1);
+  });
+
+  it('does not blame the page size for a size failure resolving a filter', async () => {
+    const error = responseTooLarge();
+    mockOystehrClient.fhir.search.mockRejectedValue(error);
+
+    await expect(
+      handler(
+        makeInput({
+          filters: [
+            { field: 'patient', op: 'anyOf', values: [{ id: '8a1c4e2f-5b6d-4c3a-9e8f-1d2c3b4a5e6f', label: 'Jones' }] },
+          ],
+        })
+      )
+    ).rejects.toBe(error);
+  });
+
   it('refuses a condition the filter bar cannot offer, before searching', async () => {
     stubSearches([billedClaim('a', 10)]);
 

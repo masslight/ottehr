@@ -15,6 +15,7 @@ import { DateTime } from 'luxon';
 import { getClaimNonInsurancePayer, getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages, searchPageWithSizeRetry } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { getPayerId, getPayerUrl, removePrefix } from 'utils/lib/helpers/helpers';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
@@ -27,7 +28,7 @@ import {
   getClaimStatusValues,
 } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { CLAIM_SEARCH_TOO_BROAD_ERROR, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { mapWithConcurrency, settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import {
@@ -830,6 +831,23 @@ export async function fetchClaimsPageByIds({
     claims,
     includedResources,
   };
+}
+
+/**
+ * Runs a read of a claims list page, or of what its rows show, refusing one too large for the FHIR
+ * server as too broad a search. Resolving the filters stays outside it: fewer rows per page, which the
+ * error suggests, can't shrink those reads.
+ */
+export async function refuseOversizedClaimRead<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isResponseSizeExceededError(error)) {
+      console.error('Claim search exceeded the FHIR response size limit:', error);
+      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
+    }
+    throw error;
+  }
 }
 
 export async function enrichAndMapClaims({

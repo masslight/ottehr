@@ -1,10 +1,8 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, Resource } from 'fhir/r4b';
-import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { SearchBillingClaimsInput, SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import { SearchBillingClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
-import { CLAIM_SEARCH_TOO_BROAD_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -15,6 +13,7 @@ import {
   enrichAndMapClaims,
   fetchClaimsPageByIds,
   hasInMemoryClaimFilter,
+  refuseOversizedClaimRead,
   scanMatchingClaims,
   sortScannedClaims,
 } from '../claim-search';
@@ -44,19 +43,13 @@ async function performEffect(
     params,
   });
 
-  try {
-    return await searchClaims({
+  return refuseOversizedClaimRead(() =>
+    searchClaims({
       oystehr,
       params,
       filterParams,
-    });
-  } catch (error) {
-    if (isResponseSizeExceededError(error)) {
-      console.error('Claim search exceeded the FHIR response size limit:', error);
-      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
-    }
-    throw error;
-  }
+    })
+  );
 }
 
 async function searchClaimsV2(
@@ -72,7 +65,7 @@ async function searchClaimsV2(
     count: pageSize,
   });
   return {
-    claims: await enrichAndMapClaims({ oystehr, claims, includedResources }),
+    claims: await refuseOversizedClaimRead(() => enrichAndMapClaims({ oystehr, claims, includedResources })),
     total,
     offset,
     pageSize,
