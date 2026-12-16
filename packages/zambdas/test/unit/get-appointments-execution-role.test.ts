@@ -4,6 +4,7 @@ import { GetAppointmentsZambdaOutput } from 'utils/lib/types/api/get-appointment
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import zambdaRolesSpec from '../../../../config/oystehr-core/zambda-roles.json';
 import zambdasSpec from '../../../../config/oystehr-core/zambdas.json';
+import { REFERENCE_TARGETS } from '../../scripts/zambda-permissions/reference-targets';
 import { createMockSecrets, createMockZambdaInput } from './validate-request-parameters/helpers';
 
 /**
@@ -16,21 +17,6 @@ import { createMockSecrets, createMockZambdaInput } from './validate-request-par
  */
 
 type FhirAction = 'FHIR:Read' | 'FHIR:Search';
-
-// What each `_include` the handler asks for can bring back in an Ottehr project. An include that is not listed
-// fails the test: list it, and give the role its target types.
-const INCLUDE_TARGETS: Record<string, string[]> = {
-  'Appointment:patient': ['Patient'],
-  'Appointment:location': ['Location'],
-  'Appointment:actor': ['Patient', 'Location', 'Practitioner', 'HealthcareService'],
-  'Communication:sender': ['RelatedPerson'],
-  'ServiceRequest:instantiates-canonical': ['ActivityDefinition'],
-  'ServiceRequest:requester': ['Practitioner'],
-  'MedicationAdministration:subject': ['Patient'],
-  'MedicationAdministration:performer': ['Practitioner'],
-  'DeviceRequest:requester': ['Practitioner'],
-  'Observation:performer': ['Practitioner'],
-};
 
 const { fhirRequests, mockOystehr, getAuth0Token, boardResources } = vi.hoisted(() => {
   // A search is recorded as its parameters, a batch entry as its URL (`Type?name=value&...`).
@@ -145,7 +131,8 @@ const parseSearchUrl = (url: string): { resourceType: string; params: { name: st
 
 /**
  * Every resource type the recorded requests, and any `alsoSearched` URLs, can return, with the action the role
- * needs for it.
+ * needs for it. An `_include` can return every type FHIR lets its reference point at (`*`: any type), which is what
+ * a role is granted for one.
  */
 const permissionsNeeded = (alsoSearched: string[] = []): Map<string, Set<FhirAction>> => {
   const needed = new Map<string, Set<FhirAction>>();
@@ -161,9 +148,10 @@ const permissionsNeeded = (alsoSearched: string[] = []): Map<string, Set<FhirAct
         need(value.split(':')[0], 'FHIR:Search');
       }
       if (directive === '_include') {
-        const targets = INCLUDE_TARGETS[value];
-        if (!targets) throw new Error(`${resourceType} search has an _include this test does not know: ${value}`);
-        targets.forEach((target) => need(target, 'FHIR:Search'));
+        const [source, param, target] = value.split(':');
+        const targets = target ? [target] : REFERENCE_TARGETS[`${source}:${param}`];
+        if (!targets) throw new Error(`${resourceType} search includes a reference FHIR does not define: ${value}`);
+        (targets === '*' ? ['*'] : targets).forEach((type) => need(type, 'FHIR:Search'));
       }
     });
   });
@@ -177,7 +165,10 @@ const role = (zambdaRolesSpec.roles as Record<string, (typeof zambdaRolesSpec.ro
 
 const roleAllows = (resourceType: string, action: FhirAction): boolean =>
   role.accessPolicy.some(
-    (rule) => rule.effect === 'Allow' && rule.resource.includes(`FHIR:${resourceType}`) && rule.action.includes(action)
+    (rule) =>
+      rule.effect === 'Allow' &&
+      (rule.resource.includes(`FHIR:${resourceType}`) || rule.resource.includes('FHIR:*')) &&
+      rule.action.includes(action)
   );
 
 describe('get-appointments execution role', () => {

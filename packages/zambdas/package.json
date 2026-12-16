@@ -74,6 +74,7 @@
     "update-locations-for-lab-accounts": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/labs/update-locations-for-lab-accounts.ts",
     "sync-lab-specimen-dates": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/labs/sync-specimen-dates.ts",
     "reset-lab-order": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/labs/reset-lab-order.ts",
+    "zambda-permissions": "NODE_OPTIONS='--preserve-symlinks --max-old-space-size=4096' tsx scripts/zambda-permissions/cli.ts",
     "seed-runtime-resources": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/seed-runtime-resources.ts",
     "dedupe-scheduling-resources": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/dedupe-scheduling-resources.ts",
     "delete-billing-system-tag-basics": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/delete-billing-system-tag-basics.ts",

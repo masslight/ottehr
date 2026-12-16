@@ -15,7 +15,11 @@ export const MAX_ENTRIES_PER_BATCH = 20;
 /** How many rounds of `next` links a batch search follows before giving up (each round is one more hop). */
 export const MAX_NEXT_PAGE_ROUNDS = 3;
 
-/** Builds the relative search URL for one batch entry. */
+/**
+ * Builds the relative search URL for one batch entry.
+ *
+ * @fhirPermission FHIR:Search resourceType
+ */
 export const buildSearchUrl = (resourceType: string, params: SearchParam[]): string =>
   `${resourceType}?${params.map((param) => `${param.name}=${param.value}`).join('&')}`;
 
@@ -91,6 +95,7 @@ export const executeBatchSearches = async (
     const startedAt = Date.now();
     const outcome = await oystehr.fhir
       .batch<FhirResource>({
+        // zambda-permissions: covered -- every url is a search buildSearchUrl made, or a further page of one
         requests: batch.map((search): BatchInputGetRequest => ({ method: 'GET', url: search.url })),
       })
       .then(
