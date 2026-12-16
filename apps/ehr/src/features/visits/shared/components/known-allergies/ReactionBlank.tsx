@@ -181,15 +181,14 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                     }
                     if (event.key !== 'Enter' || active === undefined) return;
                     event.preventDefault();
-                    // Enter picks the highlighted row; a reaction already picked stays picked.
-                    if (active === unknownRow) {
-                      if (!unknownPicked) pickUnknown(close);
-                      return;
+                    // Enter picks the highlighted row (one already picked stays picked) and closes the list, which
+                    // saves: most allergies have one reaction. Clicking keeps the list open to pick several.
+                    if (active === unknownRow) pickUnknown(close);
+                    else {
+                      if (active === useRow) toggle(typed);
+                      else if (!picked(shown[active])) toggle(shown[active]);
+                      close();
                     }
-                    if (active === useRow) toggle(typed);
-                    else if (!picked(shown[active])) toggle(shown[active]);
-                    setQuery('');
-                    setActive(undefined);
                   }}
                   // A combobox, as in the agent/substance menu: the arrow keys move the highlight, not the focus.
                   inputProps={{ role: 'combobox', 'aria-expanded': true, autoComplete: 'off' }}

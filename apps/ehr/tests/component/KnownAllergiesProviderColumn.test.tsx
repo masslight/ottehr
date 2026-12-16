@@ -511,38 +511,49 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(reactionBlank()).toHaveTextContent(/^unknown$/);
     });
 
-    it('typing highlights the first row; the arrow keys move the highlight and Enter picks it', async () => {
+    it('typing highlights the first row; the arrow keys move the highlight; Enter picks it and closes the list', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+      const enterIn = async (keys: string): Promise<void> => {
+        await user.click(reactionBlank());
+        await user.type(screen.getByRole('combobox', { name: 'Reaction' }), keys);
+        expect(screen.queryByRole('listbox', { name: 'Reactions' })).not.toBeInTheDocument();
+      };
+
+      await enterIn('Hives{Enter}');
+      expect(mockSaveMutate).toHaveBeenLastCalledWith(
+        { allergies: [expect.objectContaining({ reactions: ['hives'] })] },
+        expect.any(Object)
+      );
+      expect(reactionBlank()).toHaveTextContent(/^hives$/);
+
+      // "sw" lists swelling, swelling (angioedema) and "Use “sw”": ↓ moves to the second.
+      await enterIn('sw{ArrowDown}{Enter}');
+      expect(reactionBlank()).toHaveTextContent(/^hives and swelling \(angioedema\)$/);
+
+      // ↑ from the first row wraps to the last: "Use “sw”".
+      await enterIn('sw{ArrowUp}{Enter}');
+      expect(reactionBlank()).toHaveTextContent(/^hives, swelling \(angioedema\) and sw$/);
+
+      // Already picked: Enter keeps it picked. No listed match: Enter adds the typed reaction.
+      await enterIn('hiv{Enter}');
+      await enterIn('Swollen eyes{Enter}');
+      expect(reactionBlank()).toHaveTextContent(/^hives, swelling \(angioedema\), sw and Swollen eyes$/);
+    });
+
+    it('clicking keeps the list open to pick several', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([])] };
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(reactionBlank());
-      const search = screen.getByRole('combobox', { name: 'Reaction' });
-      await user.type(search, 'Hives{Enter}');
-      expect(search).toHaveValue('');
-      expect(option('hives')).toHaveAttribute('aria-selected', 'true');
-
-      // Already picked: Enter keeps it picked.
-      await user.type(search, 'hiv{Enter}');
-      expect(option('hives')).toHaveAttribute('aria-selected', 'true');
-
-      // "sw" lists swelling, swelling (angioedema) and "Use “sw”": Enter picks the first, ↓ moves down.
-      await user.type(search, 'sw{ArrowDown}{Enter}');
-      expect(option('swelling (angioedema)')).toHaveAttribute('aria-selected', 'true');
-      expect(option('swelling')).toHaveAttribute('aria-selected', 'false');
-      await user.type(search, 'sw{ArrowUp}{Enter}');
-      expect(screen.queryByRole('option', { name: 'Use “sw”' })).not.toBeInTheDocument();
-      expect(option('sw')).toHaveAttribute('aria-selected', 'true');
-
-      // No listed match: Enter adds the typed reaction.
-      await user.type(search, 'Swollen eyes{Enter}');
-      expect(option('Swollen eyes')).toHaveAttribute('aria-selected', 'true');
-
+      await user.click(option('hives'));
+      await user.click(option('rash'));
+      expect(screen.getByRole('listbox', { name: 'Reactions' })).toBeInTheDocument();
       await user.click(document.body);
       expect(mockSaveMutate).toHaveBeenCalledWith(
-        {
-          allergies: [expect.objectContaining({ reactions: ['hives', 'swelling (angioedema)', 'sw', 'Swollen eyes'] })],
-        },
+        { allergies: [expect.objectContaining({ reactions: ['hives', 'rash'] })] },
         expect.any(Object)
       );
     });
