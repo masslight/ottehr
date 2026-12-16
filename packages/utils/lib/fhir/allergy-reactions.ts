@@ -5,39 +5,29 @@ import { SNOMED_CODE_SYSTEM } from '../types/data/labs/labs.constants';
  * takes a code or code system from the client. */
 export interface AllergyReactionOption {
   label: string;
-  /** SNOMED CT codes; a two-symptom item has two, saved as two manifestations and read back as one item. */
-  codes: readonly Coding[];
+  /** Its SNOMED CT code. */
+  code: Coding;
   /** Can mean a life-threatening reaction: shown red on the Allergies screen. */
   dangerous?: boolean;
-  /** Other words staff type for it: the Allergies screen's reaction search only, never saved or shown. */
-  searchWords?: readonly string[];
 }
 
 const snomed = (code: string, display: string): Coding => ({ system: SNOMED_CODE_SYSTEM, code, display });
 
 /** Alphabetical: this is the order reactions are listed and saved in everywhere. */
 export const ALLERGY_REACTIONS: readonly AllergyReactionOption[] = [
-  { label: 'anaphylaxis', codes: [snomed('39579001', 'Anaphylaxis')], dangerous: true, searchWords: ['anaphylactic'] },
-  { label: 'diarrhea', codes: [snomed('62315008', 'Diarrhea')] },
-  { label: 'hives', codes: [snomed('247472004', 'Hives')], searchWords: ['urticaria', 'welts'] },
-  { label: 'itching', codes: [snomed('418363000', 'Itching of skin')], searchWords: ['pruritus', 'itchy'] },
-  { label: 'nausea / vomiting', codes: [snomed('16932000', 'Nausea and vomiting')], searchWords: ['throwing up'] },
-  { label: 'rash', codes: [snomed('271807003', 'Rash')] },
-  { label: 'runny nose / sneezing', codes: [snomed('64531003', 'Nasal discharge'), snomed('76067001', 'Sneezing')] },
-  {
-    label: 'shortness of breath / wheezing',
-    codes: [snomed('267036007', 'Shortness of breath'), snomed('56018004', 'Wheezing')],
-    dangerous: true,
-    searchWords: ['SOB', 'dyspnea'],
-  },
-  { label: 'swelling', codes: [snomed('65124004', 'Swelling')], searchWords: ['swollen'] },
-  {
-    label: 'swelling (angioedema)',
-    codes: [snomed('41291007', 'Angioedema')],
-    dangerous: true,
-    searchWords: ['lip swelling', 'tongue swelling', 'throat swelling'],
-  },
-  { label: 'upset stomach', codes: [snomed('162059005', 'Upset stomach')], searchWords: ['GI upset', 'stomach ache'] },
+  { label: 'anaphylaxis', code: snomed('39579001', 'Anaphylaxis'), dangerous: true },
+  { label: 'diarrhea', code: snomed('62315008', 'Diarrhea') },
+  { label: 'hives', code: snomed('247472004', 'Hives') },
+  { label: 'itching', code: snomed('418363000', 'Itching of skin') },
+  { label: 'nausea / vomiting', code: snomed('16932000', 'Nausea and vomiting') },
+  { label: 'rash', code: snomed('271807003', 'Rash') },
+  { label: 'runny nose', code: snomed('64531003', 'Nasal discharge') },
+  { label: 'shortness of breath', code: snomed('267036007', 'Shortness of breath'), dangerous: true },
+  { label: 'sneezing', code: snomed('76067001', 'Sneezing') },
+  { label: 'swelling', code: snomed('65124004', 'Swelling') },
+  { label: 'swelling (angioedema)', code: snomed('41291007', 'Angioedema'), dangerous: true },
+  { label: 'upset stomach', code: snomed('162059005', 'Upset stomach') },
+  { label: 'wheezing', code: snomed('56018004', 'Wheezing'), dangerous: true },
 ];
 
 /** Asked, and the patient didn't know. Saved as DataAbsentReason "unknown", never with a SNOMED code. */
@@ -57,12 +47,10 @@ export const findAllergyReaction = (name: string): AllergyReactionOption | undef
 
 export const isUnknownAllergyReaction = (name: string): boolean => sameText(name, ALLERGY_REACTION_UNKNOWN);
 
-/** The reaction search on the Allergies screen: the name or one of its search words contains the typed
- * text; `exact` asks for the whole name or search word (capitals don't count). */
+/** The reaction search on the Allergies screen: the name contains the typed text; `exact` asks for the
+ * whole name (capitals don't count). */
 export const allergyReactionMatchesSearch = (name: string, search: string, exact = false): boolean =>
-  [name, ...(findAllergyReaction(name)?.searchWords ?? [])].some((word) =>
-    exact ? sameText(word, search) : word.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  exact ? sameText(name, search) : name.toLowerCase().includes(search.trim().toLowerCase());
 
 export const isDangerousAllergyReaction = (name: string): boolean => Boolean(findAllergyReaction(name)?.dangerous);
 
@@ -84,7 +72,7 @@ export const normalizeAllergyReactions = (names: readonly string[] | undefined):
   return cleaned.some(isUnknownAllergyReaction) ? [ALLERGY_REACTION_UNKNOWN] : [];
 };
 
-/** One reaction entry, one manifestation per code; a typed reaction is a text-only manifestation. */
+/** One reaction entry, one manifestation per reaction; a typed reaction is a text-only manifestation. */
 export const allergyReactionsToFhir = (
   names: readonly string[] | undefined
 ): AllergyIntoleranceReaction[] | undefined => {
@@ -93,7 +81,7 @@ export const allergyReactionsToFhir = (
   const manifestation = reactions.flatMap((name): CodeableConcept[] => {
     if (isUnknownAllergyReaction(name)) return [{ coding: [UNKNOWN_CODING] }];
     const listed = findAllergyReaction(name);
-    return listed ? listed.codes.map((coding) => ({ coding: [{ ...coding }] })) : [{ text: name }];
+    return [listed ? { coding: [{ ...listed.code }] } : { text: name }];
   });
   return [{ manifestation }];
 };
@@ -103,9 +91,7 @@ export const allergyReactionsFromFhir = (reactions: readonly AllergyIntoleranceR
   for (const manifestation of (reactions ?? []).flatMap((reaction) => reaction.manifestation ?? [])) {
     const codings = manifestation.coding ?? [];
     const listed = ALLERGY_REACTIONS.find((reaction) =>
-      reaction.codes.some((code) =>
-        codings.some((coding) => coding.system === code.system && coding.code === code.code)
-      )
+      codings.some((coding) => coding.system === reaction.code.system && coding.code === reaction.code.code)
     );
     if (listed) names.push(listed.label);
     else if (codings.some((coding) => coding.system === UNKNOWN_CODING.system && coding.code === UNKNOWN_CODING.code))

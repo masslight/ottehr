@@ -26,73 +26,54 @@ describe('reaction list', () => {
       'itching',
       'nausea / vomiting',
       'rash',
-      'runny nose / sneezing',
-      'shortness of breath / wheezing',
+      'runny nose',
+      'shortness of breath',
+      'sneezing',
       'swelling',
       'swelling (angioedema)',
       'upset stomach',
+      'wheezing',
     ]);
-    expect(Object.fromEntries(ALLERGY_REACTIONS.map((r) => [r.label, r.codes.map((c) => c.code)]))).toEqual({
-      anaphylaxis: ['39579001'],
-      diarrhea: ['62315008'],
-      hives: ['247472004'],
-      itching: ['418363000'],
-      'nausea / vomiting': ['16932000'],
-      rash: ['271807003'],
-      'runny nose / sneezing': ['64531003', '76067001'],
-      'shortness of breath / wheezing': ['267036007', '56018004'],
-      swelling: ['65124004'],
-      'swelling (angioedema)': ['41291007'],
-      'upset stomach': ['162059005'],
+    expect(Object.fromEntries(ALLERGY_REACTIONS.map((r) => [r.label, r.code.code]))).toEqual({
+      anaphylaxis: '39579001',
+      diarrhea: '62315008',
+      hives: '247472004',
+      itching: '418363000',
+      'nausea / vomiting': '16932000',
+      rash: '271807003',
+      'runny nose': '64531003',
+      'shortness of breath': '267036007',
+      sneezing: '76067001',
+      swelling: '65124004',
+      'swelling (angioedema)': '41291007',
+      'upset stomach': '162059005',
+      wheezing: '56018004',
     });
-    expect(ALLERGY_REACTIONS.every((r) => r.codes.every((c) => c.system === SNOMED))).toBe(true);
+    expect(ALLERGY_REACTIONS.every((r) => r.code.system === SNOMED)).toBe(true);
   });
 
-  it('marks the 3 life-threatening reactions', () => {
+  it('marks the 4 life-threatening reactions', () => {
     expect(ALLERGY_REACTIONS.filter((r) => isDangerousAllergyReaction(r.label)).map((r) => r.label)).toEqual([
       'anaphylaxis',
-      'shortness of breath / wheezing',
+      'shortness of breath',
       'swelling (angioedema)',
+      'wheezing',
     ]);
   });
 });
 
 describe('reaction search', () => {
-  it('has the agreed search words, and they are search-only (never saved, never a label)', () => {
-    expect(
-      Object.fromEntries(ALLERGY_REACTIONS.filter((r) => r.searchWords).map((r) => [r.label, r.searchWords]))
-    ).toEqual({
-      anaphylaxis: ['anaphylactic'],
-      hives: ['urticaria', 'welts'],
-      itching: ['pruritus', 'itchy'],
-      'nausea / vomiting': ['throwing up'],
-      'shortness of breath / wheezing': ['SOB', 'dyspnea'],
-      swelling: ['swollen'],
-      'swelling (angioedema)': ['lip swelling', 'tongue swelling', 'throat swelling'],
-      'upset stomach': ['GI upset', 'stomach ache'],
-    });
-    expect(allergyReactionsToFhir(['hives'])).toEqual(allergyReactionsToFhir(['Hives']));
-    expect(JSON.stringify(allergyReactionsToFhir(ALLERGY_REACTIONS.map((r) => r.label)))).not.toMatch(
-      /urticaria|welts|pruritus|dyspnea|GI upset/
-    );
-  });
-
-  it('matches the name or a search word, anywhere in it, ignoring capitals', () => {
-    expect(allergyReactionMatchesSearch('hives', 'URTIC')).toBe(true);
-    expect(allergyReactionMatchesSearch('hives', 'hiv')).toBe(true);
-    expect(allergyReactionMatchesSearch('shortness of breath / wheezing', 'sob')).toBe(true);
-    expect(allergyReactionMatchesSearch('swelling (angioedema)', 'throat')).toBe(true);
-    expect(allergyReactionMatchesSearch('upset stomach', 'stomach ache')).toBe(true);
-    expect(allergyReactionMatchesSearch('rash', 'urticaria')).toBe(false);
+  it('matches the name anywhere in it, ignoring capitals', () => {
+    expect(allergyReactionMatchesSearch('hives', 'HIV')).toBe(true);
+    expect(allergyReactionMatchesSearch('swelling (angioedema)', 'angio')).toBe(true);
+    expect(allergyReactionMatchesSearch('hives', 'urticaria')).toBe(false);
     expect(allergyReactionMatchesSearch('swollen lips', 'lips')).toBe(true);
     expect(allergyReactionMatchesSearch('rash', '')).toBe(true);
   });
 
-  it('exact asks for the whole name or search word', () => {
-    expect(allergyReactionMatchesSearch('hives', ' Welts ', true)).toBe(true);
-    expect(allergyReactionMatchesSearch('hives', 'welt', true)).toBe(false);
-    expect(allergyReactionMatchesSearch('hives', 'HIVES', true)).toBe(true);
-    expect(allergyReactionMatchesSearch('swelling', 'Swollen', true)).toBe(true);
+  it('exact asks for the whole name', () => {
+    expect(allergyReactionMatchesSearch('hives', ' HIVES ', true)).toBe(true);
+    expect(allergyReactionMatchesSearch('hives', 'hive', true)).toBe(false);
   });
 });
 
@@ -111,8 +92,8 @@ describe('normalizeAllergyReactions', () => {
 });
 
 describe('FHIR round trip', () => {
-  it('saves one reaction entry with one manifestation per code, typed reactions as text only', () => {
-    const fhir = allergyReactionsToFhir(['swollen lips', 'runny nose / sneezing', 'hives']);
+  it('saves one reaction entry with one manifestation per reaction, typed reactions as text only', () => {
+    const fhir = allergyReactionsToFhir(['swollen lips', 'sneezing', 'runny nose', 'hives']);
     expect(fhir).toEqual([
       {
         manifestation: [
@@ -123,7 +104,7 @@ describe('FHIR round trip', () => {
         ],
       },
     ]);
-    expect(allergyReactionsFromFhir(fhir)).toEqual(['hives', 'runny nose / sneezing', 'swollen lips']);
+    expect(allergyReactionsFromFhir(fhir)).toEqual(['hives', 'runny nose', 'sneezing', 'swollen lips']);
   });
 
   it('saves "unknown / patient unsure" as DataAbsentReason unknown and reads it back', () => {
@@ -161,12 +142,6 @@ describe('FHIR round trip', () => {
       },
     ]);
     expect(allergyReactionsFromFhir(fhir)).toEqual(['swelling', 'swelling (angioedema)', 'upset stomach']);
-  });
-
-  it('reads a two-code item from either of its codes as one item', () => {
-    expect(allergyReactionsFromFhir([{ manifestation: [{ coding: [{ system: SNOMED, code: '56018004' }] }] }])).toEqual(
-      ['shortness of breath / wheezing']
-    );
   });
 });
 

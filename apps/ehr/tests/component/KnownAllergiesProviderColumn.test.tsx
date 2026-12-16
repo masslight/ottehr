@@ -364,11 +364,13 @@ describe('KnownAllergiesProviderColumn', () => {
         'itching',
         'nausea / vomiting',
         'rash',
-        'runny nose / sneezing',
-        'shortness of breath / wheezing',
+        'runny nose',
+        'shortness of breath',
+        'sneezing',
         'swelling',
         'swelling (angioedema)',
         'upset stomach',
+        'wheezing',
         'unknown / patient unsure',
       ]);
       expect(option('hives')).toHaveAttribute('aria-selected', 'true');
@@ -465,7 +467,7 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
-    it('search words find their list item, and are not offered as a typed reaction', async () => {
+    it('search matches reaction names only, ignoring capitals', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([])] };
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
@@ -477,24 +479,15 @@ describe('KnownAllergiesProviderColumn', () => {
           .getAllByRole('option')
           .map((row) => row.textContent);
 
-      await user.type(search, 'Urticaria');
+      await user.type(search, 'HIVES');
       expect(rows()).toEqual(['hives']);
 
       await user.clear(search);
-      await user.type(search, 'sob');
-      expect(rows()).toEqual(['shortness of breath / wheezing']);
-
-      // A whole search word counts as an exact match: no "Use …".
-      await user.clear(search);
-      await user.type(search, 'swollen');
-      expect(rows()).toEqual(['swelling']);
+      await user.type(search, 'Urticaria');
+      expect(rows()).toEqual(['Use “Urticaria”']);
 
       await user.clear(search);
-      await user.type(search, 'throat');
-      expect(rows()).toEqual(['swelling (angioedema)', 'Use “throat”']);
-
-      await user.clear(search);
-      await user.type(search, 'GI upset');
+      await user.type(search, 'stomach');
       await user.click(option('upset stomach'));
       await user.click(document.body);
       expect(mockSaveMutate).toHaveBeenCalledWith(
