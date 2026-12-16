@@ -250,6 +250,11 @@ created before generation did this needs one apply from a config that still has 
 role can be removed that way. Otherwise the apply fails with `This role cannot be deleted because it is used by 1
 zambda(s)`, and keeps failing, because the zambda's update waits for the delete.
 
+Detaching works; deleting the role afterwards currently does not. Once a zambda has run under a role, Oystehr refuses to
+delete that role even after the zambda is detached: `This role may not be deleted because it has assignees`. An apply
+that removes roles therefore detaches every zambda and then fails on the deletes, and so does each apply after it, until
+the roles are removed on Oystehr's side. Treat giving a zambda a role as something a deploy cannot yet fully undo.
+
 A prototype in `packages/zambdas/scripts/zambda-permissions` derives the permissions a zambda's code needs by reading
 everything its handler can reach, which is what its role has to allow:
 
