@@ -1,8 +1,8 @@
 // cSpell:ignore olicy
 import Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
-import { CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
-import { BillingCoverageOption, ClaimCoverageType } from 'utils/lib/types/data/billing/billing.types';
+import { BillingInsuranceType, CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
+import { BillingCoverageOption } from 'utils/lib/types/data/billing/billing.types';
 import { BILLING_PROVIDER_RESOURCE_NOT_FOUND, FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { ValidatedZambdaInput } from '../../shared/validation';
@@ -32,13 +32,13 @@ export const complexValidation = async (
   if (!coverageToUse) {
     throw FHIR_RESOURCE_NOT_FOUND('Coverage');
   }
-  const servicedDate = input.servicedDate ? DateTime.fromJSDate(input.servicedDate, { zone: 'UTC' }).toISODate() : null;
+  const servicedDate = input.servicedDate ?? DateTime.now().toISODate();
 
   return {
     patientId,
     billingProvider,
     coverage: coverageToUse,
-    servicedDate: servicedDate ?? DateTime.now().toISODate(),
+    servicedDate,
   };
 };
 
@@ -59,7 +59,7 @@ const resolveBillingProviderReference = async (
 };
 
 function getCoverageToUse(
-  coverageType: ClaimCoverageType,
+  coverageType: BillingInsuranceType,
   coverages: BillingCoverageOption[]
 ): BillingCoverageOption | undefined {
   return coverages.find((opt) => opt.insuranceType === coverageType);

@@ -31,6 +31,7 @@ import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/
 import {
   EligibilityCheckSimpleStatus,
   FinancialDetails,
+  getErrorDetailsFromCoverageResponse,
   InsuranceDetails,
   mapEligibilityCheckResultToSimpleStatus,
   PatientPaymentBenefit,
@@ -112,24 +113,6 @@ function mapSimpleStatusToDetailedStatus(simpleStatus: EligibilityCheckSimpleSta
     default:
       return InsuranceEligibilityCheckStatus.eligibilityNotChecked;
   }
-}
-
-function getErrorDetailsFromCoverageResponse(
-  eligibilityCheck?: CoverageCheckWithDetails
-): Array<{ code: string; text: string }> | undefined {
-  if (!eligibilityCheck) return undefined;
-
-  // First, try to extract errors from the errors field if available
-  if (eligibilityCheck.errors && eligibilityCheck.errors.length > 0) {
-    return eligibilityCheck.errors.map((error) => {
-      // Extract code and text from FHIR CodeableConcept
-      const code = error.code?.coding?.[0]?.code || error.code?.text || 'UNKNOWN';
-      const text = error.code?.text || 'No error details available';
-      return { code, text };
-    });
-  }
-
-  return undefined;
 }
 
 interface SimpleStatusCheckWithDate {

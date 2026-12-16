@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, CoverageEligibilityRequest, CoverageEligibilityResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
@@ -150,7 +150,10 @@ const performEligibilityCheckAndReturnStatus = async (
   console.log('coverageEligibilityRequestId', coverageEligibilityRequestId);
   try {
     const cer = await oystehr.rcm.eligibilityCheck({ eligibilityRequestId: coverageEligibilityRequestId });
-    return checkEligibility({ eligibilityCheckResponse: cer, tagProps });
+    return checkEligibility({
+      eligibilityCheckResponse: cer as FhirResourceReturnValue<CoverageEligibilityResponse>,
+      tagProps,
+    });
   } catch (err) {
     const now = new Date().toISOString();
     console.error('eligibility check service failure reason: ', JSON.stringify(err, null, 2));
@@ -162,7 +165,7 @@ const checkEligibility = async ({
   eligibilityCheckResponse,
   tagProps,
 }: {
-  eligibilityCheckResponse: CoverageEligibilityResponse;
+  eligibilityCheckResponse: FhirResourceReturnValue<CoverageEligibilityResponse>;
   tagProps?: Omit<TagAppointmentWithEligibilityFailureReasonParameters, 'reason'>;
 }): Promise<InsuranceCheckStatusWithDate> => {
   const res = parseCoverageEligibilityResponse(eligibilityCheckResponse);

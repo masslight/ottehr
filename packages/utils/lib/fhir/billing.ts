@@ -1,3 +1,4 @@
+import { FhirResourceReturnValue } from '@oystehr/sdk';
 import {
   Address,
   Claim,
@@ -13,6 +14,7 @@ import {
   Reference,
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { getPayerUrl } from '../helpers/helpers';
 import {
   CODE_SYSTEM_CPT_MODIFIER,
   EXTENSION_CLAIM_ASSIGNMENT_OR_PLAN_PARTICIPATION_CODE,
@@ -24,7 +26,7 @@ import {
 } from '../helpers/rcm/constants';
 import { ELIGIBILITY_BENEFIT_CODES, INSURANCE_PLAN_ID_CODING } from '../telemed/constants';
 import { CoverageCheckCoverageDetails } from '../types/api/patient-account';
-import { BillingProviderLicense } from '../types/data/billing/billing.types';
+import { BillingCoverageOption, BillingProviderLicense } from '../types/data/billing/billing.types';
 import {
   CLAIM_NON_INSURANCE_PAYER_EXTENSION_URL,
   CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM,
@@ -169,7 +171,7 @@ export const makeCoverageEligibilityRequest = (
 };
 
 export const parseCoverageEligibilityResponse = (
-  coverageResponse: CoverageEligibilityResponse
+  coverageResponse: FhirResourceReturnValue<CoverageEligibilityResponse>
 ): InsuranceCheckStatusWithDate => {
   const parsed = parseCoverageEligibilityResponseOutcome(coverageResponse);
   return coverageResponse.servicedDate ? { ...parsed, servicedDate: coverageResponse.servicedDate } : parsed;
@@ -195,7 +197,7 @@ const formatEligibilityAddress = (
 };
 
 const parseCoverageEligibilityResponseOutcome = (
-  coverageResponse: CoverageEligibilityResponse
+  coverageResponse: FhirResourceReturnValue<CoverageEligibilityResponse>
 ): InsuranceCheckStatusWithDate => {
   const dateISO = coverageResponse.created;
   try {
@@ -211,6 +213,7 @@ const parseCoverageEligibilityResponseOutcome = (
         // "Payer ID [<ID>] does not support real-time eligibility."
         console.log('Payer does not support real-time eligibility. Bypassing.');
         return {
+          responseId: coverageResponse.id,
           status: InsuranceEligibilityCheckStatus.eligibilityCheckNotSupported,
           dateISO,
           errors: coverageResponse.error,
@@ -218,6 +221,7 @@ const parseCoverageEligibilityResponseOutcome = (
       }
       console.log(`eligibility check service failure reason(s): `, errorMessages.join(', '));
       return {
+        responseId: coverageResponse.id,
         status: InsuranceEligibilityCheckStatus.eligibilityNotConfirmed,
         dateISO,
         errors: coverageResponse.error,
@@ -406,6 +410,7 @@ const parseCoverageEligibilityResponseOutcome = (
         }
       }
       return {
+        responseId: coverageResponse.id,
         status: InsuranceEligibilityCheckStatus.eligibilityConfirmed,
         dateISO,
         coverageDetails: details,
@@ -416,6 +421,7 @@ const parseCoverageEligibilityResponseOutcome = (
       };
     } else {
       return {
+        responseId: coverageResponse.id,
         status: InsuranceEligibilityCheckStatus.eligibilityNotConfirmed,
         dateISO,
         errors: coverageResponse.error,
@@ -424,6 +430,7 @@ const parseCoverageEligibilityResponseOutcome = (
   } catch (error: any) {
     console.error('Error parsing eligibility check response', error);
     return {
+      responseId: coverageResponse.id,
       status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
       dateISO,
       errors: coverageResponse.error,
@@ -553,6 +560,28 @@ export const checkCoverageMatchesDetails = (coverage: Coverage, details: Coverag
   const { subscriberId, payorRef, planId } = details;
 
   const detailsForCoverage = pullCoverageIdentifyingDetails(coverage);
+  if (!detailsForCoverage) {
+    return false;
+  }
+  const { subscriberId: coverageSubscriberId, payorRef: coveragePayorRef, planId: coveragePlanId } = detailsForCoverage;
+  const subscriberIdMatches = subscriberId === coverageSubscriberId;
+  const payorRefMatches = payorRef === coveragePayorRef;
+  const planIdMatches = planId === coveragePlanId;
+  return subscriberIdMatches && payorRefMatches && planIdMatches;
+};
+
+export const checkBillingCoverageOptionMatchesDetails = (
+  coverage: BillingCoverageOption,
+  details: CoverageCheckCoverageDetails
+): boolean => {
+  const { subscriberId, payorRef, planId } = details;
+
+  // const detailsForCoverage = pullCoverageIdentifyingDetails(coverage);
+  const detailsForCoverage = {
+    subscriberId: coverage.subscriberId,
+    payorRef: getPayerUrl(coverage.payorId),
+    planId: coverage.groupNumber,
+  };
   if (!detailsForCoverage) {
     return false;
   }

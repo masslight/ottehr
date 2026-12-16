@@ -47,10 +47,11 @@ export default defineConfig({
     },
     coverage: {
       provider: 'v8',
-      reporter: ['lcov', 'text-summary', 'json'],
+      reporter: ['lcov', 'text-summary', 'json', 'html'],
       reportsDirectory: './coverage/integration',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts', 'src/**/*.spec.ts', 'src/**/*.d.ts', 'src/scripts/**', 'src/local-server/**'],
+      reportOnFailure: true,
     },
     projects: [
       {
