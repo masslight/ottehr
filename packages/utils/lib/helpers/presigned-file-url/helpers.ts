@@ -59,16 +59,10 @@ export function parseZ3Url(url: string): { projectApiUrl: string; object: Z3Obje
  * The SDK's Z3 service for the object a Z3 URL names, acting with the given token. For code that holds a file's
  * URL and a token rather than an Oystehr client. The token only goes to the project API of the URL, which
  * assertZ3Url has checked is Oystehr's.
- *
- * `fetchRequest` replaces how each request is sent, to see the response.
  */
-export function z3ForUrl(
-  url: string,
-  accessToken: string,
-  fetchRequest?: (request: Request) => Promise<Response>
-): { z3: Oystehr['z3']; object: Z3Object } {
+export function z3ForUrl(url: string, accessToken: string): { z3: Oystehr['z3']; object: Z3Object } {
   const { projectApiUrl, object } = parseZ3Url(url);
-  const oystehr = new Oystehr({ accessToken, projectApiUrl, ...(fetchRequest && { fetch: fetchRequest }) });
+  const oystehr = new Oystehr({ accessToken, projectApiUrl });
   return { z3: oystehr.z3, object };
 }
 

@@ -1,7 +1,6 @@
 import Oystehr, { LabOrderableItemQuestionnaireGetParams } from '@oystehr/sdk';
 import { Questionnaire } from 'fhir/r4b';
 import { OYSTEHR_LAB_API_BASE } from 'utils/lib/types/data/labs/labs.constants';
-import { wasRefused, watchResponseStatus } from '../../../shared/response-status';
 
 const QUESTIONNAIRE_PATH =
   /^\/canonical-questionnaire\/lab\/([^/]+)\/compendium\/([^/]+)\/item\/([^/]+)\/questionnaire$/;
@@ -46,13 +45,11 @@ export async function getOrderableItemQuestionnaire(
 ): Promise<Questionnaire> {
   const item = parseOrderableItemQuestionnaireUrl(questionnaireUrl);
   // The callers hold a token, not a client. The Labs API is the same for every project, at the SDK's own URL.
-  const responses = watchResponseStatus();
-  const { lab } = new Oystehr({ accessToken: m2mToken, fetch: responses.fetch });
+  const { lab } = new Oystehr({ accessToken: m2mToken });
   try {
     return await lab.orderableItemQuestionnaireGet(item);
   } catch (error) {
-    const status = responses.status();
-    if (!wasRefused(status)) throw error;
-    throw new Error(`Failed to fetch Questionnaire at ${questionnaireUrl}: ${status}`);
+    if (!(error instanceof Oystehr.OystehrSdkError) || error.statusCode === undefined) throw error;
+    throw new Error(`Failed to fetch Questionnaire at ${questionnaireUrl}: ${error.statusCode}`);
   }
 }

@@ -1,7 +1,6 @@
 import Oystehr, { LabOrderableItemListParams, LabOrderableItemListResponse } from '@oystehr/sdk';
 import { OrderableItemSearchResult } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
-import { wasRefused, watchResponseStatus } from '../../../shared/response-status';
 
 export type OrderableItemSearch =
   | { textSearch: string }
@@ -20,8 +19,7 @@ export const getOrderableItems = async (
   m2mToken: string
 ): Promise<OrderableItemSearchResult[]> => {
   // The callers hold a token, not a client. The Labs API is the same for every project, at the SDK's own URL.
-  const responses = watchResponseStatus();
-  const { lab } = new Oystehr({ accessToken: m2mToken, fetch: responses.fetch });
+  const { lab } = new Oystehr({ accessToken: m2mToken });
   let cursor = '';
   let totalReturn = 0;
   const items: OrderableItemSearchResult[] = [];
@@ -40,10 +38,9 @@ export const getOrderableItems = async (
     try {
       response = await lab.orderableItemList({ ...searchParams, ...(cursor && { cursor }) });
     } catch (error) {
-      const status = responses.status();
       // A request the Labs API never answered is not a lab error, as it was not when this was a fetch.
-      if (!wasRefused(status)) throw error;
-      throw EXTERNAL_LAB_ERROR(`Failed to fetch orderable items: ${status}`);
+      if (!(error instanceof Oystehr.OystehrSdkError) || error.statusCode === undefined) throw error;
+      throw EXTERNAL_LAB_ERROR(`Failed to fetch orderable items: ${error.statusCode}`);
     }
 
     console.log(`orderable item search for search term "${JSON.stringify(search)}"`);

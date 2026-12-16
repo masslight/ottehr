@@ -1,5 +1,5 @@
+import Oystehr from '@oystehr/sdk';
 import { z3ForUrl } from 'utils/lib/helpers/presigned-file-url/helpers';
-import { wasRefused, watchResponseStatus } from './response-status';
 
 export async function createPresignedUrl(
   token: string,
@@ -27,16 +27,14 @@ export class Z3Error extends Error {
 }
 
 export async function deleteZ3Object(baseFileUrl: string, token: string): Promise<void> {
-  // The HTTP status is what callers tell a missing file from a refused delete by, so it is read from the response.
-  const responses = watchResponseStatus();
-  const { z3, object } = z3ForUrl(baseFileUrl, token, responses.fetch);
+  const { z3, object } = z3ForUrl(baseFileUrl, token);
 
   try {
     await z3.deleteObject(object);
   } catch (error) {
-    const status = responses.status();
-    // Otherwise the failure is not Z3's answer to the delete, and it fails as itself.
-    if (!wasRefused(status)) throw error;
-    throw new Z3Error(`Delete request was not OK: ${status} ${error instanceof Error ? error.message : error}`, status);
+    // Callers tell a missing file from a refused delete by the HTTP status. A failure that carries none is not
+    // Z3's answer to the delete, and it fails as itself.
+    if (!(error instanceof Oystehr.OystehrSdkError) || error.statusCode === undefined) throw error;
+    throw new Z3Error(`Delete request was not OK: ${error.statusCode} ${error.message}`, error.statusCode);
   }
 }
