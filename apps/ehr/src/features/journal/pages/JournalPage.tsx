@@ -450,22 +450,6 @@ export const JournalPage = (): ReactElement => {
   return (
     <PageContainer tabTitle="Journal">
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <Box sx={{ display: 'flex', gap: '18px', flexWrap: 'wrap', color: JOURNAL_COLORS.text2, fontSize: '12.5px' }}>
-          {(
-            [
-              ['blue', 'Ready to see'],
-              // A clinician's patients in the room are in intake, so the key reads as their rows do.
-              ['purple', inProgressLabel(kind)],
-              ['orange', 'Needs action'],
-              ['green', 'No action required'],
-            ] as const
-          ).map(([color, label]) => (
-            <Box key={label} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <JournalDot color={color} />
-              {label}
-            </Box>
-          ))}
-        </Box>
         <Box sx={{ containerType: 'inline-size' }}>
           <Box
             sx={{
@@ -492,12 +476,35 @@ export const JournalPage = (): ReactElement => {
                   flexWrap: 'wrap',
                 }}
               >
-                <Typography
-                  component="h1"
-                  sx={{ fontSize: 22, fontWeight: 600, color: 'primary.dark', flex: 1, minWidth: 160 }}
-                >
+                <Typography component="h1" sx={{ fontSize: 22, fontWeight: 600, color: 'primary.dark' }}>
                   {owner ? journalTitle(owner.name, isMe) : 'Journal'}
                 </Typography>
+                {/* The page key sits in the title row, inside the page. */}
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: '18px',
+                    flexWrap: 'wrap',
+                    flex: 1,
+                    color: JOURNAL_COLORS.text2,
+                    fontSize: '12.5px',
+                  }}
+                >
+                  {(
+                    [
+                      ['blue', 'Ready to see'],
+                      // A clinician's patients in the room are in intake, so the key reads as their rows do.
+                      ['purple', inProgressLabel(kind)],
+                      ['orange', 'Needs action'],
+                      ['green', 'No action required'],
+                    ] as const
+                  ).map(([color, label]) => (
+                    <Box key={label} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <JournalDot color={color} />
+                      {label}
+                    </Box>
+                  ))}
+                </Box>
                 <Select
                   size="small"
                   value={ownerId ?? ''}
