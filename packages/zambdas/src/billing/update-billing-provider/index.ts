@@ -2,7 +2,10 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Organization, Practitioner, ProvenanceAgent } from 'fhir/r4b';
 import { setNpi } from 'utils/lib/fhir/helpers';
+import { DEFAULT_BILLING_PROVIDER_EXTENSION_URL } from 'utils/lib/types/data/billing/billing.constants';
 import { UpdateBillingProviderInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
+import { BILLING_PROVIDER_NO_DISABLE_DEFAULT, BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -12,6 +15,9 @@ import {
   buildAddress,
   createBillingClient,
   fetchById,
+  getAllBillingProviders,
+  isDefaultBillingProvider,
+  isWorkingCopy,
   LICENSE_TAG,
   PROVIDER_ROLE_BILLING,
   PROVIDER_ROLE_RENDERING,
@@ -32,45 +38,89 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
 
-  const agent = await complexValidation(oystehr, params, input.headers?.Authorization);
-
-  const response = await performEffect(oystehr, params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface UpdateBillingProviderInput {
+  agent: ProvenanceAgent | undefined;
+  provider: Practitioner | Organization;
+}
 
 // A claim-scoped edit (the claim screen editing a provider working copy) is recorded in that
 // claim's history, so it needs the acting user; master-screen edits carry no claim context and
 // keep working without a resolvable caller.
-async function complexValidation(
+export async function complexValidation(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
   authorizationHeader: string | undefined
-): Promise<ProvenanceAgent | undefined> {
-  if (!params.claimId) return undefined;
-  return resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets);
+): Promise<UpdateBillingProviderInput> {
+  const [agentResult, providerResult] = await Promise.allSettled([
+    params.claimId ? resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets) : undefined,
+    params.kind === 'individual'
+      ? fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId)
+      : fetchById<Organization>(oystehr, 'Organization', params.providerId),
+  ]);
+  const agent = settledValueOrThrow(agentResult);
+  const provider = settledValueOrThrow(providerResult);
+  if (params.isDefaultBillingProvider === false && isDefaultBillingProvider(provider)) {
+    throw BILLING_PROVIDER_NO_DISABLE_DEFAULT;
+  }
+  if (params.isDefaultBillingProvider === true && isWorkingCopy(provider)) {
+    throw BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT;
+  }
+  return { agent, provider };
 }
 
 export async function performEffect(
   oystehr: Oystehr,
   params: UpdateBillingProviderParams,
-  agent?: ProvenanceAgent
+  { agent, provider }: UpdateBillingProviderInput
 ): Promise<{ id: string }> {
-  if (params.kind === 'individual') {
-    const provider = await fetchById<Practitioner>(oystehr, 'Practitioner', params.providerId);
-    const before = structuredClone(provider);
-    provider.name = [{ family: params.lastName, given: [params.firstName] }];
-    applyIdentifiersAndAddress(provider, params);
-    applyTags(provider, params.roles, params.license?.type);
-    setStateLicense(provider, params.license);
-    return save(oystehr, params, provider, before, agent);
-  }
-
-  const provider = await fetchById<Organization>(oystehr, 'Organization', params.providerId);
+  const defaultChanging = params.isDefaultBillingProvider === true && !isDefaultBillingProvider(provider);
   const before = structuredClone(provider);
-  provider.name = params.name;
-  applyIdentifiersAndAddress(provider, params);
-  applyTags(provider, params.roles, undefined);
-  return save(oystehr, params, provider, before, agent);
+  let res: { id: string };
+  if (params.kind === 'individual') {
+    const practitioner = provider as Practitioner;
+    practitioner.name = [{ family: params.lastName, given: [params.firstName] }];
+    applyIdentifiersAndAddress(practitioner, params);
+    applyTags(practitioner, params.roles, params.license?.type);
+    setStateLicense(practitioner, params.license);
+    applyIsDefault(practitioner, params.isDefaultBillingProvider);
+    res = await save(oystehr, params, practitioner, before, agent);
+  } else {
+    const organization = provider as Organization;
+    organization.name = params.name;
+    applyIdentifiersAndAddress(organization, params);
+    applyTags(organization, params.roles, undefined);
+    applyIsDefault(organization, params.isDefaultBillingProvider);
+    res = await save(oystehr, params, organization, before, agent);
+  }
+  if (defaultChanging) {
+    const billingProviders = await getAllBillingProviders(oystehr);
+    const otherDefaultBillingProviders = billingProviders.filter(
+      (bp) => bp.id !== res.id && isDefaultBillingProvider(bp)
+    );
+    if (otherDefaultBillingProviders.length) {
+      await oystehr.fhir.transaction<Organization | Practitioner>({
+        requests: otherDefaultBillingProviders.map((bp) => ({
+          url: `/${bp.resourceType}/${bp.id}`,
+          method: 'PATCH',
+          operations: [
+            {
+              op: 'replace',
+              path: '/extension',
+              value: bp.extension
+                ? bp.extension.filter((ext) => ext.url !== DEFAULT_BILLING_PROVIDER_EXTENSION_URL)
+                : undefined,
+            },
+          ],
+        })),
+      });
+    }
+  }
+  return res;
 }
 
 // Claim-scoped edits write the update and its claim-history Provenance in one transaction;
@@ -129,4 +179,15 @@ function applyIdentifiersAndAddress(
 
   if (params.address) resource.address = [buildAddress(params.address)];
   else delete resource.address;
+}
+
+function applyIsDefault(resource: Practitioner | Organization, isDefaultBillingProvider: boolean): void {
+  const ext = (resource.extension ?? []).filter((e) => e.url !== DEFAULT_BILLING_PROVIDER_EXTENSION_URL);
+  if (isDefaultBillingProvider) {
+    ext.push({
+      url: DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
+      valueBoolean: true,
+    });
+  }
+  resource.extension = ext;
 }

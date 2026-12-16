@@ -458,7 +458,7 @@ async function buildPaymentDTOs(
   const takenByByNoticeId = await resolveTakenByNames(fhirPaymentNotices, practitionerNames);
 
   const cardPaymentsNested: PatientPaymentDTO[][] = await Promise.all(
-    fhirPaymentNotices.map(async (paymentNotice) => {
+    fhirPaymentNotices.map(async (paymentNotice): Promise<PatientPaymentDTO[]> => {
       const pnStripeId = stripePaymentIntentIdForNotice(paymentNotice);
       if (!pnStripeId) {
         return buildChargeOnlyPaymentDTOs(
@@ -496,25 +496,6 @@ async function buildPaymentDTOs(
         paymentMethodId = await resolvePaymentMethodIdForIntent(paymentIntent, stripeClient, stripeAccount);
       }
 
-      let stripePaymentMethod: Stripe.PaymentMethod | undefined;
-      if (paymentMethodId) {
-        stripePaymentMethod = paymentMethodCache.get(paymentMethodId);
-
-        if (!stripePaymentMethod) {
-          try {
-            const retrievedPaymentMethod = await stripeClient.paymentMethods.retrieve(paymentMethodId, {
-              stripeAccount,
-            });
-
-            stripePaymentMethod = retrievedPaymentMethod;
-            paymentMethodCache.set(paymentMethodId, retrievedPaymentMethod);
-          } catch (error) {
-            console.error('Error retrieving Stripe payment method', paymentMethodId, error);
-          }
-        }
-      }
-
-      const { cardBrand, cardLast4: last4 } = getCardDetails(stripePaymentMethod, paymentIntent);
       const dateISO = DateTime.fromISO(paymentNotice.created).toISO();
       const amountInCents = Math.round((paymentNotice.amount.value ?? 0) * 100);
 
@@ -523,13 +504,27 @@ async function buildPaymentDTOs(
         return [];
       }
 
-      const { refunds, stripeLookupFailed } = await resolveRefundsForPaymentNotice(
-        paymentNotice,
-        paymentIntent,
-        stripeClient,
-        stripeAccount,
-        billingOystehr
-      );
+      const [stripePaymentMethod, { refunds, stripeLookupFailed }] = await Promise.all([
+        (async (): Promise<Stripe.PaymentMethod | undefined> => {
+          if (!paymentMethodId) return undefined;
+          const cachedPaymentMethod = paymentMethodCache.get(paymentMethodId);
+          if (cachedPaymentMethod) return cachedPaymentMethod;
+          try {
+            const retrievedPaymentMethod = await stripeClient.paymentMethods.retrieve(paymentMethodId, {
+              stripeAccount,
+            });
+
+            paymentMethodCache.set(paymentMethodId, retrievedPaymentMethod);
+            return retrievedPaymentMethod;
+          } catch (error) {
+            console.error('Error retrieving Stripe payment method', paymentMethodId, error);
+            return undefined;
+          }
+        })(),
+        resolveRefundsForPaymentNotice(paymentNotice, paymentIntent, stripeClient, stripeAccount, billingOystehr),
+      ]);
+
+      const { cardBrand, cardLast4: last4 } = getCardDetails(stripePaymentMethod, paymentIntent);
       // without the intent (its lookup failed) or its refund list, only the recorded refunds are known
       const unconfirmedField = !paymentIntent || stripeLookupFailed ? { refundsUnconfirmed: true } : {};
       // in-flight reservations stay on the notice but are not refunds to show or count

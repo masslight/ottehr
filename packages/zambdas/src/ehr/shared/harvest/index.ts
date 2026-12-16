@@ -156,11 +156,12 @@ import {
 } from 'utils/lib/types/data/paperwork/prepareQuestionnaireItemsForHarvest';
 import { PHARMACY_COLLECTION_LINK_IDS } from 'utils/lib/types/data/search-places';
 import { PATIENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isoStringFromDateComponents } from 'utils/lib/utils/date';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { createOrUpdateFlags } from '../../../patient/paperwork/sharedHelpers';
-import { getInsuranceOverrideList, ListName } from '../../../rcm/get-insurance-override-list/handler';
+import { findInsuranceOverrideList, ListName } from '../../../rcm/get-insurance-override-list/handler';
 import { resolveCustomInsuranceOrgReference } from '../../../shared/custom-insurance-org-directory';
 import { createPdfBytes } from '../../../shared/pdf';
 
@@ -4272,17 +4273,18 @@ export const getAccountAndCoverageResourcesForPatient = async (
     throw PATIENT_NOT_FOUND_ERROR;
   }
 
-  // Get payer info for coverages
-  const insuranceOrgs = await searchInsuranceInformation(
-    oystehr,
-    getCoveragePayorReferences(accountAndCoverageResources),
-    accountAndCoverageResources.filter(isInsuranceOrganization)
-  );
-
-  // Get EHR-facing payer notes
-  const ehrPayerList = await getInsuranceOverrideList(oystehr, ListName.EHR);
+  const [insuranceOrgsResult, ehrPayerListResult] = await Promise.allSettled([
+    searchInsuranceInformation(
+      oystehr,
+      getCoveragePayorReferences(accountAndCoverageResources),
+      accountAndCoverageResources.filter(isInsuranceOrganization)
+    ),
+    findInsuranceOverrideList(oystehr, ListName.EHR),
+  ]);
+  const insuranceOrgs = settledValueOrThrow(insuranceOrgsResult);
+  const ehrPayerList = settledValueOrThrow(ehrPayerListResult);
   for (const org of insuranceOrgs) {
-    const override = ehrPayerList.entry?.find((override) => override.item.reference === getPayerUrl(org.id!));
+    const override = ehrPayerList?.entry?.find((override) => override.item.reference === getPayerUrl(org.id!));
     if (override) {
       const extensions = [...(org.extension ?? []), ...(override.extension ?? [])];
       org.extension = extensions;
