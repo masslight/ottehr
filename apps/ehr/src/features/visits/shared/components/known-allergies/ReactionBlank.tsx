@@ -82,7 +82,7 @@ const ReactionRow: FC<{
   </ListItemButton>
 );
 
-/** The reaction blank of an allergy sentence: a multi-pick list with search, typed reactions ("Use “…”")
+/** The reaction blank of an allergy sentence: a multi-pick list with search, typed reactions ("Add “…”")
  * and "unknown / patient unsure" below a line. Picks are kept while the list is open and handed over when
  * it closes. */
 export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disabledReason, dataTestId }) => {
@@ -215,7 +215,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                       setActive(undefined);
                     }}
                   >
-                    Use “{typed}”
+                    Add “{typed}”
                   </ReactionRow>
                 )}
                 {showUnknown && (

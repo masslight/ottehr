@@ -448,7 +448,7 @@ describe('KnownAllergiesProviderColumn', () => {
       const search = screen.getByRole('combobox', { name: 'Reaction' });
       await user.type(search, 'hiv');
       expect(option('hives')).toBeInTheDocument();
-      expect(option('Use “hiv”')).toBeInTheDocument();
+      expect(option('Add “hiv”')).toBeInTheDocument();
 
       await user.clear(search);
       await user.type(search, 'Hives');
@@ -456,7 +456,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.clear(search);
       await user.type(search, 'Swollen Lips');
-      await user.click(option('Use “Swollen Lips”'));
+      await user.click(option('Add “Swollen Lips”'));
       expect(search).toHaveValue('');
       expect(option('Swollen Lips')).toHaveAttribute('aria-selected', 'true');
 
@@ -484,7 +484,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.clear(search);
       await user.type(search, 'Urticaria');
-      expect(rows()).toEqual(['Use “Urticaria”']);
+      expect(rows()).toEqual(['Add “Urticaria”']);
 
       await user.clear(search);
       await user.type(search, 'stomach');
@@ -534,11 +534,11 @@ describe('KnownAllergiesProviderColumn', () => {
       );
       expect(reactionBlank()).toHaveTextContent(/^hives$/);
 
-      // "sw" lists swelling, swelling (angioedema) and "Use “sw”": ↓ moves to the second.
+      // "sw" lists swelling, swelling (angioedema) and "Add “sw”": ↓ moves to the second.
       await enterIn('sw{ArrowDown}{Enter}');
       expect(reactionBlank()).toHaveTextContent(/^hives and swelling \(angioedema\)$/);
 
-      // ↑ from the first row wraps to the last: "Use “sw”".
+      // ↑ from the first row wraps to the last: "Add “sw”".
       await enterIn('sw{ArrowUp}{Enter}');
       expect(reactionBlank()).toHaveTextContent(/^hives, swelling \(angioedema\) and sw$/);
 
@@ -564,7 +564,7 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
-    it('typing "unknown" offers only "unknown / patient unsure", not "Use “unknown”"', async () => {
+    it('typing "unknown" offers only "unknown / patient unsure", not "Add “unknown”"', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy([])] };
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
@@ -573,7 +573,7 @@ describe('KnownAllergiesProviderColumn', () => {
       const search = screen.getByRole('combobox', { name: 'Reaction' });
       await user.type(search, 'Unknown');
       expect(option('unknown / patient unsure')).toBeInTheDocument();
-      expect(screen.queryByRole('option', { name: 'Use “Unknown”' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Add “Unknown”' })).not.toBeInTheDocument();
 
       await user.type(search, '{Enter}');
       expect(reactionBlank()).toHaveTextContent(/^unknown$/);
