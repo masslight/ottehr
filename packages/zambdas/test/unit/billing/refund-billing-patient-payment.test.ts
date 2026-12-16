@@ -9,6 +9,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ── Mocks (hoisted before imports) ─────────────────────────────────────────────
 
+// FEATURE_FLAGS_CONFIG is a frozen compile-time constant; pin it off so Candid-routing
+// tests (which set BILLING_INTEGRATION=candid) are not blocked by the customOrganizationsEnabled guard.
+const flags = vi.hoisted(() => ({ customOrganizationsEnabled: false }));
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({ FEATURE_FLAGS_CONFIG: flags }));
+
 vi.mock('../../../src/shared/sentry', () => ({ wrapHandler: (_name: string, handler: unknown) => handler }));
 vi.mock('../../../src/shared/auth', () => ({
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('token'),
@@ -140,6 +145,7 @@ const stampedRefunds = (): PaymentRefundDTO[] => vi.mocked(applyRefundsToPayment
 
 beforeEach(() => {
   vi.clearAllMocks();
+  flags.customOrganizationsEnabled = false;
   billingGet.mockResolvedValue(makeBillingNotice([manualRefund, pendingReservation]));
   billingSearch.mockResolvedValue({ unbundle: () => [] });
   billingCreate.mockImplementation(async (resource: PaymentNotice) => ({
