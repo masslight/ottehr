@@ -14,16 +14,19 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
 import { VaccineFundingSourceWarning } from 'utils/lib/types/data/immunization/types';
 import {
+  administrationLotKey,
   findFundingSourceConflict,
   findInventoryLotsByNumber,
   getAdministrationStockEntries,
+  getHeldLotIds,
   writeAdministrationStockChanges,
 } from '../../shared/medication-inventory';
 import { getContainedMedication } from './common';
 
 async function resolveVaccineStockTarget(
   oystehr: Oystehr,
-  medicationAdministration: MedicationAdministration
+  medicationAdministration: MedicationAdministration,
+  heldLotIds: string[]
 ): Promise<(AdministrationStockTarget & { lot: Medication }) | undefined> {
   const status = mapFhirToOrderStatus(medicationAdministration);
   if (status !== 'administered' && status !== 'administered-partly') return undefined;
@@ -46,10 +49,12 @@ async function resolveVaccineStockTarget(
     lotNumber,
   });
   const expirationDate = vaccine?.batch?.expirationDate?.slice(0, 10);
-  const candidates =
+  const held = sameNumber.filter((lot) => lot.id && heldLotIds.includes(lot.id));
+  const matching =
     sameNumber.length === 1
       ? sameNumber
       : sameNumber.filter((lot) => lot.batch?.expirationDate?.slice(0, 10) === expirationDate);
+  const candidates = held.length === 1 ? held : matching;
   const [lot] = candidates;
   if (candidates.length !== 1 || !lot.id) return undefined;
   return { lotId: lot.id, lot, items: 1 };
@@ -93,7 +98,8 @@ async function fundingSourceWarnings(
 export async function syncVaccineStock(
   oystehr: Oystehr,
   orderId: string,
-  performerReference: string
+  performerReference: string,
+  previousLotKey?: string
 ): Promise<VaccineFundingSourceWarning[]> {
   try {
     const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
@@ -101,7 +107,12 @@ export async function syncVaccineStock(
       id: orderId,
     });
     const existing = await getAdministrationStockEntries(oystehr, orderId);
-    const target = await resolveVaccineStockTarget(oystehr, medicationAdministration);
+    const sameLotAsBefore = previousLotKey === administrationLotKey(medicationAdministration);
+    const target = await resolveVaccineStockTarget(
+      oystehr,
+      medicationAdministration,
+      sameLotAsBefore ? getHeldLotIds(existing) : []
+    );
     const written = await writeAdministrationStockChanges(oystehr, orderId, target, existing, performerReference);
     return (await Promise.all(written.map((change) => fundingSourceWarnings(oystehr, change, existing)))).flat();
   } catch (error) {

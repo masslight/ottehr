@@ -572,6 +572,57 @@ describe('vaccine stock - which lot a dose comes off', () => {
   });
 });
 
+describe('vaccine stock - a dose whose lot was corrected after it was given', () => {
+  const CORRECTED = '2027-08-31';
+  const OTHER = '2027-09-30';
+  const GIVEN = ['lot-a', -1, 'administered'];
+  const RETURNED = ['lot-a', 1, 'administration-reversed'];
+
+  const givenThenCorrected = async (otherLotExpiration: string): Promise<Store> => {
+    const store = makeStore([
+      TDAP,
+      makeLot('lot-a', 'A1'),
+      makeLot('lot-a-other', 'A1', { expirationDate: OTHER }),
+      makeLot('lot-b', 'B1'),
+    ]);
+    await placeOrder(store);
+    await administer(store);
+    for (const [lotId, expirationDate] of [
+      ['lot-a', CORRECTED],
+      ['lot-a-other', otherLotExpiration],
+    ]) {
+      const lot = store.medications.get(lotId)!;
+      store.medications.set(lotId, { ...lot, batch: { ...lot.batch, expirationDate } });
+    }
+    return store;
+  };
+
+  it.each([
+    ['no lot has the expiration date on the order any more', OTHER],
+    ['another lot with the number has the expiration date on the order', '2027-07-31'],
+  ])('keeps the dose on its lot when the order is administered again unchanged and %s', async (_case, expiration) => {
+    const store = await givenThenCorrected(expiration);
+
+    await administer(store);
+
+    expect(stockChanges(store)).toEqual([GIVEN]);
+    expect([onHand(store, 'lot-a'), onHand(store, 'lot-a-other')]).toEqual([4, 5]);
+  });
+
+  it.each([
+    ['another lot with the same number', { expDate: OTHER }, [GIVEN, RETURNED, ['lot-a-other', -1, 'administered']]],
+    ['a lot with another number', { lot: 'B1' }, [GIVEN, RETURNED, ['lot-b', -1, 'administered']]],
+    ['an expiration date that no lot with the number has', { expDate: '2029-03-31' }, [GIVEN, RETURNED]],
+    ['the corrected expiration date of its own lot', { expDate: CORRECTED }, [GIVEN]],
+  ])('follows the order when it is administered again with %s', async (_case, change, expected) => {
+    const store = await givenThenCorrected(OTHER);
+
+    await administer(store, change);
+
+    expect(stockChanges(store)).toEqual(expected);
+  });
+});
+
 describe('vaccine stock - funding-source warnings when a dose goes back', () => {
   const VFC_LOT = makeLot('lot-a', 'A1', { fundingSource: 'vfc', onHand: 1 });
   const LATER_EXPIRATION = '2028-01-31';

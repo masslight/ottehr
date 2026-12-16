@@ -335,7 +335,7 @@ async function resolveAdministrationStockTarget(
   return { lotId: lot.id, lot, ...taken };
 }
 
-const administrationLotKey = (medicationAdministration: MedicationAdministration): string => {
+export const administrationLotKey = (medicationAdministration: MedicationAdministration): string => {
   const contained = getMedicationFromMA(medicationAdministration);
   return JSON.stringify([
     getOrderCatalogMedicationId(contained),
@@ -406,6 +406,11 @@ export async function writeAdministrationStockChanges(
   return written;
 }
 
+export const getHeldLotIds = (existing: InventoryStockEntry[]): string[] =>
+  [...new Set(existing.map((entry) => entry.lotId))].filter(
+    (lotId) => existing.reduce((sum, entry) => sum + (entry.lotId === lotId ? entry.quantity : 0), 0) < 0
+  );
+
 export async function reconcileAdministrationStock(
   oystehr: Oystehr,
   medicationAdministration: MedicationAdministration,
@@ -421,9 +426,7 @@ export async function reconcileAdministrationStock(
     previous !== undefined &&
     !getOrderInventoryLotId(getMedicationFromMA(previous)) &&
     !getOrderInventoryLotId(getMedicationFromMA(medicationAdministration));
-  const heldLotIds = [...new Set(existing.map((entry) => entry.lotId))].filter(
-    (lotId) => existing.reduce((sum, entry) => sum + (entry.lotId === lotId ? entry.quantity : 0), 0) < 0
-  );
+  const heldLotIds = getHeldLotIds(existing);
   const target = await resolveAdministrationStockTarget(
     oystehr,
     medicationAdministration,

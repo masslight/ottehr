@@ -35,6 +35,7 @@ import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
+import { administrationLotKey } from '../../../shared/medication-inventory';
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -117,6 +118,7 @@ export async function administerImmunizationOrder(
       resource.resourceType === 'RelatedPerson' && resource.id === CONTAINED_EMERGENCY_CONTACT_ID
   );
 
+  const previousLotKey = administrationLotKey(medicationAdministration);
   await updateOrderDetails(medicationAdministration, details, oystehr);
 
   medicationAdministration.status = mapOrderStatusToFhir(type);
@@ -208,7 +210,12 @@ export async function administerImmunizationOrder(
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
 
-  const fundingSourceWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`);
+  const fundingSourceWarnings = await syncVaccineStock(
+    oystehr,
+    orderId,
+    `Practitioner/${userPractitioner.id}`,
+    previousLotKey
+  );
 
   // Add CPT codes to chart data (assessment) on administration
   if (['administered', 'administered-partly'].includes(input.type)) {
