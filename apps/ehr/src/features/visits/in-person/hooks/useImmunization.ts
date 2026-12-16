@@ -1,5 +1,6 @@
 import { useMutation, UseMutationResult, useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import { getInHouseMedications } from 'src/api/api';
+import { INVENTORY_LOTS_ON_HAND_QUERY_KEY } from 'src/features/admin/inventory/inventory.queries';
 import { catalogOrderVaccines } from 'src/features/immunization/components/immunizationForm';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
@@ -61,10 +62,13 @@ export const useAdministerImmunizationOrder = (): UseMutationResult<
       return chooseJson(response);
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: [GET_IMMUNIZATION_ORDERS_KEY],
-        exact: false,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: [GET_IMMUNIZATION_ORDERS_KEY],
+          exact: false,
+        }),
+        queryClient.invalidateQueries({ queryKey: [INVENTORY_LOTS_ON_HAND_QUERY_KEY] }),
+      ]);
     },
   });
 };
@@ -109,6 +113,7 @@ export const useCancelImmunizationOrder = (
           queryKey: [GET_IMMUNIZATION_ORDERS_KEY],
           exact: false,
         }),
+        queryClient.invalidateQueries({ queryKey: [INVENTORY_LOTS_ON_HAND_QUERY_KEY] }),
         invalidateChartSections(queryClient, encounterId, ['assessment']),
       ]);
     },
