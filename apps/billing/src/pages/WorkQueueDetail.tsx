@@ -5,7 +5,11 @@ import { ReactElement, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { otherColors } from 'utils/lib/theme/billing-palette';
-import { ClaimsListViewConfig, isSameClaimsListView } from 'utils/lib/types/data/billing/claims-list-view.schemas';
+import {
+  ClaimsListViewConfig,
+  isSameClaimsListView,
+  toClaimsListFiltersV2,
+} from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { WorkQueue } from 'utils/lib/types/data/billing/work-queue.schemas';
 import { getBillingWorkQueue, saveBillingWorkQueue } from '../api/api';
 import { DeleteWorkQueueDialog } from '../components/work-queue/DeleteWorkQueueDialog';
@@ -54,7 +58,7 @@ export default function WorkQueueDetail(): ReactElement {
       const { queue } = await getBillingWorkQueue(oystehrZambda, { queueId: id });
       setSaved(queue);
       setDetails(detailsOf(queue));
-      setView({ filters: queue.filters, layout: queue.layout });
+      setView({ filters: toClaimsListFiltersV2(queue.filters), layout: queue.layout });
     } catch (err) {
       setLoadError(getApiError({ error: err, defaultError: 'Failed to load the work queue' }));
     } finally {

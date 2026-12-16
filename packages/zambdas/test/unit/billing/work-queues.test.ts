@@ -51,6 +51,16 @@ describe('work queue serialization', () => {
     expect(listToWorkQueues(list)).toEqual([queue('q-1')]);
   });
 
+  it('round-trips a queue saved with V2 filters, in that shape', () => {
+    const filters = {
+      searchText: 'Smith',
+      filters: [{ field: 'claimBalance' as const, op: 'gt' as const, value: 0 }],
+    };
+    const list = withWorkQueue(undefined, queue('q-1', { filters }));
+
+    expect(listToWorkQueues(list)[0].filters).toEqual(filters);
+  });
+
   it("keeps the queue's column choice, even for a column since removed from the claims list", () => {
     const layout = { columnVisibility: { claimId: true, payerId: false, retiredColumn: true } };
     const list = withWorkQueue(undefined, queue('q-1', { layout }));
@@ -295,6 +305,17 @@ describe('get-billing-work-queues summaries', () => {
         { name: '_sort', value: '_id' },
       ])
     );
+  });
+
+  it('counts a queue saved with V2 filters by its conditions', async () => {
+    search.mockResolvedValue(bundle([claim('c-1', 500), claim('c-2', 50)]));
+
+    const summary = await summarizeWorkQueue(
+      oystehr,
+      queue('q-1', { filters: { filters: [{ field: 'billed', op: 'gte', value: 100 }] } })
+    );
+
+    expect(summary).toMatchObject({ claimCount: 1, charged: 500, incomplete: false });
   });
 
   it('flags figures that are lower bounds', async () => {

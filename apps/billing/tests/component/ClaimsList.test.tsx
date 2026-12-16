@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { UserEvent } from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
@@ -8,7 +8,7 @@ import { AR_STAGE, emptyClaimStatusValues } from 'utils/lib/types/data/billing/c
 import { CLAIMS_LIST_COLUMNS_BY_ID, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
 import { shownClaimsListColumnIds } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import ClaimsList from '../../src/pages/ClaimsList';
+import ClaimsList, { ClaimsListView } from '../../src/pages/ClaimsList';
 import { findRowCheckboxFor, rowCheckboxFor, sortButton } from './dataTableQueries';
 
 const {
@@ -20,6 +20,8 @@ const {
   pollExportTaskMock,
   downloadTextFileMock,
   searchBillingPatientsMock,
+  searchBillingPayersMock,
+  searchBillingProvidersMock,
   searchBillingServicesMock,
   checkBillingNioInvoiceMock,
   searchBillingTagsMock,
@@ -34,6 +36,8 @@ const {
   pollExportTaskMock: vi.fn(),
   downloadTextFileMock: vi.fn(),
   searchBillingPatientsMock: vi.fn().mockResolvedValue({ patients: [] }),
+  searchBillingPayersMock: vi.fn().mockResolvedValue({ payers: [] }),
+  searchBillingProvidersMock: vi.fn().mockResolvedValue({ providers: [] }),
   searchBillingServicesMock: vi.fn().mockResolvedValue({ services: [] }),
   checkBillingNioInvoiceMock: vi.fn(),
   searchBillingTagsMock: vi.fn().mockResolvedValue({ tags: [] }),
@@ -48,9 +52,11 @@ vi.mock('../../src/api/api', () => ({
   getBillingClaimsExportStatus: getBillingClaimsExportStatusMock,
   searchBillingNonInsuranceOrgs: searchBillingNonInsuranceOrgsMock,
   searchBillingPatients: searchBillingPatientsMock,
-  searchBillingPayers: vi.fn().mockResolvedValue({ payers: [] }),
+  searchBillingPayers: searchBillingPayersMock,
   searchBillingCustomInsuranceOrgs: vi.fn().mockResolvedValue({ organizations: [] }),
-  // Preloaded on mount — without this export the load explodes after the test body has finished.
+  searchBillingProviders: searchBillingProvidersMock,
+  searchBillingServiceFacilities: vi.fn().mockResolvedValue({ facilities: [] }),
+  searchBillingDiagnosisCodes: vi.fn().mockResolvedValue({ codes: [] }),
   searchBillingServices: searchBillingServicesMock,
   searchBillingTags: searchBillingTagsMock,
   checkBillingNioInvoice: checkBillingNioInvoiceMock,
@@ -147,7 +153,7 @@ const makeRow = (
   tags: [],
 });
 
-function renderList(): void {
+function renderList(list: ReactNode = <ClaimsList />): void {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
@@ -157,9 +163,7 @@ function renderList(): void {
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <ClaimsList />
-      </MemoryRouter>
+      <MemoryRouter>{list}</MemoryRouter>
     </QueryClientProvider>
   );
 }
@@ -172,6 +176,36 @@ const FILTERS_STORAGE_KEY = 'billing.claimsListFilters';
 beforeEach(() => {
   sessionStorage.clear();
 });
+
+const storedView = (view: object = {}): string =>
+  JSON.stringify({ searchText: '', filterBar: [], paginationModel: { page: 0, pageSize: 25 }, ...view });
+
+const readStored = (): Record<string, unknown> => JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
+
+// The filter bar's chips read "<Filter>: All" until set, then "<Filter> <condition> <values>".
+const chipTexts = (): string[] => screen.getAllByTestId(/^filter-chip-/).map((chip) => chip.textContent ?? '');
+
+const openFilter = async (field: string): Promise<void> => {
+  fireEvent.click(await screen.findByTestId(`filter-chip-${field}`));
+  await screen.findByRole('button', { name: 'Apply' });
+};
+
+// Adds a filter from the picker, which opens its editor.
+const addFilter = async (user: UserEvent, label: string): Promise<void> => {
+  await user.click(await screen.findByTestId('add-filter'));
+  // The option also says when the filter is on the bar already ("Billed on bar").
+  await user.click(await screen.findByRole('option', { name: (name) => name.replace(/ ?on bar.*$/, '') === label }));
+  await screen.findByRole('button', { name: 'Apply' });
+};
+
+const applyFilter = (user: UserEvent): Promise<void> => user.click(screen.getByRole('button', { name: 'Apply' }));
+
+const expectLastSearch = (filters: unknown[]): Promise<void> =>
+  waitFor(() => expect(searchBillingClaimsMock).toHaveBeenLastCalledWith({}, expect.objectContaining({ filters })));
+
+// Generous timeout: the options wait on a 300ms debounce, slow enough to flake at 1s.
+const findOption = (name: string | RegExp): Promise<HTMLElement> =>
+  screen.findByRole('option', { name }, { timeout: 5000 });
 
 describe('ClaimsList — submit claims', () => {
   beforeEach(() => {
@@ -512,7 +546,7 @@ describe('ClaimsList — export', () => {
     await waitFor(() =>
       expect(exportBillingClaimsMock).toHaveBeenCalledWith(
         {},
-        { searchText: 'Smith', columns: shownClaimsListColumnIds({}) }
+        { searchText: 'Smith', filters: [], columns: shownClaimsListColumnIds({}) }
       )
     );
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('offset');
@@ -679,22 +713,18 @@ describe('ClaimsList — persisted filters', () => {
     searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
   });
 
-  it('restores filters saved from a previous visit and searches with them right away', async () => {
+  it('restores the bar saved from a previous visit, unset chips included, and searches with it right away', async () => {
+    const payer = { field: 'payer', op: 'noneOf', values: [{ id: 'PAY1', label: 'Acme Payer' }] };
+    const billed = { field: 'billed', op: 'gte', value: 100 };
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      JSON.stringify({
+      storedView({
         searchText: 'Jones',
-        arStageFilter: [AR_STAGE.insurancePayer],
-        statusFilter: ['submitted'],
-        tagFilter: [],
-        createdFrom: '2026-01-01',
-        createdTo: '2026-01-31',
-        serviceDateFrom: '2026-02-01',
-        serviceDateTo: '2026-02-15',
-        selectedPayers: [{ id: 'payer-rcm-1', name: 'Acme Payer', payerId: 'PAY1' }],
-        selectedPatients: [{ id: 'patient-1', name: 'Jones, Alex' }],
-        typeFilter: ['professional'],
-        selectedServices: [{ name: 'Office Visit' }],
+        filterBar: [
+          { field: 'payer', condition: payer },
+          { field: 'tag', condition: null },
+          { field: 'billed', condition: billed },
+        ],
         paginationModel: { page: 2, pageSize: 50 },
       })
     );
@@ -704,95 +734,33 @@ describe('ClaimsList — persisted filters', () => {
     await waitFor(() =>
       expect(searchBillingClaimsMock).toHaveBeenCalledWith(
         {},
-        expect.objectContaining({
-          searchText: 'Jones',
-          arStage: [AR_STAGE.insurancePayer],
-          status: ['submitted'],
-          createdFrom: '2026-01-01',
-          createdTo: '2026-01-31',
-          serviceDateFrom: '2026-02-01',
-          serviceDateTo: '2026-02-15',
-          payerId: ['PAY1'],
-          patientId: ['patient-1'],
-          type: ['professional'],
-          service: ['Office Visit'],
-          pageSize: 50,
-          offset: 100,
-        })
+        { searchText: 'Jones', filters: [payer, billed], pageSize: 50, offset: 100 }
       )
     );
-
-    // The restored search text is reflected in the input, not just sent to the backend.
     expect(await screen.findByPlaceholderText(/Search by patient name/)).toHaveValue('Jones');
+    expect(chipTexts()).toEqual(['Payer does not include Acme Payer', 'Tags: All', 'Billed ≥ $100']);
   });
 
-  it('never restores the patient PHI fields that were stripped before persisting', async () => {
+  it('ignores filters saved in the shape the old filter bar used', async () => {
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchText: '',
-        arStageFilter: [],
-        statusFilter: [],
-        tagFilter: [],
-        createdFrom: '',
-        createdTo: '',
-        serviceDateFrom: '',
-        serviceDateTo: '',
-        selectedPayers: [],
-        selectedPatients: [{ id: 'patient-1', name: 'Jones, Alex' }],
-        typeFilter: [],
-        selectedServices: [],
-        paginationModel: { page: 0, pageSize: 25 },
-      })
+      JSON.stringify({ searchText: 'Jones', arStageFilter: ['patient-ar'], paginationModel: { page: 2, pageSize: 50 } })
     );
 
     renderList();
 
     await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ patientId: ['patient-1'] }))
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, { filters: [], pageSize: 25, offset: 0 })
     );
-    // Only id/name are ever written for the patient filter — dob, address, gender, and clinical
-    // IDs never round-trip through sessionStorage even though the live selection carries them.
-    expect(screen.getByText('Jones, Alex')).toBeInTheDocument();
-  });
-
-  it('ignores filters saved in the old single-value shape', async () => {
-    sessionStorage.setItem(
-      FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchText: 'Jones',
-        arStageFilter: AR_STAGE.insurancePayer,
-        statusFilter: 'submitted',
-        tagFilter: '',
-        createdFrom: '',
-        createdTo: '',
-        serviceDateFrom: '',
-        serviceDateTo: '',
-        selectedPayer: null,
-        selectedPatient: { id: 'patient-1', name: 'Jones, Alex' },
-        typeFilter: 'professional',
-        selectedService: null,
-        paginationModel: { page: 2, pageSize: 50 },
-      })
-    );
-
-    renderList();
-
-    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, { pageSize: 25, offset: 0 }));
     expect(await screen.findByPlaceholderText(/Search by patient name/)).toHaveValue('');
   });
 
-  it("saves the current filters to sessionStorage as they're changed, so a later visit can restore them", async () => {
+  it("saves the search text to sessionStorage as it's changed", async () => {
     renderList();
-    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
 
-    const search = await screen.findByPlaceholderText(/Search by patient name/);
-    fireEvent.change(search, { target: { value: 'Smith' } });
+    fireEvent.change(await screen.findByPlaceholderText(/Search by patient name/), { target: { value: 'Smith' } });
 
-    await waitFor(() => {
-      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
-      expect(stored.searchText).toBe('Smith');
-    });
+    await waitFor(() => expect(readStored().searchText).toBe('Smith'));
   });
 
   it('persists only id/name for a selected patient, stripping PHI like dob and address', async () => {
@@ -811,42 +779,20 @@ describe('ClaimsList — persisted filters', () => {
         },
       ],
     });
+    const user = userEvent.setup();
     renderList();
-    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
 
-    const patientCombobox = await screen.findByRole('combobox', { name: 'Patient' });
-    fireEvent.mouseDown(patientCombobox);
-    // Generous timeout: the option waits on a 300ms-debounced fetch, slow enough to flake at 1s.
-    fireEvent.click(await screen.findByRole('option', { name: 'Jones, Alex' }, { timeout: 5000 }));
+    await addFilter(user, 'Patient');
+    await user.click(await findOption('Jones, Alex'));
+    await applyFilter(user);
 
-    await waitFor(() => {
-      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
-      // Only id/name round-trip through sessionStorage — dob, address, gender, and clinical IDs
-      // from the selected option never get written.
-      expect(stored.selectedPatients).toEqual([{ id: 'patient-1', name: 'Jones, Alex' }]);
-    });
+    const condition = { field: 'patient', op: 'anyOf', values: [{ id: 'patient-1', label: 'Jones, Alex' }] };
+    await expectLastSearch([condition]);
+    await waitFor(() => expect(readStored().filterBar).toContainEqual({ field: 'patient', condition }));
   });
 });
 
 describe('ClaimsList — columns', () => {
-  const storedView = (layout: object): string =>
-    JSON.stringify({
-      searchText: '',
-      arStageFilter: [],
-      statusFilter: [],
-      tagFilter: [],
-      createdFrom: '',
-      createdTo: '',
-      serviceDateFrom: '',
-      serviceDateTo: '',
-      selectedPayers: [],
-      selectedPatients: [],
-      typeFilter: [],
-      selectedServices: [],
-      paginationModel: { page: 0, pageSize: 25 },
-      layout,
-    });
-
   // the column headers' labels, left to right, without the row-selection column's empty header
   const headers = (): string[] =>
     screen
@@ -859,7 +805,7 @@ describe('ClaimsList — columns', () => {
     return screen.findByRole('dialog', { name: 'Columns' });
   };
 
-  const storedLayout = (): unknown => JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}').layout;
+  const storedLayout = (): unknown => readStored().layout;
 
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
@@ -901,7 +847,9 @@ describe('ClaimsList — columns', () => {
   it('restores the columns chosen earlier in the session, and exports exactly the columns on screen', async () => {
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      storedView({ columnOrder: ['billed', 'patientName'], columnVisibility: { claimId: true, payerId: false } })
+      storedView({
+        layout: { columnOrder: ['billed', 'patientName'], columnVisibility: { claimId: true, payerId: false } },
+      })
     );
     exportBillingClaimsMock.mockResolvedValue({ taskId: 'task-1' });
     pollExportTaskMock.mockResolvedValue({ status: 'failed', error: 'Export failed' });
@@ -918,7 +866,10 @@ describe('ClaimsList — columns', () => {
   });
 
   it('stops sorting by a column once the list no longer shows it', async () => {
-    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ sort: { field: 'billed', direction: 'desc' } }));
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ layout: { sort: { field: 'billed', direction: 'desc' } } })
+    );
     renderList();
     await waitFor(() =>
       expect(searchBillingClaimsMock).toHaveBeenCalledWith(
@@ -948,7 +899,7 @@ describe('ClaimsList — columns', () => {
   it('starts unsorted when the kept layout sorts by a column it hides', async () => {
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      storedView({ columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } })
+      storedView({ layout: { columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } } })
     );
     renderList();
 
@@ -960,9 +911,9 @@ describe('ClaimsList — columns', () => {
   it('falls back to the default layout when the kept one does not read back, keeping the filters', async () => {
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        ...JSON.parse(storedView({ columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } })),
+      storedView({
         searchText: 'Smith',
+        layout: { columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } },
       })
     );
     renderList();
@@ -977,111 +928,6 @@ describe('ClaimsList — columns', () => {
     const dialog = await openColumns();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
-  });
-});
-
-describe('ClaimsList — service filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    // Like search-billing-services: the whole registry with no name, else an exact code match only.
-    const services = [{ name: 'urgent-care' }, { name: 'workers-comp' }];
-    searchBillingServicesMock.mockReset();
-    searchBillingServicesMock.mockImplementation((_client: unknown, params: { name?: string }) =>
-      Promise.resolve({ services: params.name ? services.filter((s) => s.name === params.name) : services })
-    );
-  });
-
-  it('finds a service by typing part of its name, and filters claims by its code', async () => {
-    const user = userEvent.setup();
-    renderList();
-    const input = await screen.findByRole('combobox', { name: 'Service' });
-
-    await user.type(input, 'work');
-    const option = await screen.findByRole('option', { name: 'Workers Comp' }, { timeout: 5000 });
-    expect(screen.queryByRole('option', { name: 'Urgent Care' })).not.toBeInTheDocument();
-    await user.click(option);
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ service: ['workers-comp'] })
-      )
-    );
-    await waitFor(() => {
-      const stored = JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}');
-      expect(stored.selectedServices).toEqual([{ name: 'workers-comp' }]);
-    });
-  });
-  it('retries loading the services when the filter opens after a failed load', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      searchBillingServicesMock.mockRejectedValueOnce(new Error('services unavailable'));
-      renderList();
-      const input = await screen.findByRole('combobox', { name: 'Service' });
-      await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Failed to load services:', expect.any(Error)));
-
-      fireEvent.mouseDown(input);
-      expect(await screen.findByRole('option', { name: 'Workers Comp' })).toBeInTheDocument();
-      expect(searchBillingServicesMock).toHaveBeenCalledTimes(2);
-    } finally {
-      consoleError.mockRestore();
-    }
-  });
-});
-
-describe('ClaimsList — non-insurance organization filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingNonInsuranceOrgsMock.mockReset();
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({ organizations: [] });
-  });
-
-  it('filters claims by the selected non-insurance organization', async () => {
-    const NIO_ID = '5b0261af-71c6-4f7e-9a51-e0d16a468980';
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({
-      organizations: [{ id: NIO_ID, name: 'FedEx', employer: true, active: true, contacts: [], covers: [] }],
-    });
-    renderList();
-
-    const input = await screen.findByLabelText('Non-insurance Organization');
-    fireEvent.mouseDown(input);
-    // Generous timeout: the option waits on a 300ms-debounced fetch, slow enough to flake at 1s.
-    fireEvent.click(await screen.findByRole('option', { name: 'FedEx' }, { timeout: 5000 }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ nonInsurancePayerId: [NIO_ID] })
-      )
-    );
-  });
-
-  it('filters claims by several non-insurance organizations at once', async () => {
-    const FEDEX_ID = '5b0261af-71c6-4f7e-9a51-e0d16a468980';
-    const UPS_ID = '7c1372b0-82d7-4a8f-8b62-f1e27b579a91';
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingNonInsuranceOrgsMock.mockResolvedValue({
-      organizations: [
-        { id: FEDEX_ID, name: 'FedEx', employer: true, active: true, contacts: [], covers: [] },
-        { id: UPS_ID, name: 'UPS', employer: true, active: true, contacts: [], covers: [] },
-      ],
-    });
-    renderList();
-
-    const input = await screen.findByLabelText('Non-insurance Organization');
-    fireEvent.mouseDown(input);
-    fireEvent.click(await screen.findByRole('option', { name: 'FedEx' }, { timeout: 5000 }));
-    // The list stays open after a pick, so a second option can be chosen right away.
-    fireEvent.click(await screen.findByRole('option', { name: 'UPS' }, { timeout: 5000 }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ nonInsurancePayerId: [FEDEX_ID, UPS_ID] })
-      )
-    );
   });
 });
 
@@ -1112,210 +958,333 @@ describe('ClaimsList — sorting', () => {
   });
 });
 
-describe('ClaimsList — tag filter', () => {
+describe('ClaimsList — filter bar', () => {
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
     searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-    searchBillingTagsMock.mockResolvedValue({
-      tags: [
-        { id: 't-1', name: 'needs-review' },
-        { id: 't-2', name: 'urgent' },
-        { id: 't-3', name: 'on-hold' },
+  });
+
+  it('starts with the default filters, none of them set', async () => {
+    renderList();
+
+    await expectLastSearch([]);
+    expect(chipTexts()).toEqual(['AR Stage: All', 'Status: All', 'Service: All', 'Service Date: All', 'Payer: All']);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('searches once per applied edit, not per choice', async () => {
+    const user = userEvent.setup();
+    renderList();
+    await expectLastSearch([]);
+    const searches = searchBillingClaimsMock.mock.calls.length;
+
+    await openFilter('arStage');
+    await user.click(screen.getByRole('option', { name: 'Patient AR' }));
+    await user.click(screen.getByRole('option', { name: 'Insurance Payer AR' }));
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches);
+    await applyFilter(user);
+
+    await expectLastSearch([
+      {
+        field: 'arStage',
+        op: 'anyOf',
+        values: [
+          { id: AR_STAGE.patient, label: 'Patient AR' },
+          { id: AR_STAGE.insurancePayer, label: 'Insurance Payer AR' },
+        ],
+      },
+    ]);
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches + 1);
+    expect(chipTexts()[0]).toBe('AR Stage includes any of Patient AR, Insurance Payer AR');
+  });
+
+  it('discards the edit on Escape', async () => {
+    const user = userEvent.setup();
+    renderList();
+    await expectLastSearch([]);
+
+    await openFilter('arStage');
+    await user.click(screen.getByRole('option', { name: 'Patient AR' }));
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+    expect(chipTexts()[0]).toBe('AR Stage: All');
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers "includes all of" only where a claim can have several values', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await openFilter('payer');
+    expect(screen.getByRole('button', { name: 'does not include' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'includes all of' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+
+    await addFilter(user, 'Tags');
+    expect(screen.getByRole('button', { name: 'includes all of' })).toBeInTheDocument();
+  });
+
+  it('takes the same filter twice, for a range of amounts', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await addFilter(user, 'Billed');
+    await user.type(screen.getByRole('textbox', { name: 'Billed amount' }), '1,00{Enter}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+    await addFilter(user, 'Billed');
+    await user.click(screen.getByRole('button', { name: 'is less than' }));
+    await user.type(screen.getByRole('textbox', { name: 'Billed amount' }), '500.50');
+    await applyFilter(user);
+
+    await expectLastSearch([
+      { field: 'billed', op: 'gte', value: 100 },
+      { field: 'billed', op: 'lt', value: 500.5 },
+    ]);
+    expect(chipTexts().slice(-2)).toEqual(['Billed ≥ $100', 'Billed < $500.50']);
+  });
+
+  it('finds payers by name on the server and filters by their payer id', async () => {
+    searchBillingPayersMock.mockImplementation((_client: unknown, { name }: { name?: string }) =>
+      Promise.resolve({ payers: name ? [{ id: 'org-1', name: 'Aetna', payerId: '60054' }] : [] })
+    );
+    const user = userEvent.setup();
+    renderList();
+
+    await openFilter('payer');
+    await user.type(screen.getByRole('combobox', { name: 'Payer values' }), 'aet');
+    await user.click(await findOption('Aetna (60054)'));
+    await applyFilter(user);
+
+    await expectLastSearch([{ field: 'payer', op: 'anyOf', values: [{ id: '60054', label: 'Aetna' }] }]);
+  });
+
+  it('does not let a payer be typed in, as the search needs one from the list', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await openFilter('payer');
+    await user.type(screen.getByRole('combobox', { name: 'Payer values' }), 'nobody{Enter}');
+    await applyFilter(user);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+    expect(chipTexts()).toContain('Payer: All');
+  });
+
+  it('filters by a provider name, picked or typed', async () => {
+    searchBillingProvidersMock.mockResolvedValue({
+      providers: [{ id: 'pr-1', kind: 'individual', name: 'Smith, Ann' }],
+    });
+    const user = userEvent.setup();
+    renderList();
+
+    await addFilter(user, 'Rendering Provider');
+    await user.click(await findOption('Smith, Ann'));
+    await user.type(screen.getByRole('combobox', { name: 'Rendering Provider values' }), 'jon');
+    await user.click(await findOption(/Add “jon”/));
+    await applyFilter(user);
+
+    // By name only: the claim holds its own copy of the provider.
+    await expectLastSearch([
+      { field: 'renderingProvider', op: 'anyOf', values: [{ label: 'Smith, Ann' }, { label: 'jon' }] },
+    ]);
+    expect(searchBillingProvidersMock).toHaveBeenCalledWith({}, { providerType: 'rendering' });
+  });
+
+  it('takes codes typed, pasted, and left in the box when Apply is clicked', async () => {
+    const user = userEvent.setup();
+    renderList();
+
+    await addFilter(user, 'NDC Code');
+    const input = screen.getByRole('combobox', { name: 'NDC Code values' });
+    await user.type(input, '111{Enter}');
+    await user.click(input);
+    await user.paste('222, 333');
+    await user.type(input, '444');
+    await applyFilter(user);
+
+    await expectLastSearch([
+      {
+        field: 'ndcCode',
+        op: 'anyOf',
+        values: ['111', '222', '333', '444'].map((code) => ({ id: code, label: code })),
+      },
+    ]);
+    expect(chipTexts()).toContain('NDC Code includes any of 111, 222 +2');
+  });
+
+  it('suggests CPT codes, and takes the code typed over a longer match', async () => {
+    searchBillingProcedureCodesMock.mockResolvedValue({
+      codes: [
+        { code: '99211', display: 'Office visit, minimal' },
+        { code: '9921', display: 'Made-up code' },
       ],
     });
-  });
-
-  afterEach(() => {
-    searchBillingTagsMock.mockResolvedValue({ tags: [] });
-  });
-
-  it('searches for claims with some tags and without others', async () => {
     const user = userEvent.setup();
     renderList();
 
-    const tagsField = await screen.findByLabelText('Tags');
-    await waitFor(() => expect(tagsField).not.toBeDisabled());
-    await user.click(tagsField);
+    await addFilter(user, 'CPT/HCPCS Code');
+    await user.type(screen.getByRole('combobox', { name: 'CPT/HCPCS Code values' }), '9921');
+    await findOption('9921 — Made-up code');
+    await user.keyboard('{Enter}');
+    await applyFilter(user);
 
-    await user.click(await screen.findByLabelText('Include'));
-    await user.click(await screen.findByRole('option', { name: 'needs-review' }));
-    await user.click(screen.getByLabelText('Exclude'));
-    // A tag already included isn't offered for exclusion.
-    expect(screen.queryByRole('option', { name: 'needs-review' })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole('option', { name: 'on-hold' }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
-        {},
-        expect.objectContaining({ tag: ['needs-review'], excludeTag: ['on-hold'] })
-      )
-    );
-    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('tagMatch');
-    expect(tagsField).toHaveValue('needs-review; not on-hold');
+    await expectLastSearch([{ field: 'cptCode', op: 'anyOf', values: [{ id: '9921', label: '9921' }] }]);
   });
 
-  it('restores kept include, all-match and exclude tag filters', async () => {
+  it('finds a service by its displayed name and filters by its code, retrying a load that failed', async () => {
+    searchBillingServicesMock
+      .mockReset()
+      .mockRejectedValueOnce(new Error('services unavailable'))
+      .mockResolvedValue({ services: [{ name: 'urgent-care' }, { name: 'workers-comp' }] });
+    const user = userEvent.setup();
+    renderList();
+
+    await openFilter('service');
+    expect(await screen.findByText(/Couldn’t load the options/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+
+    await openFilter('service');
+    await user.type(screen.getByRole('combobox', { name: 'Service values' }), 'work');
+    await user.click(await findOption('Workers Comp'));
+    expect(screen.queryByRole('option', { name: 'Urgent Care' })).not.toBeInTheDocument();
+    await applyFilter(user);
+
+    await expectLastSearch([
+      { field: 'service', op: 'anyOf', values: [{ id: 'workers-comp', label: 'Workers Comp' }] },
+    ]);
+  });
+
+  it('adding and removing an unset filter does not search, removing a set one does', async () => {
+    const user = userEvent.setup();
+    const billed = { field: 'billed', condition: { field: 'billed', op: 'gte', value: 100 } };
+    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ filterBar: [billed] }));
+    renderList();
+    await expectLastSearch([billed.condition]);
+
+    await addFilter(user, 'Allowed');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument());
+    await user.click(within(screen.getByTestId('filter-chip-allowed')).getByTestId('CancelIcon'));
+    expect(screen.queryByTestId('filter-chip-allowed')).not.toBeInTheDocument();
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(1);
+
+    await user.click(within(screen.getByTestId('filter-chip-billed')).getByTestId('CancelIcon'));
+    await expectLastSearch([]);
+  });
+
+  it('clears the search text and every filter, keeping the chips', async () => {
+    const user = userEvent.setup();
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchText: '',
-        arStageFilter: [],
-        statusFilter: [],
-        tagFilter: ['needs-review', 'urgent'],
-        tagMatch: 'all',
-        excludeTagFilter: ['on-hold'],
-        createdFrom: '',
-        createdTo: '',
-        serviceDateFrom: '',
-        serviceDateTo: '',
-        selectedPayers: [],
-        selectedPatients: [],
-        typeFilter: [],
-        selectedServices: [],
-        paginationModel: { page: 0, pageSize: 25 },
+      storedView({
+        searchText: 'Jones',
+        filterBar: [{ field: 'billed', condition: { field: 'billed', op: 'gte', value: 100 } }],
       })
     );
-
     renderList();
 
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        {},
-        expect.objectContaining({ tag: ['needs-review', 'urgent'], tagMatch: 'all', excludeTag: ['on-hold'] })
-      )
-    );
-    expect(await screen.findByLabelText('Tags')).toHaveValue('needs-review and urgent; not on-hold');
-  });
-});
-
-describe('ClaimsList — service line filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-  });
-
-  it('searches for claims by CPT code, modifier and place of service', async () => {
-    const user = userEvent.setup();
-    renderList();
-
-    const linesField = await screen.findByLabelText('Service Lines');
-    await user.click(linesField);
-
-    await user.type(await screen.findByLabelText('CPT / HCPCS codes'), '99213{Enter}');
-    await user.type(screen.getByLabelText('Modifiers'), '25{Enter}');
-    await user.click(screen.getByLabelText('Places of service'));
-    await user.click(await screen.findByRole('option', { name: /^11 - / }));
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
 
     await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(
-        {},
-        expect.objectContaining({ cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })
-      )
+      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith({}, { filters: [], pageSize: 25, offset: 0 })
     );
-    expect(linesField).toHaveValue('CPT 99213; Mod 25; POS 11');
+    expect(chipTexts()).toEqual(['Billed: All']);
+    expect(screen.getByPlaceholderText(/Search by patient name/)).toHaveValue('');
   });
 
-  it('keeps the newest CPT suggestions when an older lookup answers last', async () => {
-    let answerOlder: (value: { codes: { code: string; display: string }[] }) => void = () => undefined;
-    searchBillingProcedureCodesMock
+  it('keeps the latest search when an older one answers last', async () => {
+    let answerOlder: (value: unknown) => void = () => undefined;
+    searchBillingClaimsMock
+      .mockReset()
       .mockImplementationOnce(() => new Promise((resolve) => (answerOlder = resolve)))
-      .mockResolvedValueOnce({ codes: [{ code: '99214', display: 'Office visit, moderate' }] });
+      .mockResolvedValue({ claims: [makeRow('c-new', 'Newer Patient', AR_STAGE.patient)], total: 1 });
     const user = userEvent.setup();
     renderList();
 
-    await user.click(await screen.findByLabelText('Service Lines'));
-    const cptInput = await screen.findByLabelText('CPT / HCPCS codes');
-    await user.type(cptInput, '992');
-    await waitFor(() => expect(searchBillingProcedureCodesMock).toHaveBeenCalledWith({}, { query: '992' }));
-    await user.type(cptInput, '14');
-    expect(await screen.findByRole('option', { name: /99214/ })).toBeInTheDocument();
+    await openFilter('arStage');
+    await user.click(screen.getByRole('option', { name: 'Patient AR' }));
+    await applyFilter(user);
+    expect(await screen.findByText('Newer Patient')).toBeInTheDocument();
+    await act(async () => answerOlder({ claims: [makeRow('c-old', 'Older Patient', AR_STAGE.patient)], total: 1 }));
 
-    await act(async () => answerOlder({ codes: [{ code: '99213', display: 'Office visit, low' }] }));
-
-    expect(screen.getByRole('option', { name: /99214/ })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /99213/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Newer Patient')).toBeInTheDocument();
+    expect(screen.queryByText('Older Patient')).not.toBeInTheDocument();
   });
 
-  it('restores kept service line filters', async () => {
-    sessionStorage.setItem(
-      FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchText: '',
-        arStageFilter: [],
-        statusFilter: [],
-        tagFilter: [],
-        createdFrom: '',
-        createdTo: '',
-        serviceDateFrom: '',
-        serviceDateTo: '',
-        selectedPayers: [],
-        selectedPatients: [],
-        typeFilter: [],
-        selectedServices: [],
-        cptCodeFilter: ['99213', '99214'],
-        modifierFilter: ['25'],
-        placeOfServiceFilter: ['20'],
-        paginationModel: { page: 0, pageSize: 25 },
-      })
-    );
-
-    renderList();
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
-        {},
-        expect.objectContaining({ cptCode: ['99213', '99214'], modifier: ['25'], placeOfService: ['20'] })
-      )
-    );
-    expect(await screen.findByLabelText('Service Lines')).toHaveValue('CPT 99213, 99214; Mod 25; POS 20');
-  });
-});
-
-describe('ClaimsList — plan type filter', () => {
-  beforeEach(() => {
-    searchBillingClaimsMock.mockReset();
-    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
-  });
-
-  it('searches for claims by the plan type of their primary coverage', async () => {
+  it('takes an open-ended date range, and will not apply a backwards one', async () => {
     const user = userEvent.setup();
-    renderList();
-
-    await user.click(await screen.findByLabelText('Plan Type'));
-    await user.click(await screen.findByRole('option', { name: 'PPO' }));
-    await user.click(await screen.findByRole('option', { name: 'Medicaid' }));
-
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenLastCalledWith({}, expect.objectContaining({ planType: ['12', 'MC'] }))
-    );
-  });
-
-  it('restores a kept plan type filter', async () => {
     sessionStorage.setItem(
       FILTERS_STORAGE_KEY,
-      JSON.stringify({
-        searchText: '',
-        arStageFilter: [],
-        statusFilter: [],
-        tagFilter: [],
-        planTypeFilter: ['HM'],
-        createdFrom: '',
-        createdTo: '',
-        serviceDateFrom: '',
-        serviceDateTo: '',
-        selectedPayers: [],
-        selectedPatients: [],
-        typeFilter: [],
-        selectedServices: [],
-        paginationModel: { page: 0, pageSize: 25 },
+      storedView({
+        filterBar: [
+          {
+            field: 'serviceDate',
+            condition: { field: 'serviceDate', op: 'between', from: '2026-02-10', to: '2026-02-20' },
+          },
+        ],
       })
     );
+    renderList();
+    expect(await screen.findByText('02/10/2026 – 02/20/2026')).toBeInTheDocument();
 
+    await openFilter('serviceDate');
+    fireEvent.change(screen.getByRole('textbox', { name: 'To' }), { target: { value: '02/01/2026' } });
+    expect(screen.getByText('The To date is before the From date.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'To' }), { target: { value: '' } });
+    await applyFilter(user);
+
+    await expectLastSearch([{ field: 'serviceDate', op: 'between', from: '2026-02-10' }]);
+    expect(chipTexts()).toEqual(['Service Date on or after 02/10/2026']);
+  });
+
+  it('chooses which filters are shown, dropping the ones unchecked', async () => {
+    const user = userEvent.setup();
+    const payer = { field: 'payer', op: 'anyOf', values: [{ id: 'PAY1', label: 'Acme Payer' }] };
+    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ filterBar: [{ field: 'payer', condition: payer }] }));
     renderList();
 
-    await waitFor(() =>
-      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ planType: ['HM'] }))
+    await user.click(await screen.findByRole('button', { name: 'Choose filters shown' }));
+    const dialog = await screen.findByRole('dialog', { name: /Filters shown/ });
+    await user.click(within(dialog).getByTestId('manage-filter-payer'));
+    expect(within(dialog).getByText('Removes: includes any of Acme Payer')).toBeInTheDocument();
+    await user.click(within(dialog).getByTestId('manage-filter-modifier'));
+    await user.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await expectLastSearch([]);
+    expect(chipTexts()).toEqual(['Modifier: All']);
+  });
+
+  // Place of service isn't offered as a filter, so one kept on an old view is left out.
+  it('opens a view saved with the old filters as chips, beside the default ones', async () => {
+    renderList(
+      <ClaimsListView
+        initialFilters={{
+          arStage: [AR_STAGE.patient],
+          tag: ['a', 'b'],
+          tagMatch: 'all',
+          excludeTag: ['x'],
+          service: ['urgent-care'],
+          planType: ['12'],
+          placeOfService: ['11'],
+          payers: [{ id: 'org-1', name: 'Aetna', payerId: '60054' }],
+        }}
+      />
     );
-    expect(await screen.findByText('HMO')).toBeInTheDocument();
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
+    expect(chipTexts()).toEqual([
+      'AR Stage includes any of Patient AR',
+      'Status: All',
+      'Service includes any of Urgent Care',
+      'Service Date: All',
+      'Payer includes any of Aetna',
+      'Tags includes all of a, b',
+      'Tags does not include x',
+      'Insurance Type includes any of PPO',
+    ]);
   });
 });

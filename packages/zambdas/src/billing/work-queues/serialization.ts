@@ -1,7 +1,10 @@
 import Oystehr from '@oystehr/sdk';
 import { Basic, Extension, List } from 'fhir/r4b';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
-import { ClaimsListFiltersSchema, ClaimsListLayoutSchema } from 'utils/lib/types/data/billing/claims-list-view.schemas';
+import {
+  ClaimsListLayoutSchema,
+  SavedClaimsListFiltersSchema,
+} from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { WorkQueue, WorkQueueSchema } from 'utils/lib/types/data/billing/work-queue.schemas';
 
 // ---------------------------------------------------------------------------
@@ -58,7 +61,7 @@ export function containedBasicToWorkQueue(basic: Basic): WorkQueue | undefined {
       name: ext(WORK_QUEUE_NAME_EXTENSION_URL)?.valueString ?? basic.code?.text,
       description: ext(WORK_QUEUE_DESCRIPTION_EXTENSION_URL)?.valueString,
       owner: practitionerId ? { practitionerId, name: basic.author?.display ?? '' } : undefined,
-      filters: ClaimsListFiltersSchema.parse(json(WORK_QUEUE_FILTERS_EXTENSION_URL)),
+      filters: SavedClaimsListFiltersSchema.parse(json(WORK_QUEUE_FILTERS_EXTENSION_URL)),
       layout: ClaimsListLayoutSchema.parse(json(WORK_QUEUE_LAYOUT_EXTENSION_URL)),
     });
   } catch (error) {

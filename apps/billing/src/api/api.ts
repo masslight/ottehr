@@ -39,6 +39,7 @@ import {
   DownloadClaimAttachmentInputSchema,
   DownloadEraAttachmentInputSchema,
   ExportBillingClaimsInputSchema,
+  ExportBillingClaimsInputV2Schema,
   ExportClaimX12InputSchema,
   GetBillingClaimsExportStatusInputSchema,
   GetBillingCoverageInputSchema,
@@ -76,6 +77,7 @@ import {
   SaveManualEraInputSchema,
   SaveServiceFacilityInputSchema,
   SearchBillingClaimsInputSchema,
+  SearchBillingClaimsInputV2Schema,
   SearchBillingClaimTasksInputSchema,
   SearchBillingInvoicesInputSchema,
   SearchBillingLocationsInputSchema,
@@ -427,12 +429,12 @@ export const createBillingClaim = (
 
 export const searchBillingClaims = (
   oystehr: Oystehr,
-  parameters: z.input<typeof SearchBillingClaimsInputSchema>
+  parameters: z.input<typeof SearchBillingClaimsInputSchema> | z.input<typeof SearchBillingClaimsInputV2Schema>
 ): Promise<SearchBillingClaimsResponse> => executeBillingZambda(oystehr, 'search-billing-claims', parameters);
 
 export const exportBillingClaims = (
   oystehr: Oystehr,
-  parameters: z.input<typeof ExportBillingClaimsInputSchema>
+  parameters: z.input<typeof ExportBillingClaimsInputSchema> | z.input<typeof ExportBillingClaimsInputV2Schema>
 ): Promise<BillingClaimsExportKickOffResponse> => executeBillingZambda(oystehr, 'export-billing-claims', parameters);
 
 export const getBillingClaimsExportStatus = (

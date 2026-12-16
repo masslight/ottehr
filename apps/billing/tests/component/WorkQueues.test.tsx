@@ -63,7 +63,8 @@ vi.mock('../../src/pages/ClaimsList', () => ({
           type="button"
           onClick={() =>
             props.onStateChange?.({
-              filters: { arStage: ['insurance-payer'], status: ['submitted'] },
+              filters: { filters: [arStageFilter, statusFilter] },
+              filterBar: [],
               layout: { columnOrder: ['billed', 'patientName'], sort: { field: 'billed', direction: 'desc' } },
               paginationModel: { page: 0, pageSize: 25 },
             })
@@ -75,7 +76,8 @@ vi.mock('../../src/pages/ClaimsList', () => ({
           type="button"
           onClick={() =>
             props.onStateChange?.({
-              filters: { arStage: ['insurance-payer'] },
+              filters: { filters: [arStageFilter] },
+              filterBar: [],
               layout: { columnVisibility: { claimId: true, payerId: false } },
               paginationModel: { page: 0, pageSize: 25 },
             })
@@ -87,7 +89,8 @@ vi.mock('../../src/pages/ClaimsList', () => ({
           type="button"
           onClick={() =>
             props.onStateChange?.({
-              filters: { arStage: ['insurance-payer'] },
+              filters: { filters: [arStageFilter] },
+              filterBar: [],
               layout: { columnVisibility: { payerId: true } },
               paginationModel: { page: 0, pageSize: 25 },
             })
@@ -98,6 +101,15 @@ vi.mock('../../src/pages/ClaimsList', () => ({
       </div>
     );
   },
+}));
+
+const { arStageFilter, statusFilter } = vi.hoisted(() => ({
+  arStageFilter: {
+    field: 'arStage' as const,
+    op: 'anyOf' as const,
+    values: [{ id: 'insurance-payer', label: 'Insurance Payer' }],
+  },
+  statusFilter: { field: 'status' as const, op: 'anyOf' as const, values: [{ id: 'submitted', label: 'Submitted' }] },
 }));
 
 const owners = [
@@ -304,7 +316,7 @@ describe('WorkQueueDetail', () => {
         name: 'Medicaid Pre-Submission',
         description: 'Medicaid',
         owner: owners[1],
-        filters: { arStage: ['insurance-payer'], status: ['submitted'] },
+        filters: { filters: [arStageFilter, statusFilter] },
         layout: { columnOrder: ['billed', 'patientName'], sort: { field: 'billed', direction: 'desc' } },
       })
     );
@@ -337,6 +349,39 @@ describe('WorkQueueDetail', () => {
 
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('does not count a queue saved with the old filters as changed once the list shows them as conditions', async () => {
+    getBillingWorkQueueMock.mockResolvedValue({
+      queue: { ...savedQueue, layout: { columnVisibility: { payerId: true } } },
+    });
+
+    renderAt('/work-queues/q-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'choose default columns' }));
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('saves a queue kept with the old filters as conditions', async () => {
+    saveBillingWorkQueueMock.mockImplementation(async (_client, { queueId, ...input }) => ({
+      queue: { ...input, id: queueId },
+    }));
+
+    renderAt('/work-queues/q-1');
+    fireEvent.change(await screen.findByLabelText(/Queue Name/), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(saveBillingWorkQueueMock).toHaveBeenCalledWith(
+        mockOystehrZambda,
+        expect.objectContaining({
+          name: 'Renamed',
+          filters: {
+            filters: [{ field: 'arStage', op: 'anyOf', values: [{ id: 'insurance-payer', label: 'insurance-payer' }] }],
+          },
+        })
+      )
+    );
   });
 
   it('can clear the owner', async () => {

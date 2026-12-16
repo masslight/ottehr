@@ -1,6 +1,5 @@
 import {
   Add as AddIcon,
-  Clear as ClearIcon,
   KeyboardArrowDown as KeyboardArrowDownIcon,
   Search as SearchIcon,
   ViewColumnOutlined as ViewColumnOutlinedIcon,
@@ -30,33 +29,22 @@ import {
   DataTableSortModel,
 } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
-import { CODE_SYSTEM_CLAIM_TYPE_CODES } from 'utils/lib/helpers/rcm/constants';
-import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { EXPORT_CLAIMS_MATCH_LIMIT } from 'utils/lib/types/data/billing/billing.constants';
 import {
   CLAIM_SORT_FIELDS,
   ClaimSort,
   ClaimSortField,
-  ClaimTagMatch,
-  ExportBillingClaimsInput,
-  SearchBillingClaimsInput,
+  SearchBillingClaimsInputV2,
   UpdateBillingResourceInput,
 } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   BillingClaimItem,
-  BillingPatientOption,
-  BillingPayerOption,
   BillingProviderOption,
-  BillingService,
   ServiceFacilityItem,
 } from 'utils/lib/types/data/billing/billing.types';
 import {
-  ALL_CLAIM_STATUS_OPTIONS_2,
-  ALL_CLAIM_STATUS_OPTIONS_BY_GROUP,
   CLAIM_STATUS_FIELDS_BY_KEY,
-  CLAIM_STATUS_GROUPS,
   ClaimStatusFieldKey,
-  ClaimStatusOption,
   ClaimStatusValues,
   formatAntCaseString,
   isInvoiceableClaimStatus,
@@ -70,49 +58,49 @@ import {
   normalizeClaimsListColumnVisibility,
 } from 'utils/lib/types/data/billing/claims-list-columns';
 import {
-  ClaimsListFilters,
+  claimsListFiltersToSearchInput,
+  ClaimsListFiltersV2,
   ClaimsListLayout,
   ClaimsListLayoutSchema,
   ClaimsListViewConfig,
-  normalizeClaimsListFilters,
+  isSameClaimsListView,
+  SavedClaimsListFilters,
   shownClaimsListColumnIds,
+  toClaimsListFiltersV2,
 } from 'utils/lib/types/data/billing/claims-list-view.schemas';
-import { NonInsuranceOrganizationItem } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { MAX_RUN_RULES_ENGINE_CLAIMS } from 'utils/lib/types/data/billing/rules-engine.schemas';
 import { formatCurrency } from 'utils/lib/utils/convert';
+import { z } from 'zod';
 import {
   exportBillingClaims,
   getBillingClaimsExportStatus,
   runBillingRulesEngine,
   searchBillingClaims,
-  searchBillingNonInsuranceOrgs,
-  searchBillingPatients,
-  searchBillingTags,
   tagBillingClaim,
   updateBillingResource,
 } from '../api/api';
 import { BillingDataTable } from '../components/BillingDataTable';
 import { BulkTagAction, BulkTagDialog } from '../components/BulkTagDialog';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
+import { ClaimFilterBar } from '../components/claim-filters/ClaimFilterBar';
+import { FILTER_DEFS } from '../components/claim-filters/filterCatalog';
 import {
-  ClaimServiceLineFilter,
-  ClaimServiceLineFilterValue,
-  EMPTY_SERVICE_LINE_FILTER,
-  hasServiceLineFilterValue,
-} from '../components/ClaimServiceLineFilter';
+  ActiveFilter,
+  emptyFilterValue,
+  filterBarFromConditions,
+  filterConditions,
+  fromStoredFilterBar,
+  StoredFilterBarSchema,
+  toStoredFilterBar,
+} from '../components/claim-filters/filterValues';
 import { ClaimsListColumnsDialog } from '../components/ClaimsListColumnsDialog';
 import { ClaimStatusValueChip } from '../components/ClaimStatusValueChip';
-import { ClaimTagFilter } from '../components/ClaimTagFilter';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { DateRangeInput } from '../components/DateInput';
-import { MultiSelectFilter } from '../components/MultiSelectFilter';
 import { NioInvoiceDialog } from '../components/NioInvoiceDialog';
-import { usePayerSearch } from '../components/PayerSelect';
 import { SendInvoiceDialog } from '../components/SendInvoiceDialog';
 import { WarningIconWithTooltip } from '../components/WarningIconWithTooltip';
 import { formatPatientResp, provisionalBalanceHint } from '../constants/claimStatus';
 import { useApiClients } from '../hooks/useAppClients';
-import { useBillingServices } from '../hooks/useBillingServices';
 import { useInvoicingInBillingApp } from '../hooks/useInvoicingInBillingApp';
 import { NIO_INVOICE_CHECKING, useNioInvoiceDisabledReason } from '../hooks/useNioInvoiceDisabledReason';
 import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/useOptionSearch';
@@ -120,214 +108,39 @@ import { downloadTextFile } from '../utils/downloadFile';
 import { formatFacilityAddress } from '../utils/format';
 import { pollExportTask } from '../utils/pollExportTask';
 
-type ClaimTypeCode = keyof typeof CODE_SYSTEM_CLAIM_TYPE_CODES;
-
-const CLAIM_TYPE_OPTIONS: { value: ClaimTypeCode; label: string }[] = [
-  { value: 'professional', label: 'Professional' },
-  { value: 'institutional', label: 'Institutional' },
-];
-
-const PLAN_TYPE_OPTIONS: { value: string; label: string }[] = VALUE_SETS.insuranceTypeOptions.map((option) => ({
-  value: option.candidCode,
-  label: option.label,
-}));
-
-interface Filters {
-  searchText?: string;
-  arStage?: string[];
-  status?: string[];
-  tag?: string[];
-  tagMatch?: ClaimTagMatch;
-  excludeTag?: string[];
-  planType?: string[];
-  createdFrom?: string;
-  createdTo?: string;
-  serviceDateFrom?: string;
-  serviceDateTo?: string;
-  payerId?: string[];
-  nonInsurancePayerId?: string[];
-  patientId?: string[];
-  type?: ClaimTypeCode[];
-  service?: string[];
-  cptCode?: string[];
-  modifier?: string[];
-  placeOfService?: string[];
-}
-
-function toSearchParams(filters: Filters): ExportBillingClaimsInput {
-  const params: ExportBillingClaimsInput = {};
-  if (filters.searchText) params.searchText = filters.searchText;
-  if (filters.arStage?.length) params.arStage = filters.arStage;
-  if (filters.status?.length) params.status = filters.status;
-  if (filters.tag?.length) params.tag = filters.tag;
-  if (filters.tag?.length && filters.tagMatch === 'all') params.tagMatch = 'all';
-  if (filters.excludeTag?.length) params.excludeTag = filters.excludeTag;
-  if (filters.planType?.length) params.planType = filters.planType;
-  if (filters.createdFrom) params.createdFrom = filters.createdFrom;
-  if (filters.createdTo) params.createdTo = filters.createdTo;
-  if (filters.serviceDateFrom) params.serviceDateFrom = filters.serviceDateFrom;
-  if (filters.serviceDateTo) params.serviceDateTo = filters.serviceDateTo;
-  if (filters.payerId?.length) params.payerId = filters.payerId;
-  if (filters.nonInsurancePayerId?.length) params.nonInsurancePayerId = filters.nonInsurancePayerId;
-  if (filters.patientId?.length) params.patientId = filters.patientId;
-  if (filters.type?.length) params.type = filters.type;
-  if (filters.service?.length) params.service = filters.service;
-  if (filters.cptCode?.length) params.cptCode = filters.cptCode;
-  if (filters.modifier?.length) params.modifier = filters.modifier;
-  if (filters.placeOfService?.length) params.placeOfService = filters.placeOfService;
-  return params;
-}
-
-// Status options in play for the chosen AR stages: the union of their groups' statuses, or every
-// status when no stage (or a stage without a group, such as "none") is chosen.
-function statusOptionsForArStages(arStages: string[]): ClaimStatusOption[] {
-  const groupKeys = arStages.map((stage) => CLAIM_STATUS_GROUPS.find((g) => g.arStageCode === stage)?.key);
-  if (groupKeys.length === 0 || groupKeys.some((key) => !key)) {
-    return ALL_CLAIM_STATUS_OPTIONS_2;
-  }
-  return groupKeys.reduce((acc, key) => {
-    if (!key) return acc;
-    acc.push(...ALL_CLAIM_STATUS_OPTIONS_BY_GROUP[key].filter((o) => !acc.some((ao) => ao.code === o.code)));
-    return acc;
-  }, [] as ClaimStatusOption[]);
-}
-
 const CLAIMS_LIST_FILTERS_STORAGE_KEY = 'billing.claimsListFilters';
 
-// Only the minimum needed to restore the patient filter and re-render the Autocomplete's closed
-// display — never persist the rest of BillingPatientOption (dob, address, gender, clinical IDs, etc.)
-// to browser storage.
-interface StoredPatientOption {
-  id: string | undefined;
-  name: string;
-}
+// The list as it's kept in browser storage for the session. A chosen patient is kept as their id and
+// name only (see FILTER_OPTION_LOADERS): never the dob, address, clinical IDs, etc.
+const StoredClaimsListViewSchema = z.object({
+  searchText: z.string(),
+  filterBar: StoredFilterBarSchema,
+  paginationModel: z.object({ page: z.number(), pageSize: z.number() }),
+  // A layout that doesn't read back falls to the default one, keeping the filters.
+  layout: ClaimsListLayoutSchema.optional().catch(undefined),
+});
 
-interface StoredClaimsListFilters {
-  searchText: string;
-  arStageFilter: string[];
-  statusFilter: string[];
-  tagFilter: string[];
-  // Optional: filters kept before tags could be excluded or all-matched don't have them.
-  tagMatch?: ClaimTagMatch;
-  excludeTagFilter?: string[];
-  planTypeFilter?: string[];
-  createdFrom: string;
-  createdTo: string;
-  serviceDateFrom: string;
-  serviceDateTo: string;
-  selectedPayers: BillingPayerOption[];
-  selectedPatients: StoredPatientOption[];
-  typeFilter: ClaimTypeCode[];
-  selectedServices: BillingService[];
-  cptCodeFilter?: string[];
-  modifierFilter?: string[];
-  placeOfServiceFilter?: string[];
-  paginationModel: DataTablePaginationModel;
-  layout?: ClaimsListLayout;
-}
-
-const STORED_LIST_FILTER_KEYS: (keyof StoredClaimsListFilters)[] = [
-  'arStageFilter',
-  'statusFilter',
-  'tagFilter',
-  'selectedPayers',
-  'selectedPatients',
-  'typeFilter',
-  'selectedServices',
-];
-
-function loadStoredClaimsListFilters(): StoredClaimsListFilters | null {
+function loadStoredClaimsListView(): z.output<typeof StoredClaimsListViewSchema> | null {
   try {
     const raw = sessionStorage.getItem(CLAIMS_LIST_FILTERS_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<Record<keyof StoredClaimsListFilters, unknown>> | null;
-    // Filters saved before they became lists (single values) have the wrong shape — ignore them.
-    if (!parsed || STORED_LIST_FILTER_KEYS.some((key) => !Array.isArray(parsed[key]))) return null;
-    const layout = ClaimsListLayoutSchema.safeParse(parsed.layout ?? {});
-    return { ...(parsed as StoredClaimsListFilters), layout: layout.success ? layout.data : undefined };
+    // Anything else, such as the filters kept before they became conditions, is ignored.
+    return raw ? StoredClaimsListViewSchema.safeParse(JSON.parse(raw)).data ?? null : null;
   } catch {
     return null;
   }
 }
 
-const storedList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-
-function storedToFilters(stored: StoredClaimsListFilters): ClaimsListFilters {
-  return normalizeClaimsListFilters({
-    searchText: stored.searchText,
-    arStage: stored.arStageFilter,
-    status: stored.statusFilter,
-    tag: stored.tagFilter,
-    tagMatch: stored.tagMatch,
-    excludeTag: Array.isArray(stored.excludeTagFilter) ? stored.excludeTagFilter : [],
-    planType: Array.isArray(stored.planTypeFilter) ? stored.planTypeFilter : [],
-    type: stored.typeFilter,
-    service: stored.selectedServices.map((sv) => sv.name),
-    cptCode: storedList(stored.cptCodeFilter),
-    modifier: storedList(stored.modifierFilter),
-    placeOfService: storedList(stored.placeOfServiceFilter),
-    createdFrom: stored.createdFrom,
-    createdTo: stored.createdTo,
-    serviceDateFrom: stored.serviceDateFrom,
-    serviceDateTo: stored.serviceDateTo,
-    payers: stored.selectedPayers.map((p) => ({ id: p.id, name: p.name, payerId: p.payerId })),
-    patients: stored.selectedPatients.filter((p) => p.id).map((p) => ({ id: p.id as string, name: p.name })),
-  });
-}
-
-// The non-insurance organization filter isn't kept across visits.
-function stateToStored({ filters, layout, paginationModel }: ClaimsListViewState): StoredClaimsListFilters {
-  return {
-    searchText: filters.searchText ?? '',
-    arStageFilter: filters.arStage ?? [],
-    statusFilter: filters.status ?? [],
-    tagFilter: filters.tag ?? [],
-    tagMatch: filters.tagMatch,
-    excludeTagFilter: filters.excludeTag ?? [],
-    planTypeFilter: filters.planType ?? [],
-    createdFrom: filters.createdFrom ?? '',
-    createdTo: filters.createdTo ?? '',
-    serviceDateFrom: filters.serviceDateFrom ?? '',
-    serviceDateTo: filters.serviceDateTo ?? '',
-    selectedPayers: filters.payers ?? [],
-    selectedPatients: filters.patients ?? [],
-    typeFilter: filters.type ?? [],
-    selectedServices: (filters.service ?? []).map((name) => ({ name })),
-    cptCodeFilter: filters.cptCode ?? [],
-    modifierFilter: filters.modifier ?? [],
-    placeOfServiceFilter: filters.placeOfService ?? [],
-    paginationModel,
-    layout,
-  };
-}
-
-function toBillingPatientOption(stored: StoredPatientOption): BillingPatientOption {
-  return {
-    id: stored.id,
-    name: stored.name,
-    firstName: '',
-    lastName: '',
-    dob: '',
-    gender: '',
-    address: '',
-    clinicalId: '',
-    clinicalFriendlyId: '',
-  };
-}
-
-// Just enough of an organization to show and match it in the filter before the options load.
-const toNioOption = ({ id, name }: { id: string; name: string }): NonInsuranceOrganizationItem => ({
-  id,
-  name,
-  employer: false,
-  active: true,
-  contacts: [],
-  covers: [],
+const toStoredView = ({
+  filters,
+  filterBar,
+  layout,
+  paginationModel,
+}: ClaimsListViewState): z.input<typeof StoredClaimsListViewSchema> => ({
+  searchText: filters.searchText ?? '',
+  filterBar: toStoredFilterBar(filterBar),
+  paginationModel,
+  layout,
 });
-
-const patientIds = (patients: BillingPatientOption[]): string[] =>
-  patients.map((p) => p.id).filter((id): id is string => !!id);
 
 // How the table shows each claims list column. Which columns there are, their labels, and their
 // default order and visibility come from the shared column list (claims-list-columns.ts), which the
@@ -430,14 +243,14 @@ const fromSortModel = (model: DataTableSortModel): ClaimSort | undefined => {
 };
 
 export default function ClaimsList(): ReactElement {
-  const [storedFilters] = useState(() => loadStoredClaimsListFilters());
+  const [stored] = useState(() => loadStoredClaimsListView());
   const [state, setState] = useState<ClaimsListViewState | null>(null);
 
   useEffect(() => {
     if (!state) return;
     const timeout = window.setTimeout(() => {
       try {
-        sessionStorage.setItem(CLAIMS_LIST_FILTERS_STORAGE_KEY, JSON.stringify(stateToStored(state)));
+        sessionStorage.setItem(CLAIMS_LIST_FILTERS_STORAGE_KEY, JSON.stringify(toStoredView(state)));
       } catch {
         // ignore storage errors (e.g. private browsing / quota exceeded)
       }
@@ -448,15 +261,18 @@ export default function ClaimsList(): ReactElement {
 
   return (
     <ClaimsListView
-      initialFilters={storedFilters ? storedToFilters(storedFilters) : undefined}
-      initialLayout={storedFilters?.layout}
-      initialPaginationModel={storedFilters?.paginationModel}
+      initialFilters={stored ? { searchText: stored.searchText, filters: [] } : undefined}
+      initialFilterBar={stored ? fromStoredFilterBar(stored.filterBar) : undefined}
+      initialLayout={stored?.layout}
+      initialPaginationModel={stored?.paginationModel}
       onStateChange={setState}
     />
   );
 }
 
 export interface ClaimsListViewState extends ClaimsListViewConfig {
+  // The chips on the filter bar, the unset ones included, which `filters` leaves out.
+  filterBar: ActiveFilter[];
   paginationModel: DataTablePaginationModel;
 }
 
@@ -466,7 +282,9 @@ interface ClaimsListViewProps {
   // Extra header buttons, shown before Add Claim.
   actions?: ReactNode;
   // Where the list starts; read once, on mount.
-  initialFilters?: ClaimsListFilters;
+  initialFilters?: SavedClaimsListFilters;
+  // The filter bar's chips, in place of the ones initialFilters' conditions make.
+  initialFilterBar?: ActiveFilter[];
   initialLayout?: ClaimsListLayout;
   initialPaginationModel?: DataTablePaginationModel;
   // Called with the filters, layout, and page whenever any of them changes.
@@ -480,6 +298,7 @@ export function ClaimsListView({
   title,
   actions,
   initialFilters,
+  initialFilterBar,
   initialLayout,
   initialPaginationModel,
   onStateChange,
@@ -522,217 +341,65 @@ export function ClaimsListView({
   const [invoiceClaim, setInvoiceClaim] = useState<BillingClaimItem | null>(null);
   const [nioInvoiceClaimIds, setNioInvoiceClaimIds] = useState<string[] | null>(null);
 
-  const { options: payerOptions, search: searchPayers } = usePayerSearch();
-  const { services: serviceOptions, load: loadServices } = useBillingServices();
-  const [nioOptions, setNioOptions] = useState<NonInsuranceOrganizationItem[]>([]);
-  const [patientOptions, setPatientOptions] = useState<BillingPatientOption[]>([]);
-
   const [searchText, setSearchText] = useState(initialFilters?.searchText ?? '');
-  const [arStageFilter, setArStageFilter] = useState<string[]>(initialFilters?.arStage ?? []);
-  const [statusFilter, setStatusFilter] = useState<string[]>(initialFilters?.status ?? []);
-  const [tagFilter, setTagFilter] = useState<string[]>(initialFilters?.tag ?? []);
-  const [tagMatch, setTagMatch] = useState<ClaimTagMatch>(initialFilters?.tagMatch ?? 'any');
-  const [excludeTagFilter, setExcludeTagFilter] = useState<string[]>(initialFilters?.excludeTag ?? []);
-  const [tagOptions, setTagOptions] = useState<{ id: string; name: string }[]>([]);
-  const [createdFrom, setCreatedFrom] = useState(initialFilters?.createdFrom ?? '');
-  const [createdTo, setCreatedTo] = useState(initialFilters?.createdTo ?? '');
-  const [serviceDateFrom, setServiceDateFrom] = useState(initialFilters?.serviceDateFrom ?? '');
-  const [serviceDateTo, setServiceDateTo] = useState(initialFilters?.serviceDateTo ?? '');
-  const [selectedPayers, setSelectedPayers] = useState<BillingPayerOption[]>(
-    (initialFilters?.payers ?? []).map((p) => ({ id: p.id, name: p.name, payerId: p.payerId }))
+  const [filterBar, setFilterBar] = useState<ActiveFilter[]>(
+    () => initialFilterBar ?? filterBarFromConditions(toClaimsListFiltersV2(initialFilters ?? {}).filters)
   );
-  const [selectedNios, setSelectedNios] = useState<NonInsuranceOrganizationItem[]>(
-    (initialFilters?.nonInsuranceOrgs ?? []).map(toNioOption)
-  );
-  const [selectedPatients, setSelectedPatients] = useState<BillingPatientOption[]>(
-    (initialFilters?.patients ?? []).map(toBillingPatientOption)
-  );
-  const [typeFilter, setTypeFilter] = useState<ClaimTypeCode[]>(initialFilters?.type ?? []);
-  const [planTypeFilter, setPlanTypeFilter] = useState<string[]>(initialFilters?.planType ?? []);
-  const [selectedServices, setSelectedServices] = useState<BillingService[]>(
-    (initialFilters?.service ?? []).map((name) => ({ name }))
-  );
-  const [serviceLineFilter, setServiceLineFilter] = useState<ClaimServiceLineFilterValue>({
-    cptCode: initialFilters?.cptCode ?? [],
-    modifier: initialFilters?.modifier ?? [],
-    placeOfService: initialFilters?.placeOfService ?? [],
-  });
 
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const nioDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const patientDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const statusOptions = useMemo(() => statusOptionsForArStages(arStageFilter), [arStageFilter]);
+  // Answers to superseded searches are dropped.
+  const searchRequest = useRef(0);
 
   useEffect(() => {
     return (): void => {
       if (debounceTimer.current) clearTimeout(debounceTimer.current);
-      if (patientDebounce.current) clearTimeout(patientDebounce.current);
     };
   }, []);
 
   const fetchClaims = useCallback(
-    async (filters: Filters, pagination: DataTablePaginationModel): Promise<void> => {
+    async (filters: ClaimsListFiltersV2, pagination: DataTablePaginationModel): Promise<void> => {
       if (!oystehrZambda) return;
+      const request = ++searchRequest.current;
       setLoading(true);
       setError(null);
       setIncomplete(false);
       setSelected([]);
       try {
-        const params: SearchBillingClaimsInput = {
-          ...toSearchParams(filters),
+        const params: SearchBillingClaimsInputV2 = {
+          ...claimsListFiltersToSearchInput(filters),
           ...(sortRef.current ? { sort: sortRef.current } : {}),
           pageSize: pagination.pageSize,
           offset: pagination.page * pagination.pageSize,
         };
 
         const data = await searchBillingClaims(oystehrZambda, params);
+        if (request !== searchRequest.current) return;
         setClaims(data.claims ?? []);
         setTotalRows(data.total ?? 0);
         setIncomplete(Boolean(data.incomplete));
       } catch (err) {
+        if (request !== searchRequest.current) return;
         setError(getApiError({ error: err, defaultError: 'Failed to load claims' }));
         setClaims([]);
         setTotalRows(0);
       } finally {
-        setLoading(false);
+        if (request === searchRequest.current) setLoading(false);
       }
     },
     [oystehrZambda]
   );
 
-  useEffect(() => searchPayers(''), [searchPayers]);
-
-  const searchNios = useCallback(
-    (query: string): void => {
-      if (!oystehrZambda) return;
-      if (nioDebounce.current) clearTimeout(nioDebounce.current);
-      nioDebounce.current = setTimeout(async () => {
-        const res = await searchBillingNonInsuranceOrgs(oystehrZambda, query ? { name: query } : {});
-        setNioOptions(res.organizations ?? []);
-      }, 300);
-    },
-    [oystehrZambda]
-  );
-  useEffect(() => searchNios(''), [searchNios]);
-
-  const searchPatients = useCallback(
-    (query: string): void => {
-      if (!oystehrZambda) return;
-      if (patientDebounce.current) clearTimeout(patientDebounce.current);
-      patientDebounce.current = setTimeout(async () => {
-        const res = await searchBillingPatients(oystehrZambda, query ? { name: query } : {});
-        setPatientOptions(res.patients ?? []);
-      }, 300);
-    },
-    [oystehrZambda]
-  );
-  useEffect(() => searchPatients(''), [searchPatients]);
-
-  const currentFilters = useCallback(
-    (overrides?: Filters): Filters => ({
-      searchText: overrides?.searchText ?? searchText,
-      arStage: overrides?.arStage ?? arStageFilter,
-      status: overrides?.status ?? statusFilter,
-      tag: overrides?.tag ?? tagFilter,
-      tagMatch: overrides?.tagMatch ?? tagMatch,
-      excludeTag: overrides?.excludeTag ?? excludeTagFilter,
-      createdFrom: overrides?.createdFrom ?? createdFrom,
-      createdTo: overrides?.createdTo ?? createdTo,
-      serviceDateFrom: overrides?.serviceDateFrom ?? serviceDateFrom,
-      serviceDateTo: overrides?.serviceDateTo ?? serviceDateTo,
-      payerId: overrides?.payerId ?? selectedPayers.map((p) => p.payerId),
-      nonInsurancePayerId: overrides?.nonInsurancePayerId ?? selectedNios.map((n) => n.id),
-      patientId: overrides?.patientId ?? patientIds(selectedPatients),
-      type: overrides?.type ?? typeFilter,
-      planType: overrides?.planType ?? planTypeFilter,
-      service: overrides?.service ?? selectedServices.map((sv) => sv.name),
-      cptCode: overrides?.cptCode ?? serviceLineFilter.cptCode,
-      modifier: overrides?.modifier ?? serviceLineFilter.modifier,
-      placeOfService: overrides?.placeOfService ?? serviceLineFilter.placeOfService,
-    }),
-    [
-      searchText,
-      arStageFilter,
-      statusFilter,
-      tagFilter,
-      tagMatch,
-      excludeTagFilter,
-      createdFrom,
-      createdTo,
-      serviceDateFrom,
-      serviceDateTo,
-      selectedPayers,
-      selectedNios,
-      selectedPatients,
-      typeFilter,
-      planTypeFilter,
-      selectedServices,
-      serviceLineFilter,
-    ]
+  const viewFilters = useMemo(
+    (): ClaimsListFiltersV2 => toClaimsListFiltersV2({ searchText, filters: filterConditions(filterBar) }),
+    [searchText, filterBar]
   );
 
   const initialLoadDone = useRef(false);
   useEffect(() => {
     if (!oystehrZambda || initialLoadDone.current) return;
     initialLoadDone.current = true;
-    void fetchClaims(currentFilters(), paginationModel);
-    const loadTags = async (): Promise<void> => {
-      try {
-        const res = await searchBillingTags(oystehrZambda);
-        setTagOptions(res.tags ?? []);
-      } catch (err) {
-        console.error('Failed to load tags:', err);
-        setTagOptions([]);
-      }
-    };
-    void loadTags();
-  }, [oystehrZambda, fetchClaims, currentFilters, paginationModel]);
-
-  const viewFilters = useMemo(
-    (): ClaimsListFilters =>
-      normalizeClaimsListFilters({
-        searchText,
-        arStage: arStageFilter,
-        status: statusFilter,
-        tag: tagFilter,
-        tagMatch,
-        excludeTag: excludeTagFilter,
-        type: typeFilter,
-        planType: planTypeFilter,
-        service: selectedServices.map((sv) => sv.name),
-        cptCode: serviceLineFilter.cptCode,
-        modifier: serviceLineFilter.modifier,
-        placeOfService: serviceLineFilter.placeOfService,
-        createdFrom,
-        createdTo,
-        serviceDateFrom,
-        serviceDateTo,
-        payers: selectedPayers.map((p) => ({ id: p.id, name: p.name, payerId: p.payerId })),
-        nonInsuranceOrgs: selectedNios.map((n) => ({ id: n.id, name: n.name })),
-        // Only id/name — never the rest of BillingPatientOption (dob, address, clinical IDs, ...).
-        patients: selectedPatients.filter((p) => p.id).map((p) => ({ id: p.id as string, name: p.name })),
-      }),
-    [
-      searchText,
-      arStageFilter,
-      statusFilter,
-      tagFilter,
-      tagMatch,
-      excludeTagFilter,
-      typeFilter,
-      planTypeFilter,
-      selectedServices,
-      serviceLineFilter,
-      createdFrom,
-      createdTo,
-      serviceDateFrom,
-      serviceDateTo,
-      selectedPayers,
-      selectedNios,
-      selectedPatients,
-    ]
-  );
+    void fetchClaims(viewFilters, paginationModel);
+  }, [oystehrZambda, fetchClaims, viewFilters, paginationModel]);
 
   const layout = useMemo(
     (): ClaimsListLayout => ({
@@ -756,10 +423,11 @@ export function ClaimsListView({
   useEffect(() => {
     onStateChangeRef.current?.({
       filters: viewFilters,
+      filterBar,
       layout,
       paginationModel,
     });
-  }, [viewFilters, layout, paginationModel]);
+  }, [viewFilters, filterBar, layout, paginationModel]);
 
   const handleSortModelChange = (model: DataTableSortModel): void => {
     const next = fromSortModel(model);
@@ -777,51 +445,43 @@ export function ClaimsListView({
     }
   };
 
-  const applyFilters = useCallback(
-    (overrides?: Filters): void => {
-      setPaginationModel((prev) => ({ ...prev, page: 0 }));
-      void fetchClaims(currentFilters(overrides), { ...paginationModel, page: 0 });
-    },
-    [fetchClaims, currentFilters, paginationModel]
-  );
+  // Searches again from the first page, with the filters on screen unless given others.
+  const applyFilters = (filters: ClaimsListFiltersV2 = viewFilters): void => {
+    // This search takes in what was typed, so the one waiting on the typing isn't needed.
+    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+    const firstPage = { ...paginationModel, page: 0 };
+    setPaginationModel(firstPage);
+    void fetchClaims(filters, firstPage);
+  };
+
+  const handleFilterBarChange = (next: ActiveFilter[]): void => {
+    setFilterBar(next);
+    const filters = { ...viewFilters, filters: filterConditions(next) };
+    // Adding, removing or moving an unset chip finds the same claims.
+    if (!isSameClaimsListView({ filters, layout: {} }, { filters: viewFilters, layout: {} })) applyFilters(filters);
+  };
 
   const handleSearchChange = (value: string): void => {
     setSearchText(value);
     if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => applyFilters({ searchText: value }), 400);
+    debounceTimer.current = setTimeout(() => applyFilters({ ...viewFilters, searchText: value }), 400);
   };
 
   const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
-    void fetchClaims(currentFilters(), model);
+    void fetchClaims(viewFilters, model);
   };
 
+  // Every filter goes back to "All"; the chips stay where they are.
   const clearFilters = (): void => {
     setSearchText('');
-    setArStageFilter([]);
-    setStatusFilter([]);
-    setTagFilter([]);
-    setTagMatch('any');
-    setExcludeTagFilter([]);
-    setCreatedFrom('');
-    setCreatedTo('');
-    setServiceDateFrom('');
-    setServiceDateTo('');
-    setSelectedPayers([]);
-    setSelectedNios([]);
-    setSelectedPatients([]);
-    setTypeFilter([]);
-    setPlanTypeFilter([]);
-    setSelectedServices([]);
-    setServiceLineFilter(EMPTY_SERVICE_LINE_FILTER);
-    const resetPage = { ...paginationModel, page: 0 };
-    setPaginationModel(resetPage);
-    void fetchClaims({}, resetPage);
+    setFilterBar(filterBar.map((filter) => ({ ...filter, value: emptyFilterValue(FILTER_DEFS[filter.field]) })));
+    applyFilters({ filters: [] });
   };
 
   const fetchClaimsWithCurrentFilters = useCallback(async () => {
-    return fetchClaims(currentFilters(), paginationModel);
-  }, [currentFilters, fetchClaims, paginationModel]);
+    return fetchClaims(viewFilters, paginationModel);
+  }, [viewFilters, fetchClaims, paginationModel]);
 
   // the tags on the selected claims, for bulk removal; selection covers only the visible page
   const selectedClaimTags = useMemo(() => {
@@ -837,23 +497,7 @@ export function ClaimsListView({
     [oystehrZambda]
   );
 
-  const hasFilters =
-    searchText ||
-    arStageFilter.length ||
-    statusFilter.length ||
-    tagFilter.length ||
-    excludeTagFilter.length ||
-    createdFrom ||
-    createdTo ||
-    serviceDateFrom ||
-    serviceDateTo ||
-    selectedPayers.length ||
-    selectedNios.length ||
-    selectedPatients.length ||
-    typeFilter.length ||
-    planTypeFilter.length ||
-    selectedServices.length ||
-    hasServiceLineFilterValue(serviceLineFilter);
+  const hasFilters = Boolean(searchText) || viewFilters.filters.length > 0;
 
   const selectedInvoiceableClaim =
     selected.length === 1
@@ -893,16 +537,16 @@ export function ClaimsListView({
     } finally {
       setSubmittingRunRules(false);
       setRunRulesModalOpen(false);
-      void fetchClaims(currentFilters(), paginationModel);
+      void fetchClaims(viewFilters, paginationModel);
     }
-  }, [oystehrZambda, selected, fetchClaims, currentFilters, paginationModel]);
+  }, [oystehrZambda, selected, fetchClaims, viewFilters, paginationModel]);
 
   const handleExport = useCallback(async (): Promise<void> => {
     if (!oystehrZambda) return;
     setExporting(true);
     try {
       const { taskId } = await exportBillingClaims(oystehrZambda, {
-        ...toSearchParams(currentFilters()),
+        ...claimsListFiltersToSearchInput(viewFilters),
         // The export writes the columns on screen, in their on-screen order.
         columns: shownClaimsListColumnIds(layout),
       });
@@ -936,7 +580,7 @@ export function ClaimsListView({
     } finally {
       setExporting(false);
     }
-  }, [oystehrZambda, currentFilters, layout]);
+  }, [oystehrZambda, viewFilters, layout]);
 
   return (
     <Box sx={{ p: 0 }}>
@@ -1090,206 +734,21 @@ export function ClaimsListView({
         sx={{ mb: 2 }}
       />
 
-      <Box sx={{ display: 'flex', gap: 2, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-        <MultiSelectFilter
-          label="AR Stage"
-          options={CLAIM_STATUS_FIELDS_BY_KEY.arStage.options.map((o) => ({ value: o.code, label: o.label }))}
-          value={arStageFilter}
-          minWidth={180}
-          onChange={(value) => {
-            // Drop chosen statuses the new stages no longer offer, so no hidden filter lingers.
-            const nextStatusCodes = statusOptionsForArStages(value).map((o) => o.code);
-            const nextStatus = statusFilter.filter((code) => nextStatusCodes.includes(code));
-            setArStageFilter(value);
-            setStatusFilter(nextStatus);
-            applyFilters({ arStage: value, status: nextStatus });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Status"
-          options={statusOptions.map((o) => ({ value: o.code, label: o.label }))}
-          value={statusFilter}
-          minWidth={180}
-          onChange={(value) => {
-            setStatusFilter(value);
-            applyFilters({ status: value });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Claim Type"
-          options={CLAIM_TYPE_OPTIONS}
-          value={typeFilter}
-          minWidth={160}
-          onChange={(value) => {
-            setTypeFilter(value);
-            applyFilters({ type: value });
-          }}
-        />
-
-        <MultiSelectFilter
-          label="Plan Type"
-          options={PLAN_TYPE_OPTIONS}
-          value={planTypeFilter}
-          minWidth={160}
-          onChange={(value) => {
-            setPlanTypeFilter(value);
-            applyFilters({ planType: value });
-          }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={serviceOptions}
-          getOptionLabel={(o) => `${formatAntCaseString(o.name)}`}
-          onOpen={loadServices}
-          value={selectedServices}
-          onChange={(_, v) => {
-            setSelectedServices(v);
-            applyFilters({ service: v.map((sv) => sv.name) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Service" />}
-          isOptionEqualToValue={(o, v) => o.name === v.name}
-          sx={{ minWidth: 180, maxWidth: 300 }}
-        />
-
-        <ClaimServiceLineFilter
-          value={serviceLineFilter}
-          onChange={(next) => {
-            setServiceLineFilter(next);
-            applyFilters(next);
-          }}
-        />
-
-        <ClaimTagFilter
-          options={tagOptions.map((t) => t.name)}
-          value={{ include: tagFilter, exclude: excludeTagFilter, match: tagMatch }}
-          minWidth={160}
-          disabled={tagOptions.length === 0 && !tagFilter.length && !excludeTagFilter.length}
-          onChange={({ include, exclude, match }) => {
-            setTagFilter(include);
-            setExcludeTagFilter(exclude);
-            setTagMatch(match);
-            applyFilters({ tag: include, excludeTag: exclude, tagMatch: match });
-          }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={payerOptions}
-          getOptionLabel={(o) => `${o.name} (${o.payerId})`}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchPayers(value);
-          }}
-          onOpen={() => searchPayers('')}
-          filterOptions={(x) => x}
-          value={selectedPayers}
-          onChange={(_, v) => {
-            setSelectedPayers(v);
-            applyFilters({ payerId: v.map((p) => p.payerId) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Payer" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 200, maxWidth: 320 }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={nioOptions}
-          getOptionLabel={(o) => o.name}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchNios(value);
-          }}
-          onOpen={() => searchNios('')}
-          filterOptions={(x) => x}
-          value={selectedNios}
-          onChange={(_, v) => {
-            setSelectedNios(v);
-            applyFilters({ nonInsurancePayerId: v.map((n) => n.id) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Non-insurance Organization" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 230, maxWidth: 340 }}
-        />
-
-        <Autocomplete
-          multiple
-          disableCloseOnSelect
-          limitTags={1}
-          size="small"
-          options={patientOptions}
-          getOptionLabel={(o) => o.name || `${o.firstName} ${o.lastName}`}
-          onInputChange={(_, value, reason) => {
-            if (reason === 'input') searchPatients(value);
-          }}
-          onOpen={() => searchPatients('')}
-          filterOptions={(x) => x}
-          value={selectedPatients}
-          onChange={(_, v) => {
-            setSelectedPatients(v);
-            applyFilters({ patientId: patientIds(v) });
-          }}
-          renderInput={(params) => <TextField {...params} label="Patient" />}
-          isOptionEqualToValue={(o, v) => o.id === v.id}
-          sx={{ minWidth: 200, maxWidth: 320 }}
-        />
-
-        <DateRangeInput
-          label="Service Date"
-          valueFrom={serviceDateFrom}
-          valueTo={serviceDateTo}
-          onChange={(from, to) => {
-            setServiceDateFrom(from);
-            setServiceDateTo(to);
-            applyFilters({
-              serviceDateFrom: from,
-              serviceDateTo: to,
-            });
-          }}
-        />
-
-        <DateRangeInput
-          label="Claim Creation Date"
-          valueFrom={createdFrom}
-          valueTo={createdTo}
-          onChange={(from, to) => {
-            setCreatedFrom(from);
-            setCreatedTo(to);
-            applyFilters({
-              createdFrom: from,
-              createdTo: to,
-            });
-          }}
-        />
-
-        {hasFilters ? (
-          <Button variant="text" size="small" startIcon={<ClearIcon />} onClick={clearFilters}>
-            Clear filters
+      <ClaimFilterBar
+        filters={filterBar}
+        onChange={handleFilterBarChange}
+        onClear={hasFilters ? clearFilters : undefined}
+        actions={
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<ViewColumnOutlinedIcon />}
+            onClick={() => setColumnsDialogOpen(true)}
+          >
+            Columns
           </Button>
-        ) : (
-          <></>
-        )}
-
-        <Button
-          variant="outlined"
-          startIcon={<ViewColumnOutlinedIcon />}
-          onClick={() => setColumnsDialogOpen(true)}
-          // As tall as the filter fields beside it.
-          sx={{ ml: 'auto', height: 40 }}
-        >
-          Columns
-        </Button>
-      </Box>
+        }
+      />
 
       {error && (
         <Alert severity="error" sx={{ mb: 2 }}>

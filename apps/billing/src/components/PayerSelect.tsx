@@ -1,4 +1,5 @@
 import { Autocomplete, AutocompleteInputChangeReason, AutocompleteRenderInputParams, TextField } from '@mui/material';
+import Oystehr from '@oystehr/sdk';
 import { HTMLAttributes, ReactElement, ReactNode, Ref, SyntheticEvent, useCallback, useState } from 'react';
 import { BillingPayerOption } from 'utils/lib/types/data/billing/billing.types';
 import { searchBillingCustomInsuranceOrgs, searchBillingPayers } from '../api/api';
@@ -32,6 +33,18 @@ interface PayerSelectProps {
 const optionLabel = (o: BillingPayerOption): string =>
   o.name ? (o.payerId ? `${o.name} (${o.payerId})` : o.name) : o.id;
 
+// The payers matching a name: custom insurance organizations, then RCM payers. Either search failing
+// leaves the other's results.
+export async function searchPayerOptions(oystehr: Oystehr, query?: string): Promise<BillingPayerOption[]> {
+  const [payersRes, customRes] = await Promise.allSettled([
+    searchBillingPayers(oystehr, query ? { name: query } : {}),
+    searchBillingCustomInsuranceOrgs(oystehr, query ? { name: query } : {}),
+  ]);
+  const payers = payersRes.status === 'fulfilled' ? payersRes.value.payers ?? [] : [];
+  const customOrgs = customRes.status === 'fulfilled' ? customRes.value.organizations ?? [] : [];
+  return [...customOrgs.map((o): BillingPayerOption => ({ id: o.id, name: o.name, payerId: o.orgId })), ...payers];
+}
+
 // Debounced server-side search (RCM payers + custom insurance organizations, merged) plus a memory of
 // payers we've seen, so a selected payer keeps its label even after the option list changes (or on
 // edit, once it shows up in a search). Exported so callers with their own payer Autocomplete (e.g. the
@@ -55,18 +68,7 @@ export function usePayerSearch(initialOptions?: BillingPayerOption[]): {
       if (!oystehrZambda) return;
       debounce(() => {
         void (async (): Promise<void> => {
-          const [payersRes, customRes] = await Promise.allSettled([
-            searchBillingPayers(oystehrZambda, query ? { name: query } : {}),
-            searchBillingCustomInsuranceOrgs(oystehrZambda, query ? { name: query } : {}),
-          ]);
-          const payers = payersRes.status === 'fulfilled' ? payersRes.value.payers ?? [] : [];
-          const customOrgs = customRes.status === 'fulfilled' ? customRes.value.organizations ?? [] : [];
-          const customOptions: BillingPayerOption[] = customOrgs.map((o) => ({
-            id: o.id,
-            name: o.name,
-            payerId: o.orgId,
-          }));
-          const merged = [...customOptions, ...payers];
+          const merged = await searchPayerOptions(oystehrZambda, query);
           setOptions(merged);
           setKnown((prev) => {
             const next = { ...prev };
