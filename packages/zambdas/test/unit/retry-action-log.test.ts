@@ -15,6 +15,19 @@ import { ReferralStatus } from 'utils/lib/types/api/referrals/referrals.types';
 import { VISIT_NOTE_SUMMARY_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+// skipSendingVisitNoteToPatientPortalEnabled guards email retry; pin it off so tests that
+// exercise email delivery are not broken by overlays that enable the patient-portal flag.
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return {
+    ...actual,
+    FEATURE_FLAGS_CONFIG: {
+      ...(actual.FEATURE_FLAGS_CONFIG as Record<string, unknown>),
+      skipSendingVisitNoteToPatientPortalEnabled: false,
+    },
+  };
+});
+
 const mockSendEmail = vi.fn();
 vi.mock('../../src/shared/communication', () => ({
   getEmailClient: () => ({

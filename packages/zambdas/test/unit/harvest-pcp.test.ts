@@ -240,6 +240,10 @@ describe('patient paperwork "I do not have a Primary Care Physician"', () => {
   )?.item;
   if (!pageItems) throw new Error(`expected the ${pageLinkId} page in the intake paperwork`);
 
+  // pcp-none is only present in questionnaire versions that include the "I do not have a PCP"
+  // feature; skip tests that depend on it when the overlay uses an older questionnaire.
+  const hasNoPcpOption = pageItems.some((item) => item.linkId === 'pcp-none');
+
   const harvestPage = (submitted: QuestionnaireResponseItem[], patient: Patient): ReturnType<typeof getPCPPatchOps> =>
     createMasterRecordPatchOperations(
       {
@@ -262,7 +266,7 @@ describe('patient paperwork "I do not have a Primary Care Physician"', () => {
     answered('pcp-number', '(212) 555-9999'),
   ];
 
-  it('confirms no PCP and drops the filled-in details and the stored fax', () => {
+  it.skipIf(!hasNoPcpOption)('confirms no PCP and drops the filled-in details and the stored fax', () => {
     expect(harvestPage([noPcp(true), ...prefilledPcp], patientWithPcp())).toEqual([
       { op: 'replace', path: '/contained', value: [NO_PCP_CONFIRMED] },
     ]);
