@@ -39,6 +39,7 @@ interface CommandPaletteSource {
 export interface PendingQuickPick {
   category: string;
   itemId: string;
+  appointmentId: string;
   payload: unknown;
 }
 

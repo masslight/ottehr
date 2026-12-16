@@ -157,9 +157,12 @@ const lotDetails = (): Record<string, unknown> => ({
   manufacturer: draft()?.manufacturer,
 });
 const queuePendingQuickPick = (): void =>
-  useCommandPaletteStore
-    .getState()
-    .setPendingQuickPick({ category: 'in-house-medications', itemId: 'qp-1', payload: quickPick });
+  useCommandPaletteStore.getState().setPendingQuickPick({
+    category: 'in-house-medications',
+    itemId: 'qp-1',
+    appointmentId: 'appointment-1',
+    payload: quickPick,
+  });
 const pendingQuickPick = (): unknown => useCommandPaletteStore.getState().pendingQuickPick;
 const paletteItem = (): { onSelect: () => void } | undefined =>
   vi.mocked(useCommandPaletteSource).mock.lastCall?.[1].find((item) => item.id === PALETTE_ITEM_ID);

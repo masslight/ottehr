@@ -178,7 +178,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     },
     [isReadOnly]
   );
-  usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading && catalogLoaded);
+  usePendingQuickPick('immunizations', handlePendingQuickPick, isCreating && catalogLoaded);
 
   const order = async (): Promise<void> => {
     setOrderAttempted(true);
