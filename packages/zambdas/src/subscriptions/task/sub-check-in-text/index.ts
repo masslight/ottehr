@@ -5,7 +5,7 @@ import { getPatientContactEmail, getPatientFirstName } from 'utils/lib/fhir/pati
 import { Secrets } from 'utils/lib/secrets';
 import { TaskStatus } from 'utils/lib/types/common';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { reportMissingUserRelatedPerson } from '../../../shared/invariants';
 import { wrapHandler } from '../../../shared/sentry';
@@ -29,12 +29,7 @@ export const index = wrapHandler('sub-check-in-text', async (input: ZambdaInput)
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

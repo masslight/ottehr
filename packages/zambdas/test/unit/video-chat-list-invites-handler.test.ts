@@ -10,8 +10,10 @@ const { sendErrors, getVideoEncounterForAppointment, getAppointmentResourceById 
   getAppointmentResourceById: vi.fn(),
 }));
 vi.mock('../../src/shared/errors', () => ({ sendErrors }));
-vi.mock('../../src/shared/auth', () => ({ getUser: vi.fn().mockResolvedValue({ name: 'user' }) }));
-vi.mock('../../src/shared/getAuth0Token', () => ({ getAuth0Token: vi.fn().mockResolvedValue('token') }));
+vi.mock('../../src/shared/auth', () => ({
+  getUser: vi.fn().mockResolvedValue({ name: 'user' }),
+  checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('token'),
+}));
 vi.mock('../../src/shared/encounters', () => ({ getVideoEncounterForAppointment }));
 vi.mock('utils/lib/fhir/appointments', async (importOriginal) => ({
   ...(await importOriginal<typeof import('utils/lib/fhir/appointments')>()),

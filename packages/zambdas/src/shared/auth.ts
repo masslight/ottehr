@@ -9,6 +9,7 @@ import { ADMIN_TIER_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { getAuth0Token } from './getAuth0Token';
 import { createClinicalOystehrClient } from './helpers';
+import { executionRoleToken } from './invocation-token';
 import { ZambdaInput } from './types/common';
 
 /**
@@ -217,7 +218,16 @@ const getTokenExpiryStatus = (token: string): M2MTokenExpiryStatus => {
   }
 };
 
+/**
+ * The token a zambda makes its own Oystehr calls with, given the one it kept from an earlier invocation.
+ *
+ * Under an execution role that is always the token this invocation was handed, whatever was kept: a role token is
+ * not cached. Otherwise it is the shared M2M client's, minted once and reused until it is close to expiring.
+ */
 export async function checkOrCreateM2MClientToken(token: string, secrets: Secrets | null): Promise<string> {
+  const roleToken = executionRoleToken();
+  if (roleToken) return roleToken;
+
   if (!token) {
     console.log('getting token');
     return await getAuth0Token(secrets);
@@ -257,14 +267,14 @@ let sharedM2MToken: string;
  * The token a zambda makes its own Oystehr calls with.
  *
  * A zambda with an execution role (`executionRoleId` in zambdas.json) is handed a token limited to that role's
- * access policy on every invocation, so there is nothing to mint or cache. Without one — a zambda that has no
- * role, an environment where the role is not attached yet, the local server — it falls back to the shared M2M
- * client every zambda can still read from its secrets. `source` says which one it was, so a zambda can log it:
- * the fallback is far more privileged, and the two are otherwise indistinguishable from inside the handler.
+ * access policy on every invocation, so there is nothing to mint or cache. Where there are no roles (the local
+ * server, the tests) it is the shared M2M client's, read from the secrets; `source` says which. Deployed there is
+ * no such fallback: without a role token this throws `MissingExecutionRoleTokenError`.
  */
 export async function getZambdaToken(input: Pick<ZambdaInput, 'accessToken' | 'secrets'>): Promise<ZambdaToken> {
-  if (input.accessToken) {
-    return { token: input.accessToken, source: 'execution-role' };
+  const roleToken = input.accessToken || executionRoleToken();
+  if (roleToken) {
+    return { token: roleToken, source: 'execution-role' };
   }
   sharedM2MToken = await checkOrCreateM2MClientToken(sharedM2MToken, input.secrets);
   return { token: sharedM2MToken, source: 'shared-m2m' };

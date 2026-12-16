@@ -3,8 +3,7 @@ import { getPatientsForUser } from 'utils/lib/auth/user-auth.helper';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import { Secrets } from 'utils/lib/secrets';
 import { PatientInfo } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
-import { getUser } from '../../shared/auth';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -24,12 +23,7 @@ export const index = wrapHandler('get-patients', async (input: ZambdaInput): Pro
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   // const appClient = createAppClient(input.headers.Authorization.replace('Bearer ', ''), secrets);
   // const user = await appClient.getMe();

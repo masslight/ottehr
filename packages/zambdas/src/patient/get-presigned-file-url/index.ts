@@ -17,7 +17,7 @@ import {
   SCHOOL_WORK_NOTE_WORK_ID,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { makeZ3Url } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
@@ -28,9 +28,7 @@ import { validateRequestParameters } from './validateRequestParameters';
 let oystehrToken: string;
 const ZAMBDA_NAME = 'get-presigned-file-url';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  if (!oystehrToken) {
-    oystehrToken = await getAuth0Token(input.secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, input.secrets);
   const result = await makePresignedFileURL(
     input,
     createClinicalOystehrClient,

@@ -14,6 +14,7 @@ import {
 import { APIGatewayProxyResult, Context, Handler } from 'aws-lambda';
 import { parseCommaSeparatedTags } from 'utils/lib/helpers/parseCommaSeparatedTags';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { withExecutionRoleToken } from './invocation-token';
 import { topLevelCatch } from './lambda';
 import { truncateForLog } from './logging';
 import { ZambdaInput } from './types/common';
@@ -135,7 +136,19 @@ export function wrapHandler(
             },
             async () => {
               try {
-                return await handler(input, isLambdaContext(context) ? context : undefined);
+                // Deployed, a zambda acts under its execution role or not at all: asking for its own token without
+                // one fails (see invocation-token.ts). The line says which it was for whoever reads the logs.
+                const deployed = isLambdaContext(context);
+                if (deployed) {
+                  console.log(
+                    `credentials: ${input.accessToken ? 'execution role' : 'none (no execution role token)'}`
+                  );
+                }
+                return await withExecutionRoleToken(
+                  input.accessToken,
+                  () => handler(input, isLambdaContext(context) ? context : undefined),
+                  { deployed }
+                );
               } catch (error) {
                 console.error(`Error in handler for ${zambdaName}:`, error);
                 return topLevelCatch(zambdaName, error, getSecret(SecretsKeys.ENVIRONMENT, input.secrets));

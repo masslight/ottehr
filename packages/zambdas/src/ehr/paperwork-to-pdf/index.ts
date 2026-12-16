@@ -14,7 +14,6 @@ import {
   PAPERWORK_PDF_BASE_NAME,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
-import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient, validateJsonBody, validateString } from '../../shared/helpers';
 import { makeZ3Url } from '../../shared/presigned-file-urls/helpers';
 import { wrapHandler } from '../../shared/sentry';
@@ -125,8 +124,6 @@ function validateInput(input: ZambdaInput): PaperworkToPDFInputValidated {
 }
 
 async function createOystehr(secrets: Secrets | null): Promise<Oystehr> {
-  if (oystehrToken == null) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   return createClinicalOystehrClient(oystehrToken, secrets);
 }

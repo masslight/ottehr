@@ -62,9 +62,8 @@ import {
   makePatientBillingAccountRequest,
 } from '../../../shared/appointment/helpers';
 import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../../shared/appointment/preprocessing';
-import { getCaller, isTestUser, M2MCaller } from '../../../shared/auth';
+import { checkOrCreateM2MClientToken, getCaller, isTestUser, M2MCaller } from '../../../shared/auth';
 import { fhirValidationErrorToApiError } from '../../../shared/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { truncateForLog } from '../../../shared/logging';
 import { wrapHandler } from '../../../shared/sentry';
@@ -123,12 +122,7 @@ export const index = wrapHandler('create-appointment', async (input: ZambdaInput
 
   console.groupEnd();
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(input.secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, input.secrets);
   const oystehr = createClinicalOystehrClient(oystehrToken, input.secrets);
 
   console.time('performing-complex-validation');

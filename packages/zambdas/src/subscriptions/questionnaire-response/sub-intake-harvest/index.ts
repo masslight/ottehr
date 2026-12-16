@@ -14,8 +14,8 @@ import {
   updateStripeCustomer,
 } from '../../../ehr/shared/harvest';
 import { getStripeClient } from '../../../patient/payment-methods/helpers';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { makeObservationResource } from '../../../shared/chart-data';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { triggerSlackAlarm } from '../../../shared/lambda';
 import { truncateForLog } from '../../../shared/logging';
@@ -36,12 +36,7 @@ export const index = wrapHandler('sub-intake-harvest', async (input: ZambdaInput
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

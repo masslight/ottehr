@@ -156,6 +156,12 @@ export interface ZambdaPermissions {
   suspicious: SiteNote[];
   /** Search parameters whose name only exists at runtime (which could then be an `_include`). */
   dynamicSearchParams: SiteNote[];
+  /**
+   * How the zambda reaches the function that hands out its own token (`AnalyzerOptions.ownTokenSource`), when it
+   * does. Deployed, that token is the execution role's and nothing else, so a zambda that asks for one has to have
+   * a role.
+   */
+  ownToken?: string[];
   declarationsReached: number;
 }
 
@@ -278,7 +284,11 @@ export interface AnalyzerOptions {
   rootDir: string;
   /** What each reference search parameter may point at in FHIR (`'*'`: anything). */
   referenceTargets?: Record<string, string[] | '*'>;
+  /** The function every zambda's own token comes from, as a file relative to `rootDir` and its name. */
+  ownTokenSource?: { file: string; name: string };
 }
+
+const OWN_TOKEN_SOURCE = { file: 'src/shared/getAuth0Token.ts', name: 'getAuth0Token' };
 
 export class ZambdaPermissionAnalyzer {
   private readonly checker: ts.TypeChecker;
@@ -330,6 +340,13 @@ export class ZambdaPermissionAnalyzer {
       dynamicSearchParams: [],
       declarationsReached: reachedFrom.size,
     };
+    const { file: tokenFile, name: tokenName } = this.options.ownTokenSource ?? OWN_TOKEN_SOURCE;
+    const tokenSource = queue.find(
+      (declaration) =>
+        this.nameOf(declaration) === tokenName &&
+        path.relative(this.options.rootDir, declaration.getSourceFile().fileName) === tokenFile
+    );
+    if (tokenSource) result.ownToken = this.chainTo(tokenSource, reachedFrom);
     const requests = new Map<string, string>();
     for (const declaration of queue) {
       const facts = this.factsOf(declaration);

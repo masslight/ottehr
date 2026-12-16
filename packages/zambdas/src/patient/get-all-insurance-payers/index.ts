@@ -14,8 +14,8 @@ import {
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { listCustomInsuranceOrganizations } from '../../shared/custom-insurance-org-directory';
-import { getAuth0Token } from '../../shared/getAuth0Token';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 
@@ -33,12 +33,7 @@ export const index = wrapHandler(
     const validatedInput = validateInput(input);
 
     console.group('getAuth0Token');
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(validatedInput.secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, validatedInput.secrets);
     console.groupEnd();
     console.debug('getAuth0Token success');
 

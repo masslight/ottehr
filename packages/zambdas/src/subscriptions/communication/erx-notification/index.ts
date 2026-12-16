@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { TASK_ASSIGNED_DATE_TIME_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { Secrets } from 'utils/lib/secrets';
 import { ERX_TASK } from 'utils/lib/types/data/tasks/types';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { assertDefined, createClinicalOystehrClient, validateJsonBody } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { createTask } from '../../../shared/tasks';
@@ -22,12 +22,7 @@ let oystehrToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { communication, secrets } = validateRequestParameters(input);
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 

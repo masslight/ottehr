@@ -1,6 +1,6 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { STRIPE_RESOURCE_ACCESS_NOT_AUTHORIZED_ERROR } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
@@ -24,12 +24,7 @@ export const index = wrapHandler('del-payment-method', async (input: ZambdaInput
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!m2MClientToken) {
-    console.log('getting m2m token for service calls');
-    m2MClientToken = await getAuth0Token(secrets); // keeping token externally for reuse
-  } else {
-    console.log('already have a token, no need to update');
-  }
+  m2MClientToken = await checkOrCreateM2MClientToken(m2MClientToken, secrets);
 
   const oystehrClient = createClinicalOystehrClient(m2MClientToken, secrets);
 

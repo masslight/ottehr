@@ -5,7 +5,7 @@ import { Appointment, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -18,12 +18,7 @@ export let token: string;
 
 export const index = wrapHandler('submit-paperwork', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const secrets = input.secrets;
-  if (!token) {
-    console.log('getting token');
-    token = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  token = await checkOrCreateM2MClientToken(token, secrets);
 
   const oystehr = createClinicalOystehrClient(token, secrets);
 

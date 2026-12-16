@@ -34,8 +34,7 @@ import {
   DOB_UNCONFIRMED_ERROR,
   NO_READ_ACCESS_TO_PATIENT_ERROR,
 } from 'utils/lib/types/errors';
-import { getUser, userHasAccessToPatient } from '../../../shared/auth';
-import { getAuth0Token } from '../../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken, getUser, userHasAccessToPatient } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -102,12 +101,7 @@ export const index = wrapHandler('get-paperwork', async (input: ZambdaInput): Pr
   console.groupEnd();
   console.debug('validateRequestParameters success');
 
-  if (!oystehrToken) {
-    console.log('getting token');
-    oystehrToken = await getAuth0Token(secrets);
-  } else {
-    console.log('already have token');
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
   // const z3Client = createZ3Client(oystehrToken, secrets);

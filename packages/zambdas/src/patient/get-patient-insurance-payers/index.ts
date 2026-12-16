@@ -11,7 +11,7 @@ import {
   MISSING_REQUEST_SECRETS,
 } from 'utils/lib/types/errors';
 import { getInsuranceOverrideList, ListName } from '../../rcm/get-insurance-override-list/handler';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { getAllInsurancePayers } from '../get-all-insurance-payers';
@@ -28,12 +28,7 @@ export const index = wrapHandler(
     }
 
     console.group('getAuth0Token');
-    if (!oystehrToken) {
-      console.log('getting token');
-      oystehrToken = await getAuth0Token(secrets);
-    } else {
-      console.log('already have token');
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
     console.groupEnd();
     console.debug('getAuth0Token success');
 

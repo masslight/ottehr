@@ -8,7 +8,7 @@ import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { VERTEX_AI_MODEL } from 'utils/lib/types/api/ai-models.constants';
 import { DocumentType, PhotoIdExtraction } from 'utils/lib/types/data/documents';
 import { isApiError } from 'utils/lib/types/errors';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { topLevelCatch } from '../../shared/lambda';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -173,9 +173,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   try {
     const { documentReferenceId, secrets } = validateRequestParameters(input);
 
-    if (!oystehrToken) {
-      oystehrToken = await getAuth0Token(secrets);
-    }
+    oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
 
     const oystehr = createOystehrClient(
       oystehrToken,

@@ -1,5 +1,15 @@
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
+import { executionRoleToken } from './invocation-token';
+
+/**
+ * The token a zambda makes its own Oystehr calls with: its execution role's when the invocation was handed one.
+ * Otherwise, and only where nothing deployed is running (the local server, the tests, a script), one minted for
+ * the shared M2M client in `secrets`. A deployed invocation without a role token throws instead.
+ */
 export async function getAuth0Token(secrets: Secrets | null): Promise<string> {
+  const roleToken = executionRoleToken();
+  if (roleToken) return roleToken;
+
   const AUTH0_ENDPOINT = getSecret(SecretsKeys.AUTH0_ENDPOINT, secrets);
   const AUTH0_CLIENT = getSecret(SecretsKeys.AUTH0_CLIENT, secrets);
   const AUTH0_SECRET = getSecret(SecretsKeys.AUTH0_SECRET, secrets);

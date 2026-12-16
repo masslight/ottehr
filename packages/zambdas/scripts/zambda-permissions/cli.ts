@@ -6,15 +6,26 @@
  *   npm run zambda-permissions -- GET-APPOINTMENTS --role     …as the access policy of a role that grants them
  *   npm run zambda-permissions -- GET-APPOINTMENTS --json     …as JSON, findings and unresolved sites included
  *   npm run zambda-permissions -- --check                     what CI holds every zambda to (see below)
+ *   npm run zambda-permissions -- --write-roles               writes every zambda's execution role (see below)
  *   npm run zambda-permissions -- --all                       how far the analysis gets across every zambda
  *   npm run zambda-permissions -- --all --json                …with every zambda's result, for other tools
  *
  * `--check` exits 1, saying what to do about it, when:
+ *   - a zambda whose code needs a permission has no execution role, or one that needs none has a role;
+ *   - a zambda without a role asks for a token of its own, which fails when deployed: there the role's token is
+ *     the only one there is, and nothing falls back to the shared M2M client;
  *   - a zambda that has an execution role needs a permission its role does not allow;
  *   - a role allows a permission that no zambda running under it needs;
+ *   - a zambda role file holds a role no zambda runs under, or a zambda runs under a role of another config set;
  *   - any zambda, with a role or without, makes a request the analyzer could not resolve: one whose resource type
  *     or method is only known at runtime, or a raw `fetch` that sends a token to an Oystehr API.
  * It runs with the zambda unit tests (test/unit/zambda-permissions-check.test.ts), which is how CI runs it.
+ *
+ * `--write-roles` is what puts that right. For each config set (the clinical zambdas, the billing zambdas, and each
+ * environment's own under config/oystehr/env/) it rewrites the zambda role file with one role per
+ * zambda that needs permissions, allowing exactly what the code needs, and points each zambda's `executionRoleId`
+ * at its role in zambdas.json (removing it from a zambda that needs none). The role files are generated: a change
+ * made to one by hand is overwritten. It writes nothing while any request is unresolved.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,33 +44,101 @@ import {
 
 const ZAMBDAS_DIR = path.resolve(__dirname, '../..');
 const REPO_ROOT = path.resolve(ZAMBDAS_DIR, '../..');
-const ZAMBDA_SPECS = ['config/oystehr-core/zambdas.json', 'config/billing-app-core/zambdas.json'];
-const ROLE_SPECS = ['config/oystehr-core/zambda-roles.json'];
+/**
+ * A zambda runs under a role of its own config set. The clinical and the billing set are each deployed as their
+ * own Terraform module. A deployment's own zambdas (config/oystehr/zambdas.json, where there is one) and an
+ * environment's (config/oystehr/env/<env>/zambdas.json) are deployed with the clinical set, the latter in that
+ * environment only, so their roles are kept beside them and exist only where the zambdas do.
+ */
+interface ConfigSet {
+  zambdas: string;
+  roles: string;
+}
+const configSetIn = (dir: string): ConfigSet => ({ zambdas: `${dir}/zambdas.json`, roles: `${dir}/zambda-roles.json` });
+const DEPLOYMENT_CONFIG_DIR = 'config/oystehr';
+const ENV_CONFIG_DIR = `${DEPLOYMENT_CONFIG_DIR}/env`;
+const CONFIG_SETS: ConfigSet[] = [
+  configSetIn('config/oystehr-core'),
+  configSetIn('config/billing-app-core'),
+  ...[
+    DEPLOYMENT_CONFIG_DIR,
+    ...fs
+      .readdirSync(path.join(REPO_ROOT, ENV_CONFIG_DIR))
+      .sort()
+      .map((env) => `${ENV_CONFIG_DIR}/${env}`),
+  ]
+    .map(configSetIn)
+    .filter((set) => fs.existsSync(path.join(REPO_ROOT, set.zambdas))),
+];
+const ZAMBDA_SPECS = CONFIG_SETS.map((set) => set.zambdas);
+const WRITE_ROLES = 'npm run zambda-permissions -- --write-roles';
 
 export interface ZambdaSpec {
   key: string;
   entryFile: string;
   executionRole?: string;
+  /** The zambda's `name` in its spec, and the role file of its config set. */
+  name?: string;
+  rolesFile?: string;
 }
 
 export interface RoleSpec {
   accessPolicy: { resource: string[]; action: string[]; effect: string }[];
+  /** The role file the role is defined in. */
+  definedIn?: string;
+}
+
+interface GeneratedRole {
+  name: string;
+  description: string;
+  accessPolicy: AccessPolicyRule[];
 }
 
 const readJson = (relativePath: string): any => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8'));
 
+type ZambdaEntry = { name?: string; src: string; executionRoleId?: string };
+
 export function readZambdaSpecs(): ZambdaSpec[] {
-  return ZAMBDA_SPECS.flatMap((specPath) =>
-    Object.entries<{ src: string; executionRoleId?: string }>(readJson(specPath).zambdas).map(([key, zambda]) => ({
+  return CONFIG_SETS.flatMap((set) =>
+    Object.entries<ZambdaEntry>(readJson(set.zambdas).zambdas).map(([key, zambda]) => ({
       key,
       entryFile: path.join(ZAMBDAS_DIR, `${zambda.src}.ts`),
       executionRole: /^#\{ref\/roles\/([^/]+)\/id\}$/.exec(zambda.executionRoleId ?? '')?.[1],
+      name: zambda.name,
+      rolesFile: set.roles,
     }))
   );
 }
 
-export function readRoles(): Record<string, RoleSpec> {
-  return Object.assign({}, ...ROLE_SPECS.map((specPath) => readJson(specPath).roles));
+/** The roles of each role file, by file. A config set whose zambdas need no role has no file. */
+export function readRoles(): Record<string, Record<string, RoleSpec>> {
+  const roles: Record<string, Record<string, RoleSpec>> = {};
+  for (const { roles: specPath } of CONFIG_SETS) {
+    roles[specPath] = {};
+    if (!fs.existsSync(path.join(REPO_ROOT, specPath))) continue;
+    for (const [name, role] of Object.entries<RoleSpec>(readJson(specPath).roles ?? {})) {
+      roles[specPath][name] = { ...role, definedIn: specPath };
+    }
+  }
+  return roles;
+}
+
+/** The role a zambda runs under: `GET-APPOINTMENTS` runs under `ZAMBDA_GET_APPOINTMENTS`. */
+export const roleKeyOf = (zambdaKey: string): string =>
+  `ZAMBDA_${zambdaKey.replace(/[^A-Za-z0-9]+/g, '_').toUpperCase()}`;
+
+/** The role `--write-roles` gives a zambda, or none when its code needs no permission. */
+export function generatedRoleOf(zambda: ZambdaSpec, result: ZambdaPermissions): GeneratedRole | undefined {
+  const accessPolicy = policyOf(result);
+  if (accessPolicy.length === 0) return undefined;
+  const words = zambda.key.split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return {
+    name: `Zambda ${words.map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase()).join(' ')}`,
+    description:
+      `Execution role of the ${zambda.name ?? zambda.key} zambda: what its code needs and no more. ` +
+      `Generated by \`${WRITE_ROLES}\`; a change made here by hand is overwritten.`,
+    accessPolicy,
+  };
 }
 
 /** Analyzes the given zambdas over one program, which is what takes the time. */
@@ -157,27 +236,77 @@ const some = (names: string[], limit = 6): string =>
  * not allow, and nothing says so before then; and a permission no zambda under the role needs is one it should not
  * have. Neither can be told while a request is unresolved, so an unresolved request fails in every zambda, with a
  * role or without: a zambda that has one cannot be given a role that is known to be enough and no more.
+ *
+ * `zambdas` and `roles` are those of one config set; `otherRoles` are the roles of the other sets, which a zambda
+ * here cannot run under.
  */
 export function problemsIn(
   zambdas: ZambdaSpec[],
   results: Map<string, ZambdaPermissions>,
-  roles: Record<string, RoleSpec>
+  roles: Record<string, RoleSpec>,
+  otherRoles: Record<string, RoleSpec> = {}
 ): string[] {
+  const roleFile = zambdas.find((zambda) => zambda.rolesFile)?.rolesFile ?? 'the zambda role file';
   const problems: string[] = [];
   const list = (lines: string[]): string => lines.map((line) => `    ${line}`).join('\n');
   const analyzed = zambdas.filter((zambda) => results.has(zambda.key));
   const neededBy = (zambda: ZambdaSpec): Set<string> => permissionsAllowedBy(policyOf(results.get(zambda.key)!));
+
+  const withoutRole = analyzed.filter((zambda) => !zambda.executionRole && neededBy(zambda).size > 0);
+  if (withoutRole.length > 0) {
+    problems.push(
+      `Zambdas whose code needs permissions and that have no execution role:\n` +
+        `${list(withoutRole.map((zambda) => `${zambda.key}  (${neededBy(zambda).size} permissions)`))}\n` +
+        `  Deployed, a zambda acts under its execution role only: without one these fail when they ask for a token.\n` +
+        `  \`${WRITE_ROLES}\` writes the role of every zambda and points each zambda at its own.`
+    );
+  }
+  const needlessRole = analyzed.filter((zambda) => zambda.executionRole && neededBy(zambda).size === 0);
+  if (needlessRole.length > 0) {
+    problems.push(
+      `Zambdas that run under an execution role and whose code needs no permission:\n` +
+        `${list(needlessRole.map((zambda) => `${zambda.key}  (${zambda.executionRole})`))}\n` +
+        `  \`${WRITE_ROLES}\` removes the role.`
+    );
+  }
+  const tokenWithoutRole = analyzed.filter(
+    (zambda) => !zambda.executionRole && neededBy(zambda).size === 0 && results.get(zambda.key)!.ownToken
+  );
+  if (tokenWithoutRole.length > 0) {
+    problems.push(
+      `Zambdas that ask for a token of their own and whose code needs no permission:\n` +
+        `${list(
+          tokenWithoutRole.map((zambda) => `${zambda.key}  (${results.get(zambda.key)!.ownToken!.join(' > ')})`)
+        )}\n` +
+        `  A zambda that needs no permission has no execution role, and deployed there is no other token: the ` +
+        `request fails.\n  Remove the request for a token, or the client made with it, if nothing uses it.`
+    );
+  }
 
   const underRole = new Map<string, ZambdaSpec[]>();
   for (const zambda of analyzed) {
     if (!zambda.executionRole) continue;
     underRole.set(zambda.executionRole, [...(underRole.get(zambda.executionRole) ?? []), zambda]);
   }
+  const unused = Object.keys(roles).filter((roleName) => !zambdas.some((zambda) => zambda.executionRole === roleName));
+  if (unused.length > 0) {
+    problems.push(
+      `Roles in ${roleFile} that no zambda runs under:\n${list(unused.sort())}\n` +
+        `  A role that is deployed and unused is access nobody is accounting for. \`${WRITE_ROLES}\` removes them.`
+    );
+  }
   for (const [roleName, running] of underRole) {
     const keys = running.map((zambda) => zambda.key);
     const role = roles[roleName];
     if (!role) {
-      problems.push(`${some(keys)} runs under the role ${roleName}, which is not in ${ROLE_SPECS.join(' or ')}.`);
+      const elsewhere = otherRoles[roleName]?.definedIn;
+      problems.push(
+        elsewhere
+          ? `${some(keys)} runs under the role ${roleName}, which is defined in ${elsewhere}.\n` +
+              `  A zambda can only run under a role of its own config set (${roleFile}). ` +
+              `\`${WRITE_ROLES}\` gives each zambda its own role there.`
+          : `${some(keys)} runs under the role ${roleName}, which is not in ${roleFile}. \`${WRITE_ROLES}\` writes it.`
+      );
       continue;
     }
     const allowed = permissionsAllowedBy(role.accessPolicy);
@@ -186,8 +315,8 @@ export function problemsIn(
       if (missing.length === 0) continue;
       problems.push(
         `${zambda.key} needs permissions its role ${roleName} does not allow:\n${list(missing.sort())}\n` +
-          `  Deployed, those requests are refused. Add the permissions to the role in ${ROLE_SPECS[0]}, or change the ` +
-          `code so it does not need them.\n` +
+          `  Deployed, those requests are refused. \`${WRITE_ROLES}\` updates the role to what the code needs now; ` +
+          `or change the code so it does not need them.\n` +
           `  \`npm run zambda-permissions -- ${zambda.key} --role\` prints the policy the code needs, and ` +
           `\`--explain\` the code each permission comes from.`
       );
@@ -197,7 +326,7 @@ export function problemsIn(
     if (unneeded.length > 0) {
       problems.push(
         `The role ${roleName} allows permissions that ${some(keys)} does not need:\n${list(unneeded.sort())}\n` +
-          `  Remove them from the role in ${ROLE_SPECS[0]}: a role allows what the code under it needs and no more.\n` +
+          `  A role allows what the code under it needs and no more. \`${WRITE_ROLES}\` removes them.\n` +
           `  \`npm run zambda-permissions -- ${keys.join(' ')} --role\` prints the policy the code needs.`
       );
     }
@@ -241,19 +370,84 @@ function check(zambdas: ZambdaSpec[]): boolean {
   const present = zambdas.filter((zambda) => fs.existsSync(zambda.entryFile));
   const roles = readRoles();
   const results = analyzeZambdas(present);
-  for (const zambda of present.filter((candidate) => candidate.executionRole)) {
-    const allowed = permissionsAllowedBy(roles[zambda.executionRole!]?.accessPolicy ?? []);
-    const needed = permissionsAllowedBy(policyOf(results.get(zambda.key)!));
-    console.log(`${zambda.key} -> ${zambda.executionRole}`);
-    console.log(`  the code needs ${needed.size} permissions, the role allows ${allowed.size}`);
-  }
-  const problems = problemsIn(present, results, roles);
+  const problems = distinct(
+    CONFIG_SETS.flatMap((set) => {
+      const others = Object.entries(roles).filter(([file]) => file !== set.roles);
+      return problemsIn(
+        present.filter((zambda) => zambda.rolesFile === set.roles),
+        results,
+        roles[set.roles],
+        Object.assign({}, ...others.map(([, ofFile]) => ofFile))
+      );
+    })
+  );
+  const underRole = present.filter((zambda) => zambda.executionRole).length;
+  console.log(
+    `${present.length} zambdas checked in ${CONFIG_SETS.length} config sets, ${underRole} of them under an ` +
+      `execution role.`
+  );
   if (problems.length === 0) {
-    console.log(`\n${present.length} zambdas checked: nothing to fix.`);
+    console.log('Nothing to fix.');
     return true;
   }
   console.log(`\n${problems.join('\n\n')}`);
   return false;
+}
+
+/** JSON as the config files are written: two spaces, and the end of file the file already had. */
+function writeJson(relativePath: string, value: unknown, endOfFile = '\n'): boolean {
+  const file = path.join(REPO_ROOT, relativePath);
+  const text = JSON.stringify(value, null, 2) + endOfFile;
+  if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return false;
+  fs.writeFileSync(file, text);
+  return true;
+}
+
+/**
+ * Rewrites each config set's role file with one role per zambda that needs permissions, and its zambdas.json so
+ * that each zambda runs under its own. Returns false, having written nothing, while a request is unresolved: the
+ * role of a zambda that makes one would be a guess.
+ */
+function writeRoles(zambdas: ZambdaSpec[]): boolean {
+  const present = zambdas.filter((zambda) => fs.existsSync(zambda.entryFile));
+  const results = analyzeZambdas(present);
+  const incomplete = present.filter((zambda) => results.get(zambda.key)!.unresolved.length > 0);
+  if (incomplete.length > 0) {
+    console.log(
+      `${some(incomplete.map((zambda) => zambda.key))} makes requests whose permissions cannot be derived from ` +
+        `the code, so no role was written.\n\`npm run zambda-permissions -- --check\` says where they are.`
+    );
+    return false;
+  }
+
+  for (const set of CONFIG_SETS) {
+    const zambdaFile = path.join(REPO_ROOT, set.zambdas);
+    const zambdaText = fs.readFileSync(zambdaFile, 'utf8');
+    const spec = JSON.parse(zambdaText) as { 'schema-version': string; zambdas: Record<string, ZambdaEntry> };
+    const roles: Record<string, GeneratedRole> = {};
+    for (const [key, entry] of Object.entries(spec.zambdas)) {
+      const zambda = present.find((candidate) => candidate.key === key && candidate.rolesFile === set.roles);
+      // A zambda whose code is not in this checkout is left as it is, its role included.
+      if (!zambda) continue;
+      const role = generatedRoleOf(zambda, results.get(key)!);
+      if (role) {
+        roles[roleKeyOf(key)] = role;
+        entry.executionRoleId = `#{ref/roles/${roleKeyOf(key)}/id}`;
+      } else {
+        delete entry.executionRoleId;
+      }
+    }
+    // A set none of whose zambdas needs a role has no role file, unless it already had one to empty.
+    const noFile = Object.keys(roles).length === 0 && !fs.existsSync(path.join(REPO_ROOT, set.roles));
+    const rolesChanged = !noFile && writeJson(set.roles, { 'schema-version': spec['schema-version'], roles });
+    const zambdasChanged = writeJson(set.zambdas, spec, zambdaText.endsWith('\n') ? '\n' : '');
+    const total = Object.keys(spec.zambdas).length;
+    console.log(
+      `${set.roles}: ${Object.keys(roles).length} roles for ${total} zambdas` +
+        `${rolesChanged || zambdasChanged ? '' : ' (already up to date)'}`
+    );
+  }
+  return true;
 }
 
 const UNRESOLVED_KINDS: Record<UnresolvedKind, string> = {
@@ -364,6 +558,8 @@ function main(): void {
 
   if (flags.has('--check')) {
     process.exit(check(zambdas) ? 0 : 1);
+  } else if (flags.has('--write-roles')) {
+    process.exit(writeRoles(zambdas) ? 0 : 1);
   } else if (flags.has('--all')) {
     const present = zambdas.filter((zambda) => fs.existsSync(zambda.entryFile));
     const results = analyzeZambdas(present);
@@ -372,12 +568,12 @@ function main(): void {
   } else {
     const selected = keys.map((key) => {
       const zambda = zambdas.find((candidate) => candidate.key === key);
-      if (!zambda) throw new Error(`No zambda with the key ${key} in ${ZAMBDA_SPECS.join(' or ')}.`);
+      if (!zambda) throw new Error(`No zambda with the key ${key} in ${ZAMBDA_SPECS.join(', ')}.`);
       return zambda;
     });
     if (selected.length === 0) {
       throw new Error(
-        'Usage: npm run zambda-permissions -- <ZAMBDA-KEY>... [--explain | --role | --json] | --check | --all'
+        'Usage: npm run zambda-permissions -- <ZAMBDA-KEY>... [--explain | --role | --json] | --check | --write-roles | --all'
       );
     }
     const results = analyzeZambdas(selected);

@@ -6,7 +6,7 @@ import { APPOINTMENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
 import { z } from 'zod';
 import { downloadOcrSourceImage } from '../../ehr/card-extraction-shared/extraction-helpers';
 import { extractInsuranceCardFieldsFromImage } from '../../ehr/extract-insurance-card/helpers';
-import { getAuth0Token } from '../../shared/getAuth0Token';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -31,9 +31,7 @@ let oystehrToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const { appointmentID, fileURL, fileContentType, secrets } = validateWithSchema(bodySchema, input);
 
-  if (!oystehrToken) {
-    oystehrToken = await getAuth0Token(secrets);
-  }
+  oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
   const appointment = await getAppointmentResourceById(appointmentID, oystehr);
