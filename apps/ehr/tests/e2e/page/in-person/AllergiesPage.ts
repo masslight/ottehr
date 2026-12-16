@@ -19,10 +19,10 @@ export class AllergiesPage {
   }
 
   async addAllergy(allergy: string): Promise<void> {
-    const input = await this.#page.getByTestId(dataTestIds.allergies.knownAllergiesInput).locator('input');
-    await input.fill(allergy);
-    await expect(this.#page.getByRole('listbox')).toBeVisible();
+    await this.#page.getByTestId(dataTestIds.allergies.knownAllergiesInput).click();
+    await this.#page.getByRole('combobox', { name: 'Agent/Substance' }).fill(allergy);
     await this.#page.getByRole('option', { name: allergy, exact: true }).click();
+    await this.#page.getByTestId(dataTestIds.allergies.knownAllergiesAddButton).click();
     await expect(this.#page.getByTestId(dataTestIds.allergies.knownAllergiesList)).toBeVisible();
     await expect(this.#page.getByTestId(dataTestIds.allergies.knownAllergiesList)).toContainText(allergy);
   }

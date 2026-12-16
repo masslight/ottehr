@@ -12,6 +12,7 @@ export const ACTION_FIELDS = [
   'kind',
   'display',
   'searchTerms',
+  'reactions',
   'code',
   'isPrimary',
   'field',
@@ -108,6 +109,8 @@ export interface RawAction extends ActionProvenance {
   kind: ActionKind;
   display?: string;
   searchTerms?: string[];
+  /** add-allergy: names from the allergy reaction list only; the registry shape drops anything else. */
+  reactions?: string[];
   code?: string;
   isPrimary?: boolean;
   field?: string;
@@ -133,7 +136,7 @@ interface SearchableAction extends ActionProvenance {
 export type Action = ActionProvenance &
   (
     | ({ kind: 'apply-template'; templateId?: string } & SearchableAction)
-    | ({ kind: 'add-allergy' } & SearchableAction)
+    | ({ kind: 'add-allergy'; reactions?: string[] } & SearchableAction)
     | ({ kind: 'add-condition'; code?: string } & SearchableAction)
     | ({ kind: 'add-medication'; strength?: string; doseForm?: string } & SearchableAction)
     | ({ kind: 'add-surgical-history' } & SearchableAction)

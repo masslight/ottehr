@@ -197,7 +197,14 @@ function toRecommendation(action: PlannedAction, id: string, options: AnalysisCo
       }
       break;
     case 'add-allergy':
-      if (action.display) return { ...base, kind: 'allergy', name: action.display };
+      if (action.display) {
+        return {
+          ...base,
+          kind: 'allergy',
+          name: action.display,
+          ...(action.reactions?.length ? { reactions: action.reactions } : {}),
+        };
+      }
       break;
     case 'add-medication':
       if (action.display) {
@@ -387,7 +394,12 @@ export function toPlannedAction(rec: ScribeRecommendation): PlannedAction {
     case 'hpi':
       return { ...base, kind: 'edit-note-text', field: rec.field ?? HPI_FIELD, newText: rec.text };
     case 'allergy':
-      return { ...named(rec.name), kind: 'add-allergy', display: rec.name };
+      return {
+        ...named(rec.name),
+        kind: 'add-allergy',
+        display: rec.name,
+        ...(rec.reactions?.length ? { reactions: rec.reactions } : {}),
+      };
     case 'medication':
       return {
         ...named(rec.name),

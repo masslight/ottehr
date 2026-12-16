@@ -15,13 +15,22 @@ import {
   useTheme,
 } from '@mui/material';
 import { DocumentReference } from 'fhir/r4b';
+import { enqueueSnackbar } from 'notistack';
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HospitalizationOptions } from 'src/features/visits/in-person/components/hospitalization/hospitalizationOptions';
 import { AiSectionHeader } from 'src/features/visits/shared/components/AiSection';
 import { SURGICAL_HISTORY_OPTIONS } from 'src/features/visits/shared/components/medical-history-tab/SurgicalHistory/surgicalHistoryOptions';
 import { getSource } from 'src/features/visits/shared/components/OttehrAi';
+import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useChartDataArrayValue } from 'src/features/visits/shared/hooks/useChartDataArrayValue';
+import { useSaveChartData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useApiClients } from 'src/hooks/useAppClients';
+import {
+  addsAllergyReactions,
+  findCurrentAllergy,
+  mergeAllergyReactions,
+  normalizeAllergyReactions,
+} from 'utils/lib/fhir/allergy-reactions';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { AiObservationField } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
@@ -138,6 +147,11 @@ const HighlightedText = memo(function HighlightedText({
   if (activeItems.length === 0) {
     return <>{text}</>;
   }
+
+  // An allergy match shows the reactions picking it adds: "Penicillins — hives, itching".
+  const activeReactions = normalizeAllergyReactions(items?.find((item) => item.display === activeItem)?.reactions);
+  const matchName = (name: string): string =>
+    activeReactions.length ? `${name} — ${activeReactions.join(', ')}` : name;
 
   // Build a list of match ranges, case-insensitive, using display text for highlighting.
   // If the exact display doesn't match, try searchTerms and common variations as fallbacks.
@@ -267,7 +281,7 @@ const HighlightedText = memo(function HighlightedText({
                     onClick={() => handleSelectResult(result)}
                   >
                     <ListItemText
-                      primary={result.name}
+                      primary={matchName(result.name)}
                       secondary={result.strength || undefined}
                       primaryTypographyProps={{ variant: 'body2' }}
                       secondaryTypographyProps={{ variant: 'caption' }}
@@ -320,6 +334,8 @@ export default function AiSuggestion({
   const { onSubmit: addMedication } = useChartDataArrayValue('medications');
 
   const { onSubmit: addAllergy } = useChartDataArrayValue('allergies');
+  const { mutateAsync: saveChartData } = useSaveChartData();
+  const { chartDataSetState } = useChartData({ refetchOnMount: false });
   const { onSubmit: addCondition } = useChartDataArrayValue('conditions');
   const { onSubmit: addSurgicalHistory } = useChartDataArrayValue('surgicalHistory');
   const { onSubmit: addHospitalization } = useChartDataArrayValue('episodeOfCare');
@@ -455,12 +471,49 @@ export default function AiSuggestion({
             status: 'active',
           } as MedicationDTO);
         } else if (fieldType === 'allergies') {
-          await addAllergy({
-            name: result.name,
+          // The item's reactions were filtered to the reaction list on the server.
+          const reactions =
+            content
+              ?.flatMap((observation) => ('items' in observation && observation.items) || [])
+              .find((item) => item.display === itemDisplay)?.reactions ?? [];
+          const charted = findCurrentAllergy(chartData?.allergies?.filter((allergy) => allergy.resourceId), {
             id: result.id?.toString(),
-            current: true,
-            lastUpdated: new Date().toISOString(),
-          } as AllergyDTO);
+            name: result.name,
+          });
+          if (charted) {
+            // Already current on the chart: add the new reactions to it (keeping its own), or nothing.
+            if (addsAllergyReactions(charted.reactions, reactions)) {
+              const merged = mergeAllergyReactions(charted.reactions, reactions);
+              const response = await saveChartData(
+                { allergies: [{ ...charted, reactions: merged }] },
+                {
+                  onError: () =>
+                    enqueueSnackbar('An error has occurred while updating allergy reactions. Please try again.', {
+                      variant: 'error',
+                    }),
+                }
+              );
+              const updated = response.chartData.allergies?.[0];
+              if (updated) {
+                chartDataSetState((previous) => ({
+                  chartData: {
+                    ...previous.chartData!,
+                    allergies: previous.chartData?.allergies?.map((allergy) =>
+                      allergy.resourceId === updated.resourceId ? updated : allergy
+                    ),
+                  },
+                }));
+              }
+            }
+          } else {
+            await addAllergy({
+              name: result.name,
+              id: result.id?.toString(),
+              ...(reactions.length ? { reactions } : {}),
+              current: true,
+              lastUpdated: new Date().toISOString(),
+            } as AllergyDTO);
+          }
         } else if (fieldType === 'conditions') {
           await addCondition({
             code: result.code,
@@ -487,7 +540,17 @@ export default function AiSuggestion({
         }
       }
     },
-    [addMedication, addAllergy, addCondition, addSurgicalHistory, addHospitalization]
+    [
+      addMedication,
+      addAllergy,
+      addCondition,
+      addSurgicalHistory,
+      addHospitalization,
+      content,
+      chartData,
+      saveChartData,
+      chartDataSetState,
+    ]
   );
 
   function getDocumentReferenceSource(

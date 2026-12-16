@@ -59,6 +59,8 @@ export interface HpiRecommendation extends ScribeRecommendationBase {
 export interface AllergyRecommendation extends ScribeRecommendationBase {
   kind: 'allergy';
   name: string;
+  /** From the allergy reaction list only (the server drops the rest), in list order. */
+  reactions?: string[];
 }
 
 export interface WeightRecommendation extends ScribeRecommendationBase {

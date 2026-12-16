@@ -2,6 +2,7 @@
 // the client: a caller-supplied summary would be caller-controlled text inside the model's instructions.
 
 import { buildExamLeafCatalogue } from '../config-helpers/exam-leaves';
+import { formatAllergyWithReactions } from '../fhir/allergy-reactions';
 import { DefaultExamComponentsConfig } from '../ottehr-config/examination/default-components.config';
 import { getRosFindingStateFromKey } from '../ottehr-config/review-of-systems';
 import { InPersonRosConfig } from '../ottehr-config/review-of-systems/in-person.config';
@@ -22,7 +23,9 @@ export function buildChartStateSummary(chart: GetChartDataResponse | undefined):
   for (const dx of chart.diagnosis ?? []) {
     push(`Diagnosis${dx.isPrimary ? ' (primary)' : ''}`, `${dx.display}${dx.code ? ` [${dx.code}]` : ''}`);
   }
-  for (const allergy of chart.allergies ?? []) push('Allergy', allergy.name);
+  for (const allergy of chart.allergies ?? []) {
+    if (allergy.name) push('Allergy', formatAllergyWithReactions(allergy.name, allergy.reactions));
+  }
   for (const condition of chart.conditions ?? []) push('Past medical history', condition.display);
   for (const medication of chart.medications ?? []) push('Medication', medication.name);
   for (const surgery of chart.surgicalHistory ?? []) push('Surgical history', surgery.display);

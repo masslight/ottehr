@@ -8,6 +8,7 @@ import { PlannedAction } from 'utils/lib/easy-chart/api';
 import { NoteChartKey } from 'utils/lib/easy-chart/note-fields';
 import {
   AllChartValues,
+  AllergyDTO,
   CPTCodeDTO,
   ExamObservationDTO,
   FreeTextNoteDTO,
@@ -92,6 +93,8 @@ export interface ChartWriter {
 export interface ChartSnapshot {
   diagnoses: (ChartedItem & { code?: string; isPrimary?: boolean })[];
   conditions: ChartedItem[];
+  /** Current allergies: a suggestion for one of them adds its reactions to it. */
+  allergies: (AllergyDTO & { resourceId: string })[];
   /**
    * Exam rows by field, which a write updates in place as the Exam tab does: ticks, modal options and the
    * cards' free-text comments, where a finding with no matching checkbox goes.
