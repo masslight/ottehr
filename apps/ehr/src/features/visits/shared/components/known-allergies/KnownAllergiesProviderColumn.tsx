@@ -360,9 +360,6 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
 
   const [picked, setPicked] = useState<PickedAllergen | null>(null);
   const [reactions, setReactions] = useState<string[]>([]);
-  // Picking an agent/substance opens its reaction list straight away.
-  const [reactionsOpenSignal, setReactionsOpenSignal] = useState(0);
-  const openReactions = (): void => setReactionsOpenSignal((signal) => signal + 1);
   // "Add" clicked with nothing picked: the agent/substance blank is outlined in red until something is.
   const [missingAllergen, setMissingAllergen] = useState(false);
   const [query, setQuery] = useState('');
@@ -459,7 +456,6 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
     setPicked(allergen);
     setMissingAllergen(false);
     close();
-    openReactions();
   };
 
   const searchReady = query.length >= SEARCH_MIN_LENGTH;
@@ -547,7 +543,6 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
           <ReactionBlank
             value={reactions}
             onCommit={setReactions}
-            openSignal={reactionsOpenSignal}
             disabledReason={busyReason}
             dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
           />

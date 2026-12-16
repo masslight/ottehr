@@ -158,6 +158,10 @@ describe('KnownAllergiesProviderColumn', () => {
   const agentBlank = (): HTMLElement => screen.getByTestId(dataTestIds.allergies.knownAllergiesInput);
   const addButton = (): HTMLElement => screen.getByRole('button', { name: 'Add' });
 
+  // The grey box's sentence comes after the saved allergies.
+  const greyBoxReactionBlank = (): HTMLElement =>
+    screen.getAllByTestId(dataTestIds.allergies.knownAllergiesReactionBlank).at(-1)!;
+
   const searchAndPick = async (
     user: ReturnType<typeof userEvent.setup>,
     text: string,
@@ -237,6 +241,7 @@ describe('KnownAllergiesProviderColumn', () => {
       await user.click(screen.getByRole('option', { name: 'Latex' }));
 
       expect(agentBlank()).toHaveTextContent('Latex');
+      expect(screen.queryByRole('listbox', { name: 'Reactions' })).not.toBeInTheDocument();
       expect(mockChartDataArrayValueOnSubmit).not.toHaveBeenCalled();
 
       await user.click(addButton());
@@ -275,7 +280,7 @@ describe('KnownAllergiesProviderColumn', () => {
     });
 
     it(
-      'the last search result adds the typed text as "Other (…)" and opens the reaction list',
+      'the last search result adds the typed text as "Other (…)"; the reaction list stays closed',
       { timeout: 30_000 },
       async () => {
         const user = userEvent.setup();
@@ -283,9 +288,8 @@ describe('KnownAllergiesProviderColumn', () => {
 
         await searchAndPick(user, 'Bana', 'Add “Bana”');
         expect(agentBlank()).toHaveTextContent('Other (Bana)');
-        expect(await screen.findByRole('listbox', { name: 'Reactions' })).toBeInTheDocument();
+        expect(screen.queryByRole('listbox', { name: 'Reactions' })).not.toBeInTheDocument();
 
-        await user.click(document.body);
         await user.click(addButton());
         expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Other (Bana)' }));
       }
@@ -632,13 +636,14 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(chip.closest('[aria-label="Saving…"]')).not.toBeNull();
     });
 
-    it('in the grey box, picking an agent opens its reaction list and Add saves the reactions with it', async () => {
+    it('in the grey box, Add saves the reactions with the allergy', async () => {
       const user = userEvent.setup();
       mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];
       render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
 
       await user.click(agentBlank());
       await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await user.click(greyBoxReactionBlank());
       await waitFor(() => expect(screen.getByRole('combobox', { name: 'Reaction' })).toHaveFocus());
       await user.click(await screen.findByRole('option', { name: 'hives' }));
       await user.click(addButton());
@@ -658,6 +663,7 @@ describe('KnownAllergiesProviderColumn', () => {
 
       await user.click(agentBlank());
       await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await user.click(greyBoxReactionBlank());
       await user.click(await screen.findByRole('option', { name: 'hives' }));
       await user.click(document.body);
 

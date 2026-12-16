@@ -31,8 +31,6 @@ interface ReactionBlankProps {
   /** Hover text while disabled (saving / loading). */
   disabledReason?: string;
   dataTestId?: string;
-  /** Opens the list each time it changes (the grey box, after an agent/substance is picked). */
-  openSignal?: number;
 }
 
 const ReactionRow: FC<{
@@ -87,7 +85,7 @@ const ReactionRow: FC<{
 /** The reaction blank of an allergy sentence: a multi-pick list with search, typed reactions ("Use “…”")
  * and "unknown / patient unsure" below a line. Picks are kept while the list is open and handed over when
  * it closes. */
-export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disabledReason, dataTestId, openSignal }) => {
+export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disabledReason, dataTestId }) => {
   const [draft, setDraftState] = useState<string[]>(() => normalizeAllergyReactions(value));
   const draftRef = useRef(draft);
   const setDraft = (next: string[]): void => {
@@ -150,7 +148,6 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
           readOnly={false}
           disabled={Boolean(disabledReason)}
           dataTestId={dataTestId}
-          openSignal={openSignal}
           onClose={() => {
             setQuery('');
             setActive(undefined);
