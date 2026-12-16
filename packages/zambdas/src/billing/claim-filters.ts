@@ -1,5 +1,5 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, HumanName, Resource } from 'fhir/r4b';
+import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, Resource } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
@@ -46,6 +46,12 @@ import {
   toServiceDay,
   unionClaimsNewestFirst,
 } from './claim-search';
+import {
+  COVERAGE_SUBSCRIBER_ELEMENTS,
+  CoverageSubscriber,
+  resolveCoverageSubscribers,
+  subscriberMatches,
+} from './coverage-subscribers';
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
   ClaimSearchParam,
@@ -161,10 +167,10 @@ export const CLAIM_PAYMENT_FILTER_LIMIT = 2000;
 const PAYMENT_FILTER_CHUNK_SIZE = 200;
 const PAYMENT_FILTER_CONCURRENCY = 2;
 
-// The Coverage elements each primary coverage need reads (the subscriber may be contained).
+// The Coverage elements each primary coverage need reads.
 const PRIMARY_COVERAGE_ELEMENTS: Record<PrimaryCoverageNeed, string[]> = {
   planType: COVERAGE_PLAN_TYPE_ELEMENTS,
-  subscriber: ['subscriber', 'contained'],
+  subscriber: COVERAGE_SUBSCRIBER_ELEMENTS,
 };
 
 const CLAIM_LOOKUPS: { [L in ClaimLookupName]: ClaimLookup<L> } = {
@@ -1053,94 +1059,6 @@ async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Prom
       ];
     })
   );
-}
-
-// A coverage's subscriber (the responsible party): the words of their names.
-interface CoverageSubscriber {
-  nameWords: string[];
-}
-
-const nameWordsOf = (text: string): string[] =>
-  text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean);
-
-const humanNameWords = (names: HumanName[] | undefined): string[] =>
-  (names ?? []).flatMap((name) =>
-    [...(name.given ?? []), name.family ?? '', name.text ?? ''].flatMap((part) => nameWordsOf(part))
-  );
-
-// Whether the subscriber answers to a name, case ignored: every word of it starts a word of one of the
-// subscriber's names ("jon al" matches "Alex Jones"). Never by id: each claim's coverage points at its
-// own working copy of the subscriber, so a picked person's id is on no claim, or on just one.
-export function subscriberMatches(subscriber: CoverageSubscriber | undefined, name: string): boolean {
-  if (!subscriber) return false;
-  const typed = nameWordsOf(name);
-  return typed.length > 0 && typed.every((word) => subscriber.nameWords.some((name) => name.startsWith(word)));
-}
-
-/**
- * The subscriber of each coverage (which must carry subscriber and contained): the patient themself
- * or a RelatedPerson, read for their names, or one contained in the coverage. A coverage whose
- * subscriber can't be read is left out.
- */
-export async function resolveCoverageSubscribers(
-  oystehr: Oystehr,
-  coverages: Coverage[]
-): Promise<Map<Coverage, CoverageSubscriber>> {
-  const idsByType = new Map<'Patient' | 'RelatedPerson', Set<string>>();
-  coverages.forEach((coverage) => {
-    const [type, id, ...rest] = (coverage.subscriber?.reference ?? '').split('/');
-    if ((type === 'Patient' || type === 'RelatedPerson') && id && rest.length === 0) {
-      idsByType.set(type, (idsByType.get(type) ?? new Set()).add(id));
-    }
-  });
-
-  const chunks: { type: 'Patient' | 'RelatedPerson'; ids: string[] }[] = [];
-  idsByType.forEach((ids, type) => {
-    const list = [...ids];
-    for (let start = 0; start < list.length; start += REFERENCE_READ_CHUNK_SIZE) {
-      chunks.push({ type, ids: list.slice(start, start + REFERENCE_READ_CHUNK_SIZE) });
-    }
-  });
-  const people = (
-    await mapWithConcurrency(chunks, REFERENCE_READ_CONCURRENCY, ({ type, ids }) =>
-      getAllFhirSearchPages<FhirResource>(
-        {
-          resourceType: type,
-          params: [
-            { name: '_id', value: ids.join(',') },
-            { name: '_elements', value: 'id,name' },
-          ],
-        },
-        oystehr,
-        ids.length
-      )
-    )
-  ).flat();
-  const namesByReference = new Map(
-    people.map((person) => [
-      `${person.resourceType}/${person.id}`,
-      humanNameWords('name' in person ? (person.name as HumanName[] | undefined) : undefined),
-    ])
-  );
-
-  const subscribers = new Map<Coverage, CoverageSubscriber>();
-  coverages.forEach((coverage) => {
-    const reference = coverage.subscriber?.reference;
-    if (!reference) return;
-    if (reference.startsWith('#')) {
-      const contained = coverage.contained?.find((resource) => resource.id === reference.slice(1));
-      if (contained && 'name' in contained) {
-        subscribers.set(coverage, { nameWords: humanNameWords(contained.name as HumanName[] | undefined) });
-      }
-      return;
-    }
-    const nameWords = namesByReference.get(reference);
-    if (nameWords) subscribers.set(coverage, { nameWords });
-  });
-  return subscribers;
 }
 
 // ---------------------------------------------------------------------------------------------------

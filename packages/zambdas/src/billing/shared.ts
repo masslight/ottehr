@@ -1456,7 +1456,7 @@ export function setStripeAccountId(resource: Practitioner | Organization, stripe
   }
 }
 
-export function fhirName(resource?: Patient | Practitioner): string {
+export function fhirName(resource?: Pick<Patient | Practitioner | RelatedPerson, 'name'>): string {
   const name = resource?.name?.[0];
   if (!name) return '';
   if (name.family && name.given?.length) return convertFhirNameToDisplayName(name);

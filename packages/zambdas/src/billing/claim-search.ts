@@ -37,6 +37,7 @@ import {
   summarizeClaimPayments,
   sumPatientPaymentsByClaimId,
 } from './claim-amounts';
+import { COVERAGE_SUBSCRIBER_ELEMENTS, CoverageSubscriber, resolveCoverageSubscribers } from './coverage-subscribers';
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
   CLAIM_PCN_IDENTIFIER_SYSTEM,
@@ -844,6 +845,7 @@ export async function enrichAndMapClaims({
     oystehr,
     claims,
     includedResources,
+    withSubscribers: true,
   });
   return claims.map((claim) => mapClaimToItem(claim, lookups));
 }
@@ -853,11 +855,14 @@ export async function buildClaimLookups({
   claims,
   includedResources,
   payersByRef,
+  withSubscribers = false,
 }: {
   oystehr: Oystehr;
   claims: Claim[];
   includedResources: Resource[];
   payersByRef?: Map<string, Organization>;
+  // Whether to read the coverages' subscribers, which only the responsibleParty field needs.
+  withSubscribers?: boolean;
 }): Promise<ClaimLookups> {
   const patients = includedResources.filter((r): r is Patient => r.resourceType === 'Patient');
   const locations = includedResources.filter((r): r is Location => r.resourceType === 'Location');
@@ -872,34 +877,43 @@ export async function buildClaimLookups({
 
   const uniqueCoverageIds = [...new Set(coverageIds)];
 
+  const readCoverages = async (): Promise<Pick<ClaimLookups, 'coverages' | 'subscriberByCoverage'>> => {
+    if (uniqueCoverageIds.length === 0) return { coverages: [] };
+    const coverages = await getAllFhirSearchPages<Coverage>(
+      {
+        resourceType: 'Coverage',
+        params: [
+          {
+            name: '_id',
+            value: uniqueCoverageIds.join(','),
+          },
+          {
+            name: '_elements',
+            value: [COVERAGE_LIST_ELEMENTS, ...(withSubscribers ? COVERAGE_SUBSCRIBER_ELEMENTS : [])].join(','),
+          },
+        ],
+      },
+      oystehr,
+      uniqueCoverageIds.length
+    );
+    return {
+      coverages,
+      subscriberByCoverage: withSubscribers
+        ? await resolveCoverageSubscribers(oystehr, coverages, patients)
+        : undefined,
+    };
+  };
+
   const claimIds = claims.map((c) => c.id).filter(Boolean) as string[];
   const [
-    coverages,
+    { coverages, subscriberByCoverage },
     resolvedPayersByRef,
     claimResponsesByClaimId,
     patientPaymentsByClaimId,
     writeOffs,
     nioPaidByClaimId,
   ] = await Promise.all([
-    uniqueCoverageIds.length > 0
-      ? getAllFhirSearchPages<Coverage>(
-          {
-            resourceType: 'Coverage',
-            params: [
-              {
-                name: '_id',
-                value: uniqueCoverageIds.join(','),
-              },
-              {
-                name: '_elements',
-                value: COVERAGE_LIST_ELEMENTS,
-              },
-            ],
-          },
-          oystehr,
-          uniqueCoverageIds.length
-        )
-      : Promise.resolve<Coverage[]>([]),
+    readCoverages(),
     payersByRef ??
       resolvePayersByRef(
         oystehr,
@@ -920,6 +934,7 @@ export async function buildClaimLookups({
     locations,
     providers,
     coverages,
+    subscriberByCoverage,
     claimResponsesByClaimId,
     patientPaidByClaimId: sumPatientPaymentsByClaimId(patientPaymentsByClaimId),
     patientPaymentsByClaimId,
@@ -934,6 +949,8 @@ export interface ClaimLookups {
   locations: Location[];
   providers: (Practitioner | Organization)[];
   coverages: Coverage[];
+  // Set by buildClaimLookups when asked for (withSubscribers).
+  subscriberByCoverage?: Map<Coverage, CoverageSubscriber>;
   claimResponsesByClaimId: Map<string, ClaimResponse[]>;
   patientPaidByClaimId: Map<string, number>;
   // The notices patientPaidByClaimId sums; set by buildClaimLookups.
@@ -988,7 +1005,8 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
     writeOffsTotal: payments.writeOffsTotal,
     claimBalance: payments.balance,
     adjudicated: payments.adjudicated,
-    responsibleParty: 'Primary',
+    // The primary coverage's subscriber, whom the Responsible Party filter matches.
+    responsibleParty: (coverage && lookups.subscriberByCoverage?.get(coverage)?.displayName) ?? '',
     tags: (claim.meta?.tag ?? [])
       .filter((t) => t.system === CLAIM_TAG_SYSTEM)
       .map((t) => t.code ?? '')
