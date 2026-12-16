@@ -10,6 +10,7 @@ export interface FetchContext {
   queryClient: QueryClient;
   dateRange: { start: string; end: string };
   options?: Record<string, boolean>;
+  savedReportId?: string;
 }
 
 // A selectable data source. New sources register here with their own fetch + schema; nothing else changes.

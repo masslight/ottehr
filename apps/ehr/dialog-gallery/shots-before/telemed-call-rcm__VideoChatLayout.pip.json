@@ -1,0 +1,50 @@
+{
+  "id": "telemed-call-rcm/VideoChatLayout.pip",
+  "status": "ok",
+  "title": "Video call window (picture-in-picture, draggable)",
+  "source": "apps/ehr/src/features/visits/telemed/components/appointment/VideoChatLayout.tsx",
+  "base": "MUI Dialog",
+  "kind": "viewer",
+  "where": "Virtual visit → after connecting to the patient (default layout)",
+  "route": "/in-person/appt-1/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Real VideoChatContainer (VideoChatLayout + VideoRoom) in the real Chime provider stack, but no meeting is joined: there are no local/remote video tiles and the timer is at its initial value. Backdrop-less dialog with a draggable Card as paper.",
+  "shot": "telemed-call-rcm__VideoChatLayout.pip.png",
+  "full": "telemed-call-rcm__VideoChatLayout.pip.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 550,
+      "height": 400,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": null,
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": false,
+    "buttons": []
+  },
+  "unmatched": [
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "POST https://mock.invalid/zambda/zambda/get-visit-note/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "POST https://mock.invalid/zambda/zambda/get-chart-section/execute",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153",
+    "GET https://static.sdkassets.chime.aws/bgblur/workers/worker.js?assetGroup=sdk-3.31&sdk=3.31.0&ua=chrome-153"
+  ]
+}

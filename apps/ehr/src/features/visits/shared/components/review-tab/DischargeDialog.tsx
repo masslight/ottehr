@@ -1,26 +1,12 @@
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
-import {
-  Box,
-  Button,
-  Checkbox,
-  dialogActionsClasses,
-  dialogContentClasses,
-  dialogTitleClasses,
-  FormControlLabel,
-  FormGroup,
-  iconButtonClasses,
-  Link,
-  Stack,
-  svgIconClasses,
-  Tooltip,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Checkbox, FormControlLabel, FormGroup, Link, Stack, Tooltip, Typography } from '@mui/material';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { makePatientInstructionsPdf, makeProgressNotePdf } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { faxBlockedReason, NO_RECIPIENT_LABEL } from 'src/features/referrals/referralForm.helpers';
+import { FEATURE_FLAGS } from 'src/constants/feature-flags';
+import { NO_RECIPIENT_LABEL, sendBlockedReason } from 'src/features/referrals/referralForm.helpers';
 import { getReferralPdf } from 'src/features/referrals/referrals.api';
 import { useReferralsQuery } from 'src/features/referrals/referrals.queries';
 import { ReferralUrgencyChip } from 'src/features/referrals/ReferralStatusChip';
@@ -377,90 +363,89 @@ export const DischargeDialog: FC<DischargeDialogProps> = ({ onClose, encounterId
   );
 
   return (
-    <CustomDialog
+    <AppDialog
+      variant="form"
+      size="s"
       open
-      handleClose={handleClose}
-      closeButton={!isLoading}
+      onClose={handleClose}
       title="Discharge"
-      maxWidth="xs"
-      fullWidth
-      sx={(theme) => ({
-        [`& .${dialogTitleClasses.root}`]: { px: 1, fontSize: theme.typography.h4.fontSize },
-        [`& .${dialogContentClasses.root}`]: { pt: 0, px: 1 },
-        [`& .${dialogActionsClasses.root}`]: { justifyContent: 'space-between', px: 1 },
-        [`& .${dialogTitleClasses.root} .${iconButtonClasses.root}`]: {
-          p: 0.5,
-          [`& .${svgIconClasses.root}`]: { fontSize: theme.typography.subtitle1.fontSize },
-        },
-      })}
-      description={
-        <Stack spacing={1}>
-          <Box>
-            <Typography variant="h6" color="primary.dark">
-              Print documents
-            </Typography>
-            <FormGroup sx={{ pl: 0.5 }}>
+      primary={{
+        label: actionLabel,
+        onClick: handleConfirm,
+        loading: isLoading,
+        disabled: pendingDocuments.length > 0,
+        'data-testid': dataTestIds.dischargeDialog.confirmButton,
+      }}
+    >
+      <Stack spacing={1}>
+        <Box>
+          <Typography variant="h6" color="primary.dark">
+            Print documents
+          </Typography>
+          <FormGroup sx={{ pl: 0.5 }}>
+            <SelectionCheckbox
+              label="Discharge Summary"
+              checked={printDischargeSummary}
+              disabled={!hasAppointment}
+              onChange={(checked) => select({ dischargeSummary: checked })}
+              dataTestId={dataTestIds.dischargeDialog.printDischargeSummaryCheckbox}
+            />
+            <SelectionCheckbox
+              label="Work Note"
+              checked={printWorkNote}
+              disabled={!hasWorkNote || workNoteUnavailable}
+              onChange={(checked) => select({ workNote: checked })}
+              dataTestId={dataTestIds.dischargeDialog.printWorkNoteCheckbox}
+              hint={workNoteUnavailable ? UNAVAILABLE_HINT : pendingWorkNote ? PREPARING_HINT : undefined}
+            />
+            <SelectionCheckbox
+              label="School Note"
+              checked={printSchoolNote}
+              disabled={!hasSchoolNote || schoolNoteUnavailable}
+              onChange={(checked) => select({ schoolNote: checked })}
+              dataTestId={dataTestIds.dischargeDialog.printSchoolNoteCheckbox}
+              hint={schoolNoteUnavailable ? UNAVAILABLE_HINT : pendingSchoolNote ? PREPARING_HINT : undefined}
+            />
+            <SelectionCheckbox
+              label="Patient Instructions"
+              checked={printPatientInstructions}
+              disabled={!hasAppointment || !hasPatientInstructions}
+              onChange={(checked) => select({ patientInstructions: checked })}
+              dataTestId={dataTestIds.dischargeDialog.printPatientInstructionsCheckbox}
+            />
+            <SelectionCheckbox
+              label="Progress Note"
+              checked={printProgressNote}
+              disabled={!hasAppointment}
+              onChange={(checked) => select({ progressNote: checked })}
+              dataTestId={dataTestIds.dischargeDialog.printProgressNoteCheckbox}
+            />
+            {givenReferrals.map((referral) => (
               <SelectionCheckbox
-                label="Discharge Summary"
-                checked={printDischargeSummary}
-                disabled={!hasAppointment}
-                onChange={(checked) => select({ dischargeSummary: checked })}
-                dataTestId={dataTestIds.dischargeDialog.printDischargeSummaryCheckbox}
+                key={referral.id}
+                label={`Referral form: ${referral.specialty}`}
+                checked={!skippedReferralIds.includes(referral.id)}
+                disabled={false}
+                onChange={(checked) =>
+                  setSkippedReferralIds((current) =>
+                    checked ? current.filter((id) => id !== referral.id) : [...current, referral.id]
+                  )
+                }
+                dataTestId={dataTestIds.dischargeDialog.printReferralCheckbox(referral.id)}
               />
-              <SelectionCheckbox
-                label="Work Note"
-                checked={printWorkNote}
-                disabled={!hasWorkNote || workNoteUnavailable}
-                onChange={(checked) => select({ workNote: checked })}
-                dataTestId={dataTestIds.dischargeDialog.printWorkNoteCheckbox}
-                hint={workNoteUnavailable ? UNAVAILABLE_HINT : pendingWorkNote ? PREPARING_HINT : undefined}
-              />
-              <SelectionCheckbox
-                label="School Note"
-                checked={printSchoolNote}
-                disabled={!hasSchoolNote || schoolNoteUnavailable}
-                onChange={(checked) => select({ schoolNote: checked })}
-                dataTestId={dataTestIds.dischargeDialog.printSchoolNoteCheckbox}
-                hint={schoolNoteUnavailable ? UNAVAILABLE_HINT : pendingSchoolNote ? PREPARING_HINT : undefined}
-              />
-              <SelectionCheckbox
-                label="Patient Instructions"
-                checked={printPatientInstructions}
-                disabled={!hasAppointment || !hasPatientInstructions}
-                onChange={(checked) => select({ patientInstructions: checked })}
-                dataTestId={dataTestIds.dischargeDialog.printPatientInstructionsCheckbox}
-              />
-              <SelectionCheckbox
-                label="Progress Note"
-                checked={printProgressNote}
-                disabled={!hasAppointment}
-                onChange={(checked) => select({ progressNote: checked })}
-                dataTestId={dataTestIds.dischargeDialog.printProgressNoteCheckbox}
-              />
-              {givenReferrals.map((referral) => (
-                <SelectionCheckbox
-                  key={referral.id}
-                  label={`Referral form: ${referral.specialty}`}
-                  checked={!skippedReferralIds.includes(referral.id)}
-                  disabled={false}
-                  onChange={(checked) =>
-                    setSkippedReferralIds((current) =>
-                      checked ? current.filter((id) => id !== referral.id) : [...current, referral.id]
-                    )
-                  }
-                  dataTestId={dataTestIds.dischargeDialog.printReferralCheckbox(referral.id)}
-                />
-              ))}
-            </FormGroup>
-          </Box>
+            ))}
+          </FormGroup>
+        </Box>
 
-          {unsentReferrals.length > 0 && (
-            <Box data-testid={dataTestIds.referrals.dischargeSection}>
-              <Typography variant="h6" color="primary.dark">
-                Unsent referrals
-              </Typography>
-              <Stack spacing={1} sx={{ pl: 0.5 }}>
-                {unsentReferrals.map((referral) => (
+        {unsentReferrals.length > 0 && (
+          <Box data-testid={dataTestIds.referrals.dischargeSection}>
+            <Typography variant="h6" color="primary.dark">
+              Unsent referrals
+            </Typography>
+            <Stack spacing={1} sx={{ pl: 0.5 }}>
+              {unsentReferrals.map((referral) => {
+                const sendBlocked = sendBlockedReason(referral.recipient);
+                return (
                   <Stack key={referral.id} direction="row" alignItems="center" spacing={1}>
                     <Typography component="span" sx={{ flexGrow: 1 }}>
                       <Typography component="span" sx={{ fontWeight: 500 }}>
@@ -469,95 +454,73 @@ export const DischargeDialog: FC<DischargeDialogProps> = ({ onClose, encounterId
                       , {referral.recipient?.name ?? NO_RECIPIENT_LABEL}
                     </Typography>
                     <ReferralUrgencyChip urgency={referral.urgency} />
-                    {!referral.recipient?.fax && (
+                    {sendBlocked && (
                       <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-                        No fax on file:{' '}
+                        {FEATURE_FLAGS.SENDGRID_ENABLED ? 'No fax or email on file' : 'No fax on file'}:{' '}
                         <Link component="button" type="button" onClick={() => void printReferralForm(referral.id)}>
                           print the form
                         </Link>
                       </Typography>
                     )}
-                    <Tooltip title={faxBlockedReason(!!referral.recipient, referral.recipient?.fax)}>
+                    <Tooltip title={sendBlocked}>
                       <span>
                         <Button
                           size="small"
                           variant="outlined"
-                          disabled={isLoading || !referral.recipient?.fax}
+                          disabled={isLoading || !!sendBlocked}
                           onClick={() => sendReferralFax(referral.id)}
                           sx={{ borderRadius: 100, textTransform: 'none', whiteSpace: 'nowrap' }}
                           data-testid={dataTestIds.referrals.dischargeSendFax(referral.id)}
                         >
-                          Send fax
+                          Send
                         </Button>
                       </span>
                     </Tooltip>
                   </Stack>
-                ))}
-              </Stack>
-            </Box>
-          )}
-          {/* Outside the section: a delivered fax empties the list, and the result dialog must outlive it. */}
-          <ReferralFaxDialog controller={referralFax} />
-
-          <Box>
-            <Typography variant="h6" color="primary.dark">
-              Review &amp; Sign
-            </Typography>
-            <FormGroup sx={{ pl: 0.5 }}>
-              <SelectionCheckbox
-                label="Sign the Progress Note"
-                checked={signProgressNote}
-                disabled={!canSign}
-                onChange={(checked) => select({ signProgressNote: checked })}
-                dataTestId={dataTestIds.dischargeDialog.signProgressNoteCheckbox}
-              />
-              {supervisorApprovalApplies && (
-                <SelectionCheckbox
-                  label="Require Supervisor Approval"
-                  checked={requireSupervisorApproval}
-                  disabled={!signProgressNote}
-                  onChange={(checked) => select({ requireSupervisorApproval: checked })}
-                  dataTestId={dataTestIds.dischargeDialog.supervisorApprovalCheckbox}
-                />
-              )}
-            </FormGroup>
-            {signDisabledReason && (
-              <Stack direction="row" spacing={1} alignItems="flex-start">
-                <ErrorOutlineIcon color="error" fontSize="small" />
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  data-testid={dataTestIds.dischargeDialog.signDisabledReason}
-                >
-                  {signDisabledReason}
-                </Typography>
-              </Stack>
-            )}
+                );
+              })}
+            </Stack>
           </Box>
-        </Stack>
-      }
-      actions={
-        <>
-          <Button
-            onClick={handleClose}
-            disabled={isLoading}
-            variant="outlined"
-            sx={{ borderRadius: 100, textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleConfirm}
-            loading={isLoading}
-            disabled={pendingDocuments.length > 0}
-            variant="contained"
-            data-testid={dataTestIds.dischargeDialog.confirmButton}
-            sx={{ borderRadius: 100, textTransform: 'none' }}
-          >
-            {actionLabel}
-          </Button>
-        </>
-      }
-    />
+        )}
+        {/* Outside the section: a delivered fax empties the list, and the result dialog must outlive it. */}
+        <ReferralFaxDialog controller={referralFax} />
+
+        <Box>
+          <Typography variant="h6" color="primary.dark">
+            Review &amp; Sign
+          </Typography>
+          <FormGroup sx={{ pl: 0.5 }}>
+            <SelectionCheckbox
+              label="Sign the Progress Note"
+              checked={signProgressNote}
+              disabled={!canSign}
+              onChange={(checked) => select({ signProgressNote: checked })}
+              dataTestId={dataTestIds.dischargeDialog.signProgressNoteCheckbox}
+            />
+            {supervisorApprovalApplies && (
+              <SelectionCheckbox
+                label="Require Supervisor Approval"
+                checked={requireSupervisorApproval}
+                disabled={!signProgressNote}
+                onChange={(checked) => select({ requireSupervisorApproval: checked })}
+                dataTestId={dataTestIds.dischargeDialog.supervisorApprovalCheckbox}
+              />
+            )}
+          </FormGroup>
+          {signDisabledReason && (
+            <Stack direction="row" spacing={1} alignItems="flex-start">
+              <ErrorOutlineIcon color="error" fontSize="small" />
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                data-testid={dataTestIds.dischargeDialog.signDisabledReason}
+              >
+                {signDisabledReason}
+              </Typography>
+            </Stack>
+          )}
+        </Box>
+      </Stack>
+    </AppDialog>
   );
 };

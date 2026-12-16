@@ -1,7 +1,7 @@
 import { otherColors } from '@ehrTheme/colors';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight';
-import { Button, IconButton, Link, TableCell, TableRow } from '@mui/material';
+import { Button, Chip, IconButton, Link, TableCell, TableRow } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, ReactElement, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { dataTestIds } from 'src/constants/data-test-ids';
 import { InventoryDrugRow, InventoryLotRow, InventoryMarker } from 'utils/lib/types/api/config/in-house-medications';
 import AdjustStockDialog from './AdjustStockDialog';
 import CountLotDialog from './CountLotDialog';
-import { formatExpiration, formatQuantity, MarkerChips, useToggleSet } from './inventory.helpers';
+import { formatExpiration, formatQuantity, FundingSourceChip, MarkerChips, useToggleSet } from './inventory.helpers';
 import { INVENTORY_QUERY_KEY } from './inventory.queries';
 import { LotHistory } from './LotHistory';
 
@@ -33,20 +33,19 @@ const ExpandButton = ({ open, onClick, indent }: ExpandButtonProps): ReactElemen
 interface DrugHeaderCellsProps {
   drug: InventoryDrugRow;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (() => void) | undefined;
   onHandMarkers: InventoryMarker[];
 }
 
 const DrugHeaderCells = ({ drug, open, onToggle, onHandMarkers }: DrugHeaderCellsProps): ReactElement => {
   return (
     <>
-      <TableCell>
-        <ExpandButton open={open} onClick={onToggle} />
-      </TableCell>
+      <TableCell>{onToggle && <ExpandButton open={open} onClick={onToggle} />}</TableCell>
       <TableCell sx={{ fontWeight: 500 }}>
         <Link component={RouterLink} to={`/admin/medication/${drug.medicationId}`} underline="hover">
           {drug.name}
         </Link>
+        {drug.type === 'vaccine' && <Chip size="small" label="Vaccine" sx={{ ml: 1, height: 20, fontSize: 12 }} />}
       </TableCell>
       <TableCell>
         {formatQuantity(drug.onHand, drug.countedAs)}
@@ -111,26 +110,36 @@ export const LocationDrugRows = ({ drug, locationName, open, onToggle }: Locatio
   const [showEmptyLots, setShowEmptyLots] = useState(false);
   const emptyLotCount = drug.lots.filter((lot) => lot.onHand === 0).length;
   const visibleLots = showEmptyLots ? drug.lots : drug.lots.filter((lot) => lot.onHand !== 0);
+  const expandable = drug.lots.length > 0;
+  const expanded = expandable && open;
 
   return (
     <>
       <TableRow
-        sx={{ backgroundColor: open ? otherColors.apptHover : undefined }}
+        sx={{ backgroundColor: expanded ? otherColors.apptHover : undefined }}
         data-testid={dataTestIds.inventoryPage.medicationRow(drug.medicationId)}
       >
-        <DrugHeaderCells drug={drug} open={open} onToggle={onToggle} onHandMarkers={['low', 'below-zero']} />
+        <DrugHeaderCells
+          drug={drug}
+          open={expanded}
+          onToggle={expandable ? onToggle : undefined}
+          onHandMarkers={['low', 'below-zero']}
+        />
         <TableCell>{reorderLabel(drug.reorderLevel)}</TableCell>
         <TableCell />
         <TableCell />
       </TableRow>
-      {open &&
+      {expanded &&
         visibleLots.map((lot) => (
           <Fragment key={lot.id}>
             <TableRow data-testid={dataTestIds.inventoryPage.lotRow(lot.id)}>
               <TableCell>
                 <ExpandButton open={expandedLots.has(lot.id)} onClick={() => toggleLot(lot.id)} indent />
               </TableCell>
-              <TableCell>Lot {lot.lotNumber}</TableCell>
+              <TableCell>
+                Lot {lot.lotNumber}
+                <FundingSourceChip fundingSource={lot.fundingSource} />
+              </TableCell>
               <TableCell>
                 {formatQuantity(lot.onHand, lot.unit)}
                 <MarkerChips markers={lot.markers} only={['below-zero']} />
@@ -171,7 +180,7 @@ export const LocationDrugRows = ({ drug, locationName, open, onToggle }: Locatio
             )}
           </Fragment>
         ))}
-      {open && emptyLotCount > 0 && (
+      {expanded && emptyLotCount > 0 && (
         <TableRow>
           <TableCell />
           <TableCell colSpan={5}>

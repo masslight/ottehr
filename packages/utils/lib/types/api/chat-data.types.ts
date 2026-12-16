@@ -23,6 +23,17 @@ export interface ChatVisitData {
 export interface GetChatDataResponse {
   // every number a message to this patient goes to, built the way the tracking board builds its recipients
   recipients: SMSRecipient[];
+  hasUnreadMessages: boolean;
   // absent when no encounter was named, or it is not one of this patient's
   visit?: ChatVisitData;
+}
+
+export const GetChatUnreadStatusInputSchema = z.object({
+  patientId: z.string().trim().uuid(),
+});
+
+export type GetChatUnreadStatusInput = z.output<typeof GetChatUnreadStatusInputSchema>;
+
+export interface GetChatUnreadStatusResponse {
+  hasUnreadMessages: boolean;
 }

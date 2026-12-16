@@ -351,11 +351,14 @@ const getStatusToDisplay = (diff: IChange): string => {
 
 export const formatActivityDateTime = (dateTime: string, timezone: string): string => {
   const date = DateTime.fromISO(dateTime).setZone(timezone);
-  const dateFormatted = formatDateForDisplay(date.toISO() || '');
+  const dateFormatted = formatDateForDisplay(date.toISO() || '', timezone);
   const timeFormatted = date.toLocaleString(DateTime.TIME_SIMPLE);
   const timezoneShort = date.offsetNameShort;
   return `${dateFormatted} ${timeFormatted} ${timezoneShort ?? ''}`;
 };
+
+export const formatLastModified = (log: ActivityLogData | undefined): string | undefined =>
+  log && `${formatActivityDateTime(log.activityDateTimeISO ?? '', DateTime.local().zoneName)} by ${log.activityBy}`;
 
 export const formatNotesHistory = (timezone: string, appointmentHistory: Appointment[]): NoteHistory[] => {
   const notes: NoteHistory[] = [];

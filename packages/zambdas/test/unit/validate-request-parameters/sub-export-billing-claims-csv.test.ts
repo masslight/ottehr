@@ -46,11 +46,12 @@ const thrownBy = (call: () => unknown): unknown => {
 };
 
 describe('sub-export-billing-claims-csv - validateRequestParameters', () => {
-  it('reads back the filters the kick-off zambda wrote', () => {
+  it('reads back the filters and columns the kick-off zambda wrote', () => {
     const filters = {
       searchText: 'Smith',
       status: ['denied', 'paid'],
       payerId: ['P1'],
+      columns: ['billed', 'patientName'],
     };
 
     expect(validateRequestParameters(inputFor(carrying(JSON.stringify(filters))))).toEqual({
@@ -89,6 +90,10 @@ describe('sub-export-billing-claims-csv - validateRequestParameters', () => {
 
   it('rejects filters the claims list would not accept', () => {
     expect(() => validateRequestParameters(inputFor(carrying(JSON.stringify({ type: 'dental' }))))).toThrow();
+  });
+
+  it('rejects a column list naming no column the claims list has', () => {
+    expect(() => validateRequestParameters(inputFor(carrying(JSON.stringify({ columns: ['ssn'] }))))).toThrow();
   });
 
   it('rejects a payload that is not the filter object', () => {

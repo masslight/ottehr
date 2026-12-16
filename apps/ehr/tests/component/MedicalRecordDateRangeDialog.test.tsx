@@ -60,7 +60,7 @@ describe('MedicalRecordDateRangeDialog', () => {
   it('predefines the range from the earliest record to today', () => {
     renderDialog();
 
-    expect(screen.getByText('Medical Record')).toBeInTheDocument();
+    expect(screen.getByText('Medical record')).toBeInTheDocument();
     expect(screen.getByText('Dates predefined to include all available records.')).toBeInTheDocument();
     expect(screen.getByTestId(ids.fromInput)).toHaveValue('01/15/2026');
     expect(screen.getByTestId(ids.toInput)).toHaveValue(TODAY);
@@ -112,28 +112,55 @@ describe('MedicalRecordDateRangeDialog', () => {
     });
   });
 
-  it('cannot be confirmed with a start even one day after the end', async () => {
+  it('says what is wrong instead of confirming a start even one day after the end', async () => {
     const user = userEvent.setup();
-    renderDialog();
+    const { onConfirm } = renderDialog();
 
     await typeDate(user, screen.getByTestId(ids.toInput), '01142026');
-    expect(screen.getByTestId(ids.confirmButton)).toBeDisabled();
+    // The button stays enabled, and no error shows before the first attempt.
+    expect(screen.getByTestId(ids.confirmButton)).toBeEnabled();
+    expect(screen.queryByText('From date must be on or before the to date')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId(ids.confirmButton));
+    expect(screen.getByText('From date must be on or before the to date')).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
 
     await typeDate(user, screen.getByTestId(ids.toInput), '01152026');
-    expect(screen.getByTestId(ids.confirmButton)).toBeEnabled();
+    expect(screen.queryByText('From date must be on or before the to date')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId(ids.confirmButton));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     ['From', ids.fromInput],
     ['To', ids.toInput],
-  ])('cannot be confirmed once %s is cleared', async (_label, testId) => {
+  ])('asks for the date instead of confirming once %s is cleared', async (label, testId) => {
     const user = userEvent.setup();
-    renderDialog();
+    const { onConfirm } = renderDialog();
 
     await clearDate(user, screen.getByTestId(testId));
 
     expect(screen.getByTestId(testId)).toHaveValue('MM/DD/YYYY');
-    expect(screen.getByTestId(ids.confirmButton)).toBeDisabled();
+    expect(screen.getByTestId(ids.confirmButton)).toBeEnabled();
+
+    await user.click(screen.getByTestId(ids.confirmButton));
+
+    expect(screen.getByText(`Enter a valid ${label.toLowerCase()} date`)).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('forgets a date error when it is closed and reopened', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderDialog();
+
+    await clearDate(user, screen.getByTestId(ids.toInput));
+    await user.click(screen.getByTestId(ids.confirmButton));
+    expect(screen.getByText('Enter a valid to date')).toBeInTheDocument();
+
+    rerender({ open: false });
+    rerender({ open: true });
+
+    expect(screen.queryByText('Enter a valid to date')).not.toBeInTheDocument();
   });
 
   it('stays open with the reason when nothing can be sent, until the dates change', async () => {

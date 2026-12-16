@@ -5,7 +5,7 @@ import { Phrase } from 'utils/lib/fhir/practitioners';
 import { useSavePhrases } from '../hooks/usePhraseMutations';
 import { usePhrases } from '../hooks/usePhrases';
 import { useCommandPaletteStore } from '../state/command-palette.store';
-import { CustomDialog } from './dialogs/CustomDialog';
+import { AppDialog } from './dialogs/AppDialog';
 
 export const CommandPalettePhraseDialog: FC = () => {
   const phraseDialog = useCommandPaletteStore((state) => state.phraseDialog);
@@ -37,18 +37,21 @@ export const CommandPalettePhraseDialog: FC = () => {
     };
 
     return (
-      <CustomDialog
+      <AppDialog
+        variant="destructive"
         open
-        handleClose={close}
+        onClose={close}
         title="Delete phrase?"
-        description={`"${
+        primary={{
+          label: 'Delete Phrase',
+          loading: isPending,
+          onClick: () => void handleDelete().catch(() => undefined),
+        }}
+      >
+        {`"${
           phrases[phraseDialog.index].key
         }" will be removed from your phrases. Text already inserted into notes is not affected.`}
-        confirmText="Delete"
-        closeButtonText="Cancel"
-        confirmLoading={isPending}
-        handleConfirm={() => void handleDelete().catch(() => undefined)}
-      />
+      </AppDialog>
     );
   }
 
@@ -119,40 +122,38 @@ const PhraseFormDialog: FC<PhraseFormDialogProps> = ({ initialPhrase, otherKeys,
   };
 
   return (
-    <CustomDialog
+    <AppDialog
+      variant="form"
+      size="s"
       open
-      handleClose={onCancel}
+      onClose={onCancel}
       title={initialPhrase ? 'Edit phrase' : 'New phrase'}
-      description={
-        <Box sx={{ width: '436px', display: 'flex', flexDirection: 'column', gap: 2 }} onKeyDown={handleDialogKeyDown}>
-          <TextField
-            sx={{ mt: 0.5 }}
-            label="Key"
-            autoFocus
-            fullWidth
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            onKeyDown={handleKeyFieldKeyDown}
-            error={showErrors && !!keyError}
-            helperText={showErrors ? keyError : undefined}
-          />
-          <TextField
-            label="Text"
-            fullWidth
-            multiline
-            minRows={4}
-            inputRef={textRef}
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            error={showErrors && !!valueError}
-            helperText={showErrors ? valueError : undefined}
-          />
-        </Box>
-      }
-      handleConfirm={submit}
-      confirmText="Save"
-      confirmLoading={saving}
-      closeButtonText="Cancel"
-    />
+      primary={{ label: 'Save', onClick: submit, loading: saving }}
+    >
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }} onKeyDown={handleDialogKeyDown}>
+        <TextField
+          sx={{ mt: 0.5 }}
+          label="Key"
+          autoFocus
+          fullWidth
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          onKeyDown={handleKeyFieldKeyDown}
+          error={showErrors && !!keyError}
+          helperText={showErrors ? keyError : undefined}
+        />
+        <TextField
+          label="Text"
+          fullWidth
+          multiline
+          minRows={4}
+          inputRef={textRef}
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          error={showErrors && !!valueError}
+          helperText={showErrors ? valueError : undefined}
+        />
+      </Box>
+    </AppDialog>
   );
 };

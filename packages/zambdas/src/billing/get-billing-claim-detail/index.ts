@@ -51,6 +51,7 @@ import { getCLIA } from '../service-facility.helpers';
 import {
   buildClaimRemits,
   CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM,
+  ClinicalPatientIds,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceId,
   createBillingClient,
@@ -76,6 +77,7 @@ import {
   getTaxonomy,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  resolveClinicalPatientIds,
   resolvedPayerId,
   resolvePayersByRef,
   toAddressParts,
@@ -140,6 +142,7 @@ export async function performEffect(
     writeOffResources,
     invoices,
     nioPaymentsByClaimId,
+    clinicalPatientIds,
   ] = await Promise.all([
     fetchOtherClaims(oystehr, patient?.id, claimId),
     fetchErasForClaim(oystehr, claimId),
@@ -153,6 +156,7 @@ export async function performEffect(
       ? fetchClaimInvoices(oystehr, claimId)
       : Promise.resolve<Invoice[]>([]),
     fetchNioPaymentsByClaimIds(oystehr, [claimId]),
+    patient ? resolveClinicalPatientIds({ oystehr, patient }) : Promise.resolve<ClinicalPatientIds>({}),
   ]);
 
   const patientPaymentNotices = paymentsByEncounter.get(encounterId) ?? [];
@@ -271,6 +275,8 @@ export async function performEffect(
     patientGender: patient?.gender ?? '',
     patientId: patient?.id ?? '',
     patientOriginalId: copySourceId(patient) ?? '',
+    patientClinicalId: clinicalPatientIds.clinicalId ?? '',
+    patientFriendlyId: clinicalPatientIds.clinicalFriendlyId ?? '',
     patientAddress: formatAddress(patientAddr),
     patientAddressParts: toAddressParts(patientAddr),
     coverageFhirId: coverage?.id ?? '',

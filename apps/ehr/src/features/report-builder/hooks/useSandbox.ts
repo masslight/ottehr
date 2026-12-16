@@ -24,7 +24,7 @@ const BASE_CSS = `
   html, body { margin: 0; padding: 12px 4px 4px; background: #fff; }
 `;
 
-// The runtime bundle (React + MUI/DataGridPro + ECharts + Vega-Lite + Report components +
+// The runtime bundle (React + MUI + the data table + ECharts + Vega-Lite + Report components +
 // transpiler) is ~3 MB (~1 MB gzip), so it must NOT live in the app's main chunk. A dynamic
 // import() makes Rollup emit it as its own lazy chunk, fetched only when a report frame first mounts
 // (then browser-cached). The srcDoc is assembled once and reused — only the STATIC bundle is
@@ -52,8 +52,6 @@ const MIN_HEIGHT = 160;
 const MAX_HEIGHT = 4000;
 
 export const SANDBOX_TIMEOUT_MESSAGE = 'Report timed out — the generated code may be too slow or stuck.';
-
-const MUI_X_LICENSE_KEY: string | undefined = import.meta.env.VITE_APP_MUI_X_LICENSE_KEY;
 
 export interface UseSandboxOptions {
   code: string;
@@ -117,7 +115,7 @@ export function useSandbox({ code, data, schema, onError, onRendered }: UseSandb
       onErrorRef.current(SANDBOX_TIMEOUT_MESSAGE);
     }, TIMEOUT_MS);
     setRendering(true);
-    win.postMessage({ type: 'render', code, data, schema, muiLicenseKey: MUI_X_LICENSE_KEY }, '*');
+    win.postMessage({ type: 'render', code, data, schema }, '*');
   }, [code, data, schema, finishRendering]);
 
   const handleFrameEvent = useCallback((raw: unknown): void => {

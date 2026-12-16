@@ -24,7 +24,6 @@ import {
 } from '@mui/material';
 import { Box, Stack } from '@mui/system';
 import { useQuery } from '@tanstack/react-query';
-import { RelatedPerson } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import React, { useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
@@ -32,9 +31,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import SendInvoiceToPatientDialog from 'src/components/dialogs/SendInvoiceToPatientDialog';
 import SendStatementToPatientDialog from 'src/components/dialogs/SendStatementToPatientDialog';
 import ChatModal from 'src/features/chat/ChatModal';
-import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
-import { getCoding } from 'utils/lib/fhir/helpers';
-import { getSMSNumberForIndividual } from 'utils/lib/fhir/patient';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import {
   getInvoiceTaskOutputs,
@@ -63,7 +59,7 @@ import {
 import { AppointmentMessaging } from 'utils/lib/types/api/messaging.types';
 import { formatDateConfigurable } from 'utils/lib/utils/dateUtils';
 import { getSupportPhoneFor } from 'utils/lib/utils/support-dialog';
-import { updateInvoiceTask } from '../../api/api';
+import { getChatData, updateInvoiceTask } from '../../api/api';
 import { GenericToolTip } from '../../components/GenericToolTip';
 import { SelectInput } from '../../components/input/SelectInput';
 import { MappedStatusChip } from '../../components/MappedStatusChip';
@@ -158,7 +154,7 @@ interface InvoiceablePatientsProps {
 }
 
 export default function InvoiceablePatients({ source }: InvoiceablePatientsProps): React.ReactElement {
-  const { oystehrZambda, oystehr } = useApiClients();
+  const { oystehrZambda } = useApiClients();
   const localStorageFiltersKey = `${LOCAL_STORAGE_FILTERS_KEY}.${source}`;
   const methods = useForm();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -382,36 +378,14 @@ export default function InvoiceablePatients({ source }: InvoiceablePatientsProps
   };
 
   const handleOpenChat = async (report: InvoiceablePatientReport): Promise<void> => {
-    if (!oystehr) {
+    if (!oystehrZambda) {
       enqueueSnackbar('API client not available', { variant: 'error' });
       return;
     }
     try {
-      // Look up the patient's RelatedPersons. Match the tracking board's phone-number
-      // discovery: only consider "user-relatedperson" accounts and only their SMS
-      // telecom value that passes getSMSNumberForIndividual (system === 'sms' and a
-      // '+'-prefixed value).
-      const bundle = await oystehr.fhir.search({
-        resourceType: 'RelatedPerson',
-        params: [{ name: 'patient', value: `Patient/${report.patient.patientId}` }],
+      const { recipients, hasUnreadMessages } = await getChatData(oystehrZambda, {
+        patientId: report.patient.patientId,
       });
-      const relatedPersons = bundle.unbundle().filter((r): r is RelatedPerson => r.resourceType === 'RelatedPerson');
-
-      const isUserRelatedPerson = (rp: RelatedPerson): boolean =>
-        getCoding(rp.relationship, `${PRIVATE_EXTENSION_BASE_URL}/relationship`)?.code === 'user-relatedperson';
-
-      const recipientsMap = new Map<string, { recipientResourceUri: string; smsNumber: string }>();
-      relatedPersons.forEach((rp) => {
-        if (!rp.id || !isUserRelatedPerson(rp)) return;
-        const smsNumber = getSMSNumberForIndividual(rp);
-        if (!smsNumber) return;
-        const recipientResourceUri = `RelatedPerson/${rp.id}`;
-        const key = `${recipientResourceUri}|${smsNumber}`;
-        if (!recipientsMap.has(key)) {
-          recipientsMap.set(key, { recipientResourceUri, smsNumber });
-        }
-      });
-      const recipients = Array.from(recipientsMap.values());
 
       if (recipients.length === 0) {
         enqueueSnackbar('No related person with a valid SMS number found for this patient — cannot send SMS', {
@@ -427,7 +401,7 @@ export default function InvoiceablePatients({ source }: InvoiceablePatientsProps
         encounterId: report.claimId,
         smsModel: {
           recipients,
-          hasUnreadMessages: false,
+          hasUnreadMessages,
         },
         patient: {
           id: report.patient.patientId,

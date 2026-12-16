@@ -21,11 +21,13 @@ import { fetchClaimFirstSubmittedDate } from '../../../src/billing/claim-amounts
 import { performEffect } from '../../../src/billing/get-billing-claim-detail';
 import {
   CLAIM_PAYER_CLAIM_CONTROL_NUMBER_IDENTIFIER_SYSTEM,
+  copyBillingPatient,
   ERA_CHECK_SYSTEM,
   ERA_ICN_EXTENSION,
   fetchClaimGraph,
   fetchErasForClaim,
   resolvePayersByRef,
+  SOURCE_FRIENDLY_PATIENT_ID_EXTENSION,
 } from '../../../src/billing/shared';
 import { WRITE_OFF_SYSTEM } from '../../../src/billing/write-offs';
 import { adjudication, casAdjustment, claimResponse, eraItem } from './era-fixtures';
@@ -131,13 +133,21 @@ const paymentNotice = (opts: {
   } as PaymentNotice;
 };
 
-const makeBillingClient = (notices: PaymentNotice[], nioNotices: PaymentNotice[] = []): Oystehr => {
+const makeBillingClient = (
+  notices: PaymentNotice[],
+  nioNotices: PaymentNotice[] = [],
+  patients: Patient[] = []
+): Oystehr => {
   const search = vi
     .fn()
     .mockImplementation(({ resourceType, params }: { resourceType: string; params: SearchParam[] }) => {
       const searchesSystem = (system: string): boolean =>
         params.some((p) => p.name === 'identifier' && String(p.value).startsWith(system));
-      const results = (): PaymentNotice[] => {
+      const results = (): (PaymentNotice | Patient)[] => {
+        if (resourceType === 'Patient') {
+          const id = params.find((p) => p.name === '_id')?.value;
+          return patients.filter((p) => p.id === id);
+        }
         if (resourceType !== 'PaymentNotice' || searchesSystem(WRITE_OFF_SYSTEM)) return [];
         return searchesSystem(NIO_INVOICE_PAYMENT_ID_SYSTEM) ? nioNotices : notices;
       };
@@ -831,5 +841,75 @@ describe('get-billing-claim-detail performEffect: custom insurance organization 
     expect(response.payorFhirId).toBe(PAYER_ORG_ID);
     expect(response.payerName).toBe('Acme Custom Insurance');
     expect(response.payerId).toBe('OTR-ACME');
+  });
+});
+
+describe('get-billing-claim-detail performEffect: patient identifiers', () => {
+  const clinicalPatient = { ...patient, id: 'clinical-pat-1' } as Patient;
+  const mainPatient = {
+    ...copyBillingPatient({ patient: clinicalPatient, clinicalId: 'clinical-pat-1', clinicalFriendlyId: 'PID-77' }),
+    id: 'billing-main-1',
+  } as Patient;
+  const workingCopy = {
+    ...copyBillingPatient({
+      patient: mainPatient,
+      workingCopy: true,
+      clinicalId: 'clinical-pat-1',
+      clinicalFriendlyId: 'PID-77',
+    }),
+    id: 'billing-copy-1',
+  } as Patient;
+
+  const detailFor = (claimPatient: Patient): ReturnType<typeof performEffect> => {
+    (fetchClaimGraph as Mock<typeof fetchClaimGraph>).mockResolvedValue({
+      claim,
+      patient: claimPatient,
+      billingProvider: undefined,
+      serviceFacility: undefined,
+      renderingProvider: undefined,
+      orderingProviders: [],
+      coverages: [],
+      subscribers: [],
+      documentReferences: [],
+    });
+    return performEffect(
+      makeBillingClient([], [], [mainPatient]),
+      {} as unknown as Oystehr,
+      {
+        claimId: 'claim-1',
+        secrets: {},
+      } as never
+    );
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (resolvePayersByRef as Mock<typeof resolvePayersByRef>).mockResolvedValue(new Map());
+    (fetchErasForClaim as Mock<typeof fetchErasForClaim>).mockResolvedValue({
+      claimResponses: [],
+      paymentReconciliationIdByClaimResponseId: new Map(),
+      paymentReconciliationById: new Map(),
+    });
+    (fetchClaimFirstSubmittedDate as Mock<typeof fetchClaimFirstSubmittedDate>).mockResolvedValue('');
+  });
+
+  it("returns the clinical patient's id and PID, apart from the billing parent the working copy came from", async () => {
+    const response = await detailFor(workingCopy);
+
+    expect(response.patientId).toBe('billing-copy-1');
+    expect(response.patientOriginalId).toBe('billing-main-1');
+    expect(response.patientClinicalId).toBe('clinical-pat-1');
+    expect(response.patientFriendlyId).toBe('PID-77');
+  });
+
+  it("reads the PID from the billing parent when the working copy doesn't carry it", async () => {
+    const copyWithoutPid = {
+      ...workingCopy,
+      extension: workingCopy.extension?.filter((e) => e.url !== SOURCE_FRIENDLY_PATIENT_ID_EXTENSION),
+    } as Patient;
+
+    const response = await detailFor(copyWithoutPid);
+
+    expect(response.patientFriendlyId).toBe('PID-77');
   });
 });

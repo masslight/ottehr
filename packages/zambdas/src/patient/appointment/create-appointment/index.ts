@@ -60,6 +60,7 @@ import {
   linkNewPatientToAccountHolder,
   makePatientBillingAccountRequest,
 } from '../../../shared/appointment/helpers';
+import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../../shared/appointment/preprocessing';
 import { getCaller, isTestUser, M2MCaller } from '../../../shared/auth';
 import { fhirValidationErrorToApiError } from '../../../shared/errors';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
@@ -333,7 +334,9 @@ export async function createAppointment(
     oystehr: oystehr,
     updatePatientRequest,
     createPatientRequest,
-    performPreProcessing: Boolean(user) && !isTestUser(user!),
+    performPreProcessing:
+      process.env[SKIP_APPOINTMENT_PREPROCESSING_ENV] !== 'true' &&
+      (Boolean(m2m) || (Boolean(user) && !isTestUser(user!))),
     listRequests,
     newPatientDob: (createPatientRequest?.resource as Patient | undefined)?.birthDate,
     createdBy,

@@ -100,6 +100,7 @@ import {
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceRef,
   ERA_ITEM_REMARK_CODE_EXTENSION,
+  ERA_STATUS_CODE_EXTENSION,
   EXTENSION_CLAIM_ADMISSION_TYPE_CODE,
   EXTENSION_CLAIM_FACILITY_TYPE_CODE,
   EXTENSION_CLAIM_FREQUENCY_CODE,
@@ -382,6 +383,11 @@ export const resolveDateValue = (
 const eraReaders = (
   resolve: (m: RulesEngineClaimModel) => { claim: Claim; coverages: Coverage[]; cr: ClaimResponse | undefined }
 ): Record<string, FieldReader> => ({
+  'era.claimStatusCode': (m) => {
+    const { cr } = resolve(m);
+    if (!cr) return undefined;
+    return getExtensionValue(cr, ERA_STATUS_CODE_EXTENSION, 'valueString');
+  },
   'era.paid': (m) => {
     const { cr } = resolve(m);
     if (!cr) return undefined;
