@@ -168,3 +168,58 @@ describe("the lots on hand of another order's picker, on a page that stays open"
     expect(await screen.findByRole('option', { name: /AB1234.*1 dose/ })).toBeInTheDocument();
   });
 });
+
+describe('the lot of an order while the lots on hand load', () => {
+  let inventoryRequest: { load: () => void; fail: () => void } | undefined;
+
+  beforeEach(() => {
+    inventoryRequest = undefined;
+    execute.mockImplementation(({ id }: { id: string }) => {
+      if (id === 'get-immunization-orders') return Promise.resolve({ output: { orders } });
+      if (id !== 'get-medication-inventory') return Promise.resolve({ output: [] });
+      return new Promise((resolve, reject) => {
+        inventoryRequest = {
+          load: () => resolve({ output: { lots: [LOT] } }),
+          fail: () => reject(new Error('inventory request failed')),
+        };
+      });
+    });
+  });
+
+  it('is shown but cannot be typed in until they are there to pick from', async () => {
+    orders = [tdapOrder('order-1', 'pending', { lot: 'XY1' })];
+    openDetails();
+    const order = await card('order-1');
+
+    expect(await order.findByRole('progressbar', { name: 'Loading lots on hand' })).toBeInTheDocument();
+    expect(order.getByText('XY1')).toBeInTheDocument();
+    expect(order.queryByRole('textbox', { name: 'lot number' })).not.toBeInTheDocument();
+
+    inventoryRequest!.load();
+
+    expect(await lotPickerOf('order-1')).toHaveTextContent('XY1');
+    expect(order.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('can be typed in once they cannot be loaded', async () => {
+    orders = [tdapOrder('order-1', 'pending', {})];
+    openDetails();
+    const order = await card('order-1');
+    await order.findByRole('progressbar', { name: 'Loading lots on hand' });
+
+    inventoryRequest!.fail();
+    await userEvent.type(await lotInputOf('order-1'), 'XY987');
+
+    expect(await lotInputOf('order-1')).toHaveValue('XY987');
+    expect(order.queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('can be typed in at once for an order placed before the catalog, which has no lots to load', async () => {
+    const order = tdapOrder('order-1', 'pending', {});
+    orders = [{ ...order, details: { ...order.details, medication: { id: '115', name: 'Tdap' } } }];
+    openDetails();
+
+    expect(await lotInputOf('order-1')).toBeInTheDocument();
+    expect(inventoryRequest).toBeUndefined();
+  });
+});

@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  CircularProgress,
   FormHelperText,
   IconButton,
   TextField,
@@ -131,21 +132,26 @@ const LotBlank: FC<{
   readOnly: boolean;
   need: boolean | undefined;
 }> = ({ values, onChange, locationId, readOnly, need }) => {
-  const { data: lots } = useInventoryLotsOnHand({
+  const { data: lots, isLoading } = useInventoryLotsOnHand({
     catalogMedicationId: values.details.medication?.catalogId,
     locationId,
     enabled: !readOnly,
   });
-  if (readOnly || !lots?.length) {
+  if (readOnly || isLoading || !lots?.length) {
     return (
-      <TextBlank
-        label="lot number"
-        value={values.administrationDetails.lot}
-        onChange={(lot) => onChange({ ...values, administrationDetails: { ...values.administrationDetails, lot } })}
-        readOnly={readOnly}
-        need={need}
-        dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
-      />
+      <>
+        <TextBlank
+          label="lot number"
+          value={values.administrationDetails.lot}
+          onChange={(lot) => onChange({ ...values, administrationDetails: { ...values.administrationDetails, lot } })}
+          readOnly={readOnly || isLoading}
+          need={need}
+          dataTestId={isLoading ? undefined : dataTestIds.vaccineDetailsPage.lotNumber}
+        />
+        {isLoading && (
+          <CircularProgress size={12} aria-label="Loading lots on hand" sx={{ ml: 0.25, verticalAlign: 'middle' }} />
+        )}
+      </>
     );
   }
   return (
