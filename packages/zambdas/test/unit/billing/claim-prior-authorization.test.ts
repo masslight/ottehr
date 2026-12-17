@@ -74,6 +74,21 @@ describe('claim prior authorization number', () => {
   });
 });
 
+describe('claim prior authorization number on a claim with sparse sequences', () => {
+  it('is inserted above the highest sequence and keeps it when replaced', () => {
+    const claim = claimWith({
+      supportingInfo: [accidentDate(1), lineNumber(3, 'AUTH456')],
+      item: [item(1, [3])],
+    });
+    setClaimPriorAuthorizationNumber(claim, 'CLAIM1');
+    expect(claim.supportingInfo).toEqual([accidentDate(1), lineNumber(3, 'AUTH456'), claimNumber(4, 'CLAIM1')]);
+
+    setClaimPriorAuthorizationNumber(claim, 'CLAIM2');
+    expect(claim.supportingInfo?.[2]).toEqual(claimNumber(4, 'CLAIM2'));
+    expect(lineNumbers(claim)).toEqual(['AUTH456']);
+  });
+});
+
 describe('service line prior authorization numbers', () => {
   it('are entries the lines reference, shared by lines with the same number', () => {
     const claim = claimWith({ supportingInfo: [claimNumber(1, 'CLAIM1')], item: [1, 2, 3, 4].map((n) => item(n)) });

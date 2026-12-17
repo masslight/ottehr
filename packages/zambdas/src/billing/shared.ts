@@ -2246,6 +2246,9 @@ export function getClaimSupportingInfo(
   return undefined;
 }
 
+export const nextSupportingInfoSequence = (supportingInfo: ClaimSupportingInfo[]): number =>
+  Math.max(0, ...supportingInfo.map((info) => info.sequence)) + 1;
+
 export function updateClaimSupportingInfo(
   claim: Claim,
   categorySystem: string,
@@ -2263,7 +2266,7 @@ export function updateClaimSupportingInfo(
     };
   } else {
     claim.supportingInfo.push({
-      sequence: claim.supportingInfo.length + 1,
+      sequence: nextSupportingInfoSequence(claim.supportingInfo),
       category: { coding: [{ system: categorySystem, code: categoryCode }] },
       code: { coding: [{ system: codingSystem, code: codingCode }] },
       ...newInfo,
@@ -2343,7 +2346,7 @@ export function setClaimItemPriorAuthorizationNumbers(claim: Claim, numbers: (st
     if (!number) return item;
     let sequence = sequenceByNumber.get(number);
     if (!sequence) {
-      sequence = supportingInfo.length + 1;
+      sequence = nextSupportingInfoSequence(supportingInfo);
       sequenceByNumber.set(number, sequence);
       supportingInfo.push({
         sequence,
