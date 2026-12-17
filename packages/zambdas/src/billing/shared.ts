@@ -51,6 +51,7 @@ import {
   BILLING_RESOURCE_TAG,
   CPT_CODE_SYSTEM,
   FHIR_IDENTIFIER_CLIA,
+  FHIR_IDENTIFIER_CODE_NPI,
   FHIR_IDENTIFIER_CODE_STATE_LICENSE,
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
@@ -69,6 +70,7 @@ import {
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import {
   buildCoverageSubscriberRelatedPerson,
+  codeableConcept,
   createCoverageMemberIdentifier,
   getCoding,
   getExtensionValue,
@@ -485,15 +487,49 @@ export function pruneUnreferencedOrderingProviders(claim: Claim): void {
 }
 
 // Existing Practitioners referenced as ordering providers must be there, so no item points at nothing.
-export async function assertOrderingProvidersExist(
+export async function fetchExistingOrderingProviders(
   oystehr: Oystehr,
   providers: (ClaimLineOrderingProvider | undefined)[]
-): Promise<void> {
+): Promise<Practitioner[]> {
   const ids = [...new Set(providers.map((provider) => provider?.providerId).filter((id): id is string => !!id))];
-  if (!ids.length) return;
+  if (!ids.length) return [];
   const found = await getResourcesFromBatchInlineRequests(oystehr, [`/Practitioner?_id=${ids.join(',')}`]);
   const missing = ids.filter((id) => !findRef(found, `Practitioner/${id}`));
   if (missing.length) throw INVALID_INPUT_ERROR(`Ordering provider Practitioner not found: ${missing.join(', ')}`);
+  return ids.map((id) => findRef<Practitioner>(found, `Practitioner/${id}`)!);
+}
+
+export async function addMissingCodedNpis({
+  oystehr,
+  practitioners,
+}: {
+  oystehr: Oystehr;
+  practitioners: Practitioner[];
+}): Promise<void> {
+  await Promise.all(
+    practitioners.map(async (practitioner) => {
+      const npi = getNPI(practitioner);
+      const hasCodedNpi = practitioner.identifier?.some(
+        (identifier) => getCoding(identifier.type, FHIR_IDENTIFIER_SYSTEM)?.code === FHIR_IDENTIFIER_CODE_NPI
+      );
+      if (!npi || hasCodedNpi) return;
+
+      await oystehr.fhir.patch<Practitioner>({
+        resourceType: 'Practitioner',
+        id: practitioner.id!,
+        operations: [
+          {
+            op: 'add',
+            path: '/identifier/-',
+            value: {
+              type: codeableConcept(FHIR_IDENTIFIER_CODE_NPI, FHIR_IDENTIFIER_SYSTEM),
+              value: npi,
+            },
+          },
+        ],
+      });
+    })
+  );
 }
 
 // Ids of the existing Practitioners the claim's items reference as their ordering providers.

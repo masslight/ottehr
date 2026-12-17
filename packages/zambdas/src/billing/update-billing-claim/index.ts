@@ -53,7 +53,7 @@ import { resolvePayerOrganization } from '../custom-insurance-org.helpers';
 import { isNonInsuranceOrganization } from '../non-insurance-org.helpers';
 import { commitClaimResourceChange, diffResources, resolveClaimActor } from '../provenance';
 import {
-  assertOrderingProvidersExist,
+  addMissingCodedNpis,
   attachCoverageToClaim,
   buildAddress,
   buildClaimCoverageCopies,
@@ -72,6 +72,7 @@ import {
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
   fetchById,
+  fetchExistingOrderingProviders,
   findById,
   getClaimTypeCoding,
   payerDisplay,
@@ -441,7 +442,10 @@ async function attachClaimResources(
       detail: buildClaimItemDrugDetail(line.drug),
     }));
     const orderingProviders = fields.serviceLines.map((line) => line.orderingProvider);
-    await assertOrderingProvidersExist(oystehr, orderingProviders);
+    await addMissingCodedNpis({
+      oystehr,
+      practitioners: await fetchExistingOrderingProviders(oystehr, orderingProviders),
+    });
     setClaimItemOrderingProviders(claim, orderingProviders);
     claim.total = { value: fields.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   } else if (fields.diagnoses) {

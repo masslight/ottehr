@@ -1,10 +1,11 @@
 import Oystehr from '@oystehr/sdk';
 import { Bundle, Claim, FhirResource, Practitioner } from 'fhir/r4b';
-import { FHIR_IDENTIFIER_NPI } from 'utils/lib/fhir/constants';
+import { FHIR_IDENTIFIER_CODE_NPI, FHIR_IDENTIFIER_NPI, FHIR_IDENTIFIER_SYSTEM } from 'utils/lib/fhir/constants';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  assertOrderingProvidersExist,
+  addMissingCodedNpis,
   EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER,
+  fetchExistingOrderingProviders,
   readClaimItemOrderingProvider,
   setClaimItemOrderingProviders,
 } from '../../../src/billing/shared';
@@ -137,7 +138,63 @@ describe('readClaimItemOrderingProvider', () => {
   });
 });
 
-describe('assertOrderingProvidersExist', () => {
+describe('addMissingCodedNpis', () => {
+  const codedNpi = {
+    type: {
+      coding: [
+        {
+          system: FHIR_IDENTIFIER_SYSTEM,
+          code: FHIR_IDENTIFIER_CODE_NPI,
+        },
+      ],
+    },
+    value: '1234567893',
+  };
+
+  const repair = async (practitioner: Practitioner): Promise<ReturnType<typeof vi.fn>> => {
+    const patch = vi.fn();
+    await addMissingCodedNpis({
+      oystehr: { fhir: { patch } } as unknown as Oystehr,
+      practitioners: [practitioner],
+    });
+    return patch;
+  };
+
+  it('appends the type-coded NPI the 837 export reads', async () => {
+    const patch = await repair(existingPractitioner);
+
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledWith({
+      resourceType: 'Practitioner',
+      id: 'prac-1',
+      operations: [
+        {
+          op: 'add',
+          path: '/identifier/-',
+          value: codedNpi,
+        },
+      ],
+    });
+  });
+
+  it('does not write to a provider that already has the type-coded NPI', async () => {
+    const patch = await repair({
+      ...existingPractitioner,
+      identifier: [...existingPractitioner.identifier!, codedNpi],
+    });
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('does not write to a provider without an NPI', async () => {
+    const patch = await repair({
+      ...existingPractitioner,
+      identifier: undefined,
+    });
+    expect(patch).not.toHaveBeenCalled();
+  });
+});
+
+describe('fetchExistingOrderingProviders', () => {
   const oystehrWith = (found: FhirResource[]): { oystehr: Oystehr; batch: ReturnType<typeof vi.fn> } => {
     const batch = vi.fn().mockResolvedValue(batchResponse(found));
     return { oystehr: { fhir: { batch } } as unknown as Oystehr, batch };
@@ -146,20 +203,20 @@ describe('assertOrderingProvidersExist', () => {
   it('looks the referenced ids up as Practitioners in one request', async () => {
     const { oystehr, batch } = oystehrWith([existingPractitioner]);
     await expect(
-      assertOrderingProvidersExist(oystehr, [
+      fetchExistingOrderingProviders(oystehr, [
         { ...house, providerId: 'prac-1' },
         { ...house, providerId: 'prac-1' },
         outside,
         undefined,
       ])
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([existingPractitioner]);
     expect(batch).toHaveBeenCalledWith({ requests: [{ method: 'GET', url: '/Practitioner?_id=prac-1' }] });
   });
 
   it('rejects an id that is not an existing Practitioner', async () => {
     const { oystehr } = oystehrWith([existingPractitioner]);
     await expect(
-      assertOrderingProvidersExist(oystehr, [
+      fetchExistingOrderingProviders(oystehr, [
         { ...house, providerId: 'prac-1' },
         { firstName: 'Princeton', lastName: 'Plainsboro', providerId: 'org-1' },
       ])
@@ -168,7 +225,7 @@ describe('assertOrderingProvidersExist', () => {
 
   it('skips the lookup when no line references an existing Practitioner', async () => {
     const { oystehr, batch } = oystehrWith([]);
-    await assertOrderingProvidersExist(oystehr, [outside, undefined]);
+    await expect(fetchExistingOrderingProviders(oystehr, [outside, undefined])).resolves.toEqual([]);
     expect(batch).not.toHaveBeenCalled();
   });
 });

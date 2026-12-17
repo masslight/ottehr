@@ -41,7 +41,7 @@ import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import { claimProvenanceRequest, recordedNow, resolveClaimActor } from '../provenance';
 import {
-  assertOrderingProvidersExist,
+  addMissingCodedNpis,
   buildClaimItemDrugDetail,
   buildDiagnosisSequence,
   copyBillingPatientWithClinicalIds,
@@ -50,6 +50,7 @@ import {
   deriveClaimBillablePeriod,
   determineRulesEngineForClaim,
   ensureClaimInsurance,
+  fetchExistingOrderingProviders,
   findRef,
   kickOffRulesEngine,
   payerDisplay,
@@ -91,6 +92,7 @@ interface OriginalResources {
 interface CreateClaimInput {
   agent: ProvenanceAgent;
   originals: OriginalResources;
+  orderingProviders: Practitioner[];
   payerName: string | undefined;
 }
 
@@ -103,7 +105,7 @@ async function complexValidation(
     resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
     (async () => {
       // before any working copies get created, so a bad ordering provider leaves nothing behind
-      await assertOrderingProvidersExist(
+      const orderingProviders = await fetchExistingOrderingProviders(
         oystehr,
         (params.serviceLines ?? []).map((line) => line.orderingProvider)
       );
@@ -114,7 +116,11 @@ async function complexValidation(
       const payerName = payerRef
         ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef))
         : undefined;
-      return { originals, payerName };
+      return {
+        originals,
+        orderingProviders,
+        payerName,
+      };
     })(),
   ]);
   return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(originalsResult) };
@@ -123,8 +129,12 @@ async function complexValidation(
 async function performEffect(
   oystehr: Oystehr,
   params: CreateClaimParams,
-  { agent, originals, payerName }: CreateClaimInput
+  { agent, originals, orderingProviders, payerName }: CreateClaimInput
 ): Promise<{ claimId: string }> {
+  await addMissingCodedNpis({
+    oystehr,
+    practitioners: orderingProviders,
+  });
   const copies = await createWorkingCopies(oystehr, originals);
 
   if (copies.patient?.id) {
