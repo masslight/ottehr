@@ -25,7 +25,6 @@ export function PriorAuthorizationNumberField({
   autoFocus,
 }: PriorAuthorizationNumberFieldProps): ReactElement {
   const atCms1500Limit = value.length >= CMS1500_PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH;
-  const atMaxLength = value.length >= PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH;
   return (
     <TextField
       size="small"
@@ -41,15 +40,13 @@ export function PriorAuthorizationNumberField({
       color={atCms1500Limit ? 'warning' : undefined}
       focused={atCms1500Limit || undefined}
       helperText={
-        <>
-          Alphanumeric characters only
-          {atCms1500Limit && (
-            <Box component="span" sx={{ display: 'block', color: 'warning.main' }}>
-              CMS-1500 can&apos;t fit more than {CMS1500_PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH} characters
-              {atMaxLength && `. Maximum length is ${PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH} characters`}
-            </Box>
-          )}
-        </>
+        atCms1500Limit ? (
+          <Box component="span" sx={{ color: 'warning.main' }}>
+            {`${value.length} characters: only ${CMS1500_PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH} fit on a paper CMS-1500 (box 23)`}
+          </Box>
+        ) : (
+          'Alphanumeric characters only'
+        )
       }
     />
   );

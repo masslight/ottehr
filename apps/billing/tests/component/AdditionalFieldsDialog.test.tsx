@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AdditionalFieldsDialog } from '../../src/components/claim/AdditionalFieldsDialog';
 
-const CMS1500_WARNING = /CMS-1500 can't fit more than 29 characters/;
+const HINT = 'Alphanumeric characters only';
+const warning = (length: number): string => `${length} characters: only 29 fit on a paper CMS-1500 (box 23)`;
 
 const renderDialog = (priorAuthorizationNumber = ''): ReturnType<typeof vi.fn> => {
   const onSave = vi.fn();
@@ -16,7 +17,7 @@ const enter = (value: string): void => void fireEvent.change(field(), { target: 
 describe('AdditionalFieldsDialog', () => {
   it('drops non-alphanumeric characters as they are entered', () => {
     const onSave = renderDialog();
-    expect(screen.getByText('Alphanumeric characters only')).toBeInTheDocument();
+    expect(screen.getByText(HINT)).toBeInTheDocument();
 
     enter(' AUTH-12 3/é_x ');
     expect(field()).toHaveValue('AUTH123x');
@@ -24,19 +25,21 @@ describe('AdditionalFieldsDialog', () => {
     expect(onSave).toHaveBeenCalledWith({ priorAuthorizationNumber: 'AUTH123x' });
   });
 
-  it('warns from 29 characters on', () => {
+  it('replaces the hint with a warning from 29 characters on', () => {
     renderDialog();
     enter('A'.repeat(28));
-    expect(screen.queryByText(CMS1500_WARNING)).not.toBeInTheDocument();
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.queryByText(/CMS-1500/)).not.toBeInTheDocument();
     enter('A'.repeat(29));
-    expect(screen.getByText(CMS1500_WARNING)).toBeInTheDocument();
+    expect(screen.getByText(warning(29))).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
   });
 
-  it('stops at 50 characters and says so', () => {
+  it('stops at 50 characters, still warning', () => {
     renderDialog();
     enter('A'.repeat(51));
     expect(field()).toHaveValue('A'.repeat(50));
-    expect(screen.getByText(CMS1500_WARNING)).toHaveTextContent('Maximum length is 50 characters');
+    expect(screen.getByText(warning(50))).toBeInTheDocument();
   });
 
   it('saves a cleared number', () => {
