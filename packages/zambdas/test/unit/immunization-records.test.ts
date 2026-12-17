@@ -15,7 +15,8 @@ import {
   VACCINE_GROUP_CODE_SYSTEM,
 } from 'utils/lib/fhir/immunization';
 import { IMMUNIZATION_ORDER_TAG_CODE, IMMUNIZATION_ORDER_TAG_SYSTEM } from 'utils/lib/fhir/medication-administration';
-import { VFC_ELIGIBILITY_CODE_SYSTEM, withVaccineDoseFunding } from 'utils/lib/fhir/vfc';
+import { CDC_PHINVS_CODE_SYSTEM, VFC_ELIGIBILITY_CODE_SYSTEM, withVaccineDoseFunding } from 'utils/lib/fhir/vfc';
+import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   CVX_CODE_SYSTEM_URL,
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
@@ -23,6 +24,7 @@ import {
   PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
   PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
+  VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
 import { describe, expect, it } from 'vitest';
 import { CONTAINED_MANUFACTURER_ORG_ID, CONTAINED_MEDICATION_ID } from '../../src/ehr/immunization/common';
@@ -148,18 +150,47 @@ describe('Immunization alongside an administered order', () => {
     });
   });
 
+  it('carries the NDC next to the CVX and the VIS date; neither when the order has none', () => {
+    const order = administeredOrder();
+    const medication = order.contained![0] as { extension: { url: string }[] };
+    medication.extension.push(
+      {
+        url: VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
+        valueCodeableConcept: { coding: [{ system: CODE_SYSTEM_NDC, code: '49281-0545-15' }] },
+      } as never,
+      { url: VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL, valueDate: '2026-11-10' } as never
+    );
+    const withBoth = immunizationFromMedicationAdministration(order);
+    expect(withBoth.vaccineCode.coding).toEqual([
+      { system: CVX_CODE_SYSTEM_URL, code: '120' },
+      { system: CODE_SYSTEM_NDC, code: '49281-0545-15' },
+    ]);
+    expect(withBoth.education).toEqual([{ presentationDate: '2026-11-10' }]);
+
+    const without = immunizationFromMedicationAdministration(administeredOrder());
+    expect(without.vaccineCode.coding).toEqual([{ system: CVX_CODE_SYSTEM_URL, code: '120' }]);
+    expect(without.education).toBeUndefined();
+  });
+
   it('carries the stock the dose came from and the VFC eligibility that day; nothing when the order has none', () => {
     const vfcDose = immunizationFromMedicationAdministration(
       withVaccineDoseFunding(administeredOrder(), { fundingSource: 'vfc', vfcEligibility: 'V02' })
     );
     expect(vfcDose.programEligibility).toEqual([{ coding: [{ system: VFC_ELIGIBILITY_CODE_SYSTEM, code: 'V02' }] }]);
-    expect(vfcDose.fundingSource?.coding?.[0]).toMatchObject({ code: 'public' });
+    expect(vfcDose.fundingSource?.coding).toEqual([
+      { system: CDC_PHINVS_CODE_SYSTEM, code: 'VXC51', display: 'Public VFC' },
+    ]);
+
+    const stateDose = immunizationFromMedicationAdministration(
+      withVaccineDoseFunding(administeredOrder(), { fundingSource: 'state', vfcEligibility: 'V03' })
+    );
+    expect(stateDose.fundingSource?.coding?.[0]).toMatchObject({ system: CDC_PHINVS_CODE_SYSTEM, code: 'VXC52' });
 
     const privateDose = immunizationFromMedicationAdministration(
       withVaccineDoseFunding(administeredOrder(), { fundingSource: 'private' })
     );
     expect(privateDose.programEligibility).toBeUndefined();
-    expect(privateDose.fundingSource?.coding?.[0]).toMatchObject({ code: 'private' });
+    expect(privateDose.fundingSource?.coding?.[0]).toMatchObject({ system: CDC_PHINVS_CODE_SYSTEM, code: 'PHC70' });
 
     const untracked = immunizationFromMedicationAdministration(administeredOrder());
     expect(untracked.programEligibility).toBeUndefined();

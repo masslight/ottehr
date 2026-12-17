@@ -122,15 +122,26 @@ export const getVaccineDoseFunding = (medicationAdministration: MedicationAdmini
   };
 };
 
+/** CDC's PHIN code system (CDCPHINVS), which holds the funding codes registries take in OBX 30963-3. */
+export const CDC_PHINVS_CODE_SYSTEM = 'urn:oid:2.16.840.1.114222.4.5.274';
+
+/** The CDC funding code for each stock. FHIR's own funding list has only private and public, which can't tell VFC
+ * stock from State program stock. */
+export const CDC_FUNDING_SOURCE_CODES: Record<VaccineFundingSource, { code: string; display: string }> = {
+  private: { code: 'PHC70', display: 'Private funds' },
+  vfc: { code: 'VXC51', display: 'Public VFC' },
+  state: { code: 'VXC52', display: 'Public non-VFC' },
+};
+
 /**
  * The same facts on a FHIR Immunization record: `programEligibility` takes the v2-0064 code and
- * `fundingSource` the FHIR value set (private, or public for VFC and state stock).
+ * `fundingSource` the CDC funding code (PHC70 private, VXC51 VFC, VXC52 State program).
  */
 export const immunizationFundingFields = (
   funding: VaccineDoseFunding
 ): {
   programEligibility?: { coding: { system: string; code: string }[] }[];
-  fundingSource?: { coding: { system: string; code: string }[] };
+  fundingSource?: { coding: { system: string; code: string; display?: string }[] };
 } => ({
   ...(funding.vfcEligibility
     ? { programEligibility: [{ coding: [{ system: VFC_ELIGIBILITY_CODE_SYSTEM, code: funding.vfcEligibility }] }] }
@@ -138,12 +149,7 @@ export const immunizationFundingFields = (
   ...(funding.fundingSource
     ? {
         fundingSource: {
-          coding: [
-            {
-              system: 'http://terminology.hl7.org/CodeSystem/immunization-funding-source',
-              code: funding.fundingSource === 'private' ? 'private' : 'public',
-            },
-          ],
+          coding: [{ system: CDC_PHINVS_CODE_SYSTEM, ...CDC_FUNDING_SOURCE_CODES[funding.fundingSource] }],
         },
       }
     : {}),

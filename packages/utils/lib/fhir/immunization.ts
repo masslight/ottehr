@@ -1,4 +1,5 @@
 import { Coding, Extension, Immunization, MedicationAdministration, Organization, Reference } from 'fhir/r4b';
+import { CODE_SYSTEM_NDC } from '../helpers/rcm/constants';
 import { FORECAST_GROUPS } from '../immunization-forecast/groups';
 import { ImmunizationGroupId } from '../immunization-forecast/types';
 import {
@@ -8,6 +9,7 @@ import {
   PRACTITIONER_ADMINISTERED_MEDICATION_CODE,
   PRACTITIONER_ORDERED_BY_MEDICATION_CODE,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
+  VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from '../types/api/medication-administration.constants';
 import {
   ImmunizationActor,
@@ -176,10 +178,18 @@ export const immunizationPerformer = (
   actor,
 });
 
-const vaccineCodeFrom = (name: string | undefined, cvx: string | undefined): Immunization['vaccineCode'] => ({
-  ...(cvx && { coding: [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] }),
-  ...(name && { text: name }),
-});
+/** The vaccine: the CVX code, plus the NDC as a second coding when the dose has one (FHIR R4 vaccineCode). */
+const vaccineCodeFrom = (
+  name: string | undefined,
+  cvx: string | undefined,
+  ndc?: string | undefined
+): Immunization['vaccineCode'] => {
+  const coding = [
+    ...(cvx ? [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] : []),
+    ...(ndc ? [{ system: CODE_SYSTEM_NDC, code: ndc }] : []),
+  ];
+  return { ...(coding.length && { coding }), ...(name && { text: name }) };
+};
 
 const manufacturerFrom = (name: string | undefined, mvx: string | undefined): Reference | undefined =>
   name || mvx
@@ -225,6 +235,8 @@ export function immunizationFromMedicationAdministration(
   const administeredBy = maPerformerActor(medicationAdministration, PRACTITIONER_ADMINISTERED_MEDICATION_CODE);
   const orderedBy = maPerformerActor(medicationAdministration, PRACTITIONER_ORDERED_BY_MEDICATION_CODE);
   const dose = medicationAdministration.dosage?.dose;
+  const visDate = medication?.extension?.find((ext) => ext.url === VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL)
+    ?.valueDate;
   return {
     resourceType: 'Immunization',
     ...(existing?.id && { id: existing.id, meta: existing.meta }),
@@ -234,7 +246,8 @@ export function immunizationFromMedicationAdministration(
       : 'entered-in-error',
     vaccineCode: vaccineCodeFrom(
       getMedicationName(medication) ?? medication?.code?.text,
-      administrationCode(medicationAdministration, CVX_CODE_SYSTEM_URL)?.code
+      administrationCode(medicationAdministration, CVX_CODE_SYSTEM_URL)?.code,
+      administrationCode(medicationAdministration, CODE_SYSTEM_NDC)?.code
     ),
     patient: medicationAdministration.subject,
     ...(medicationAdministration.context && { encounter: medicationAdministration.context }),
@@ -256,6 +269,8 @@ export function immunizationFromMedicationAdministration(
     ...(medicationAdministration.dosage?.site && { site: medicationAdministration.dosage.site }),
     ...(medicationAdministration.dosage?.route && { route: medicationAdministration.dosage.route }),
     ...(dose?.value != null && { doseQuantity: dose }),
+    // the date the VIS was given, from "VIS given to the patient on"
+    ...(visDate && { education: [{ presentationDate: visDate }] }),
     performer: [
       ...(administeredBy ? [immunizationPerformer(administeredBy, IMMUNIZATION_ADMINISTERING_PROVIDER_CODE)] : []),
       ...(orderedBy ? [immunizationPerformer(orderedBy, IMMUNIZATION_ORDERING_PROVIDER_CODE)] : []),
