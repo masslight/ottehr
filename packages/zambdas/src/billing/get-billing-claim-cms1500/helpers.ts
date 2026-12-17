@@ -157,7 +157,6 @@ export function buildCms1500FormData(resources: Cms1500Resources): Cms1500FormDa
       : resources.submissionType === 'correction'
       ? '7'
       : '8';
-  const focalInsurance = claim.insurance?.find((entry) => entry.focal) ?? claim.insurance?.[0];
   const clia = serviceFacility ? getCLIA(serviceFacility) : undefined;
   const hasLabProcedure = (claim.item ?? []).some((item) => isLabProcedure(item.productOrService?.coding?.[0]?.code));
   const releaseOfInformation = getExtensionValue(claim, EXTENSION_CLAIM_RELEASE_OF_INFORMATION_CODE, 'valueString');
@@ -253,10 +252,7 @@ export function buildCms1500FormData(resources: Cms1500Resources): Cms1500FormDa
             originalReferenceNumber: resources.payerClaimControlNumber,
           }
         : undefined,
-    priorAuthorizationNumber:
-      readClaimPriorAuthorizationNumber(claim) ??
-      focalInsurance?.preAuthRef?.[0] ??
-      (hasLabProcedure ? clia : undefined),
+    priorAuthorizationNumber: readClaimPriorAuthorizationNumber(claim) ?? (hasLabProcedure ? clia : undefined),
     serviceLines: [...(claim.item ?? [])]
       .sort((a, b) => a.sequence - b.sequence)
       .map<Cms1500ServiceLine>((item) => {

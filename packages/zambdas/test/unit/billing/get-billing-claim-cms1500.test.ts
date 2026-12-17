@@ -20,6 +20,8 @@ import {
 } from 'utils/lib/fhir/constants';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import {
+  CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION,
+  CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE,
   CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
   CODE_SYSTEM_CLAIM_SECONDARY_IDENTIFIER_TYPE,
   CODE_SYSTEM_CLAIM_TYPE,
@@ -40,6 +42,7 @@ import {
   ClaimGraph,
   fetchClaimGraph,
   resolvePayersByRef,
+  setClaimPriorAuthorizationNumber,
 } from '../../../src/billing/shared';
 import { performEffect as updateBillingClaim } from '../../../src/billing/update-billing-claim';
 
@@ -81,7 +84,7 @@ const claim: Claim = {
   facility: { reference: 'Location/facility-1' },
   insurer: { reference: PRIMARY_PAYER },
   insurance: [
-    { sequence: 1, focal: true, coverage: { reference: 'Coverage/primary' }, preAuthRef: ['PA-42'] },
+    { sequence: 1, focal: true, coverage: { reference: 'Coverage/primary' } },
     { sequence: 2, focal: false, coverage: { reference: 'Coverage/secondary' } },
   ],
   careTeam: [
@@ -107,6 +110,14 @@ const claim: Claim = {
       category: { coding: [{ system: CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY, code: 'info' }] },
       code: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_DATE_TYPE, code: '439' }] },
       timingDate: '2026-08-29',
+    },
+    {
+      sequence: 3,
+      category: { coding: [{ system: CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY, code: 'info' }] },
+      code: {
+        coding: [{ system: CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE, code: CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION }],
+      },
+      valueString: 'PA42',
     },
   ],
   item: [
@@ -308,7 +319,7 @@ describe('buildCms1500FormData', () => {
       otherDate: { date: '2026-08-29', qualifier: '439' },
       icdIndicator: '0',
       diagnosisCodes: ['J06.9', 'R05.9'],
-      priorAuthorizationNumber: 'PA-42',
+      priorAuthorizationNumber: 'PA42',
       federalTaxId: { value: '12-3456789', type: 'EIN' },
       patientAccountNumber: 'PCN12345',
       acceptAssignment: true,
@@ -354,13 +365,22 @@ describe('buildCms1500FormData', () => {
   });
 
   it('falls back to the facility CLIA number in item 23 for lab claims without a prior authorization', () => {
-    const withoutAuth: Claim = {
-      ...claim,
-      insurance: claim.insurance.map((entry) => ({ ...entry, preAuthRef: undefined })),
-    };
+    const withoutAuth = structuredClone(claim);
+    setClaimPriorAuthorizationNumber(withoutAuth, '');
     expect(buildCms1500FormData(resources({ claim: withoutAuth })).priorAuthorizationNumber).toBe('12D3456789');
     const noLab: Claim = { ...withoutAuth, item: claim.item?.filter((item) => item.sequence === 1) };
     expect(buildCms1500FormData(resources({ claim: noLab })).priorAuthorizationNumber).toBeUndefined();
+  });
+
+  it('leaves item 23 blank once the prior authorization is cleared, whatever Claim.insurance.preAuthRef says', () => {
+    const cleared: Claim = {
+      ...structuredClone(claim),
+      insurance: claim.insurance.map((entry) => ({ ...entry, preAuthRef: ['LEGACY'] })),
+      item: claim.item?.filter((item) => item.sequence === 1),
+    };
+    expect(buildCms1500FormData(resources({ claim: cleared })).priorAuthorizationNumber).toBe('PA42');
+    setClaimPriorAuthorizationNumber(cleared, '');
+    expect(buildCms1500FormData(resources({ claim: cleared })).priorAuthorizationNumber).toBeUndefined();
   });
 
   it('treats only CPT 80047-89398 as lab procedures', () => {
@@ -369,7 +389,7 @@ describe('buildCms1500FormData', () => {
         resources({
           claim: {
             ...claim,
-            insurance: claim.insurance.map((entry) => ({ ...entry, preAuthRef: undefined })),
+            supportingInfo: undefined,
             item: [{ sequence: 1, productOrService: { coding: [{ code }] } }],
           },
         })
