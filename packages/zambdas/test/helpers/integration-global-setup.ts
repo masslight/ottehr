@@ -1,9 +1,10 @@
 import Oystehr from '@oystehr/sdk';
 import { randomUUID } from 'crypto';
-import { Basic, Patient, Practitioner } from 'fhir/r4b';
+import { Basic, FhirResource, Patient, Person, Practitioner, RelatedPerson } from 'fhir/r4b';
 import { Server } from 'http';
 import type { AddressInfo } from 'net';
 import { M2MClientMockType } from 'utils/lib/auth/user-me.helper';
+import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import type { TestProject } from 'vitest/node';
 import billingZambdasSpec from '../../../../config/billing-app-core/zambdas.json';
@@ -133,6 +134,59 @@ async function provisionSharedClient(
 
   const [profileResourceType, profileId] = profile.split('/') as ['Practitioner' | 'Patient', string];
   return { m2mId, profile, profileResourceType, profileId, token };
+}
+
+const SHARED_PATIENT_USER_PHONE = '+11231231234';
+
+// Own Person: tests create and delete their own Persons for this phone, which would drop a shared link.
+async function linkSharedPatientToUser(
+  oystehrAdmin: Oystehr,
+  patientId: string,
+  runId: string
+): Promise<{ personId: string; relatedPersonId: string }> {
+  const bundle = await oystehrAdmin.fhir.transaction<FhirResource>({
+    requests: [
+      {
+        method: 'POST',
+        url: '/RelatedPerson',
+        fullUrl: 'urn:uuid:shared-patient-user-related-person',
+        resource: addRunTagToResource(
+          {
+            resourceType: 'RelatedPerson',
+            patient: { reference: `Patient/${patientId}` },
+            relationship: [
+              { coding: [{ system: `${PRIVATE_EXTENSION_BASE_URL}/relationship`, code: 'user-relatedperson' }] },
+            ],
+            telecom: [
+              { system: 'phone', value: SHARED_PATIENT_USER_PHONE },
+              { system: 'sms', value: SHARED_PATIENT_USER_PHONE },
+            ],
+          },
+          runId
+        ),
+      },
+      {
+        method: 'POST',
+        url: '/Person',
+        resource: addRunTagToResource(
+          {
+            resourceType: 'Person',
+            telecom: [{ system: 'phone', value: SHARED_PATIENT_USER_PHONE }],
+            link: [{ target: { reference: 'urn:uuid:shared-patient-user-related-person' } }],
+          },
+          runId
+        ),
+      },
+    ],
+  });
+
+  const resources = (bundle.entry ?? []).map((entry) => entry.resource);
+  const personId = resources.find((r): r is Person => r?.resourceType === 'Person')?.id;
+  const relatedPersonId = resources.find((r): r is RelatedPerson => r?.resourceType === 'RelatedPerson')?.id;
+
+  if (!personId || !relatedPersonId) throw new Error('Failed to link the shared patient profile to its user');
+
+  return { personId, relatedPersonId };
 }
 
 // for testing
@@ -275,6 +329,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   const invoiceNumberCounterId = await provisionRunInvoiceNumberCounter(oystehrAdmin, runId);
 
+  const patientUserLink = await linkSharedPatientToUser(oystehrAdmin, patient.profileId, runId);
+
   project.provide('ADMIN_TOKEN', adminToken);
   project.provide('INTEGRATION_TEST_RUN_ID', runId);
   project.provide('M2M_PROVIDER_TOKEN', provider.token);
@@ -287,6 +343,17 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // Teardown: delete the two shared M2M clients and their profile resources,
   // then stop the server.
   return async () => {
+    for (const [resourceType, id] of [
+      ['Person', patientUserLink.personId],
+      ['RelatedPerson', patientUserLink.relatedPersonId],
+    ] as const) {
+      try {
+        await oystehrAdmin.fhir.delete({ resourceType, id });
+      } catch {
+        // best-effort; the leak gate sweeps it
+      }
+    }
+
     for (const c of [provider, patient]) {
       try {
         await oystehrAdmin.m2m.delete({ id: c.m2mId });
