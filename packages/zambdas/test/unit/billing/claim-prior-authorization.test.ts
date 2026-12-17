@@ -112,8 +112,8 @@ describe('service line prior authorization numbers', () => {
     });
     setClaimItemPriorAuthorizationNumbers(claim, [undefined, 'NEW']);
 
-    expect(claim.supportingInfo).toEqual([accidentDate(1), { ...note, sequence: 2 }, lineNumber(3, 'NEW')]);
-    expect(claim.item?.map((line) => line.informationSequence)).toEqual([[2], [3]]);
+    expect(claim.supportingInfo).toEqual([accidentDate(2), note, lineNumber(4, 'NEW')]);
+    expect(claim.item?.map((line) => line.informationSequence)).toEqual([[3], [4]]);
   });
 
   it('stay with their lines when an earlier entry is removed', () => {
@@ -123,7 +123,7 @@ describe('service line prior authorization numbers', () => {
     });
     removeClaimSupportingInfo(claim, CATEGORY_SYSTEM, 'info', DATE_SYSTEM, '439');
     expect(lineNumbers(claim)).toEqual(['AUTH456', 'AUTH789']);
-    expect(claim.item?.map((line) => line.informationSequence)).toEqual([[1], [2]]);
+    expect(claim.item?.map((line) => line.informationSequence)).toEqual([[2], [3]]);
   });
 
   it('are pruned once no line references them', () => {
@@ -132,17 +132,17 @@ describe('service line prior authorization numbers', () => {
       item: [item(1, [3])],
     });
     pruneUnreferencedPriorAuthorizationNumbers(claim);
-    expect(claim.supportingInfo).toEqual([claimNumber(1, 'CLAIM1'), lineNumber(2, 'KEPT')]);
+    expect(claim.supportingInfo).toEqual([claimNumber(2, 'CLAIM1'), lineNumber(3, 'KEPT')]);
     expect(lineNumbers(claim)).toEqual(['KEPT']);
   });
 
-  it('keep their lines when an attachment before them is deleted', async () => {
+  it('keep their lines when an attachment is deleted, which takes only its own references along', async () => {
     const claim = claimWith({
       supportingInfo: [
         { sequence: 1, category: { coding: [] }, valueReference: { reference: 'DocumentReference/doc-1' } },
         lineNumber(2, 'AUTH456'),
       ],
-      item: [item(1), item(2, [2])],
+      item: [item(1, [1]), item(2, [1, 2]), item(3, [2])],
     });
     const documentReference = {
       resourceType: 'DocumentReference',
@@ -176,8 +176,9 @@ describe('service line prior authorization numbers', () => {
 
     const [{ requests }] = transaction.mock.calls[0];
     expect(JSON.parse(atob(requests[0].resource.data))).toEqual([
-      { op: 'replace', path: '/supportingInfo', value: [lineNumber(1, 'AUTH456')] },
-      { op: 'replace', path: '/item/1/informationSequence', value: [1] },
+      { op: 'replace', path: '/supportingInfo', value: [lineNumber(2, 'AUTH456')] },
+      { op: 'remove', path: '/item/0/informationSequence' },
+      { op: 'replace', path: '/item/1/informationSequence', value: [2] },
     ]);
   });
 });
@@ -219,6 +220,25 @@ describe('prior authorization numbers elsewhere', () => {
     expect(form.priorAuthorizationNumber).toBe('CLAIM1');
     expect(form.additionalClaimInformation).toBeUndefined();
     expect(form.serviceLines[0].supplementalInformation).toBeUndefined();
+  });
+
+  it.each([
+    ['a service line save', (claim: Claim) => setClaimItemPriorAuthorizationNumbers(claim, ['NEW'])],
+    ['a line removal', pruneUnreferencedPriorAuthorizationNumbers],
+  ])("keep a removed line's text off item 19 of the CMS-1500 after %s", (_name, change) => {
+    // Line text is numbered 101+; its line is gone, so nothing references it.
+    const lineText = info(101, 'other', 'note', { valueString: 'line text' });
+    const claim = claimWith({ supportingInfo: [lineNumber(1, 'GONE'), lineText], item: [item(1)] });
+    change(claim);
+    expect(claim.supportingInfo).toContainEqual(lineText);
+    const form = buildCms1500FormData({
+      claim,
+      coverages: [],
+      subscribers: [],
+      payers: new Map(),
+      patientPaid: 0,
+    } as unknown as Cms1500Resources);
+    expect(form.additionalClaimInformation).toBeUndefined();
   });
 
   it.each([

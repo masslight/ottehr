@@ -2290,13 +2290,12 @@ export function keepClaimSupportingInfo(
   keep: (info: ClaimSupportingInfo, index: number) => boolean
 ): void {
   const kept = (claim.supportingInfo ?? []).filter(keep);
-  const newSequenceByOld = new Map(kept.map((info, index) => [info.sequence, index + 1]));
-  claim.supportingInfo = kept.length ? kept.map((info, index) => ({ ...info, sequence: index + 1 })) : undefined;
+  // Sequences stay as they are: lines reference them, and the CMS-1500 tells claim text from line text by them
+  const keptSequences = new Set(kept.map((info) => info.sequence));
+  claim.supportingInfo = kept.length ? kept : undefined;
   claim.item = claim.item?.map((item) => {
     if (!item.informationSequence) return item;
-    const informationSequence = item.informationSequence
-      .map((sequence) => newSequenceByOld.get(sequence))
-      .filter((sequence): sequence is number => sequence !== undefined);
+    const informationSequence = item.informationSequence.filter((sequence) => keptSequences.has(sequence));
     return { ...item, informationSequence: informationSequence.length ? informationSequence : undefined };
   });
 }
