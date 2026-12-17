@@ -1,0 +1,94 @@
+{
+  "id": "develop-new-b/AddPatient.duplicate.addVisit",
+  "status": "ok",
+  "title": "Add visit — patients may already exist (one cannot be booked)",
+  "source": "apps/ehr/src/pages/AddPatient.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Visits → Add Visit → walk-in visit, enter a new patient → submit, when several patients with the same name and date of birth exist",
+  "route": "/visits/add",
+  "notes": "Add Visit page (walk-in, one mocked Location). The check-duplicate-patients zambda is mocked to return two matches; the second has no linked account with a verified phone, so it is disabled with the reason shown (Add Visit only) and nothing is preselected.",
+  "shot": "develop-new-b__AddPatient.duplicate.addVisit.png",
+  "full": "develop-new-b__AddPatient.duplicate.addVisit.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 360,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Patient may already exist",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Cancel",
+        "This is a different person",
+        "Use existing patient"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": false,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 67
+      },
+      {
+        "label": "This is a different person",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 183
+      },
+      {
+        "label": "Use existing patient",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "600",
+        "height": 32,
+        "x": 404
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/fhir/HealthcareService/_search",
+    "POST https://mock.invalid/fhir/PractitionerRole/_search",
+    "POST https://mock.invalid/zambda/zambda/admin-list-service-categories/execute",
+    "POST https://mock.invalid/zambda/zambda/get-schedule/execute-public",
+    "POST https://mock.invalid/fhir/Patient/_search"
+  ]
+}

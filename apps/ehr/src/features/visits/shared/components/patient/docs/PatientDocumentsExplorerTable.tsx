@@ -17,17 +17,17 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useState } from 'react';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
-import { RoundedButton } from 'src/components/RoundedButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { stripFileExtension } from 'src/helpers/files.helper';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { DownloadDocumentOptions, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { FAX_PACKET_CODE, MEDICAL_RECORD_EXPORT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { isFaxableAttachment } from 'utils/lib/utils/file';
 
@@ -87,6 +87,8 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
   };
 
   const handleRenameSubmit = async (): Promise<void> => {
+    // The field itself shows "Document name cannot be empty." as soon as it is emptied.
+    if (!newName.trim()) return;
     setRenameLoading(true);
 
     try {
@@ -184,70 +186,40 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
         )}
       </Menu>
 
-      <CustomDialog
+      <AppDialog
+        variant="form"
+        size="s"
         open={isRenameDialogOpen}
-        handleClose={handleRenameDialogClose}
-        title="Rename Document"
-        description={
-          <Box sx={{ width: '436px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <TextField
-              autoFocus
-              label="Document name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              error={!newName.trim()}
-              helperText={newName.trim().length === 0 ? 'Document name cannot be empty.' : ''}
-              fullWidth
-              required
-              sx={{ mt: 1 }}
-            />
-          </Box>
-        }
-        actions={
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-            }}
-          >
-            <RoundedButton onClick={handleRenameDialogClose}>Cancel</RoundedButton>
-            <RoundedButton
-              variant="contained"
-              onClick={handleRenameSubmit}
-              loading={renameLoading}
-              disabled={!newName.trim()}
-            >
-              Save
-            </RoundedButton>
-          </Box>
-        }
-      />
+        onClose={handleRenameDialogClose}
+        title="Rename document"
+        primary={{
+          label: 'Save',
+          onClick: () => void handleRenameSubmit(),
+          loading: renameLoading,
+        }}
+      >
+        <TextField
+          autoFocus
+          label="Document name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          error={!newName.trim()}
+          helperText={newName.trim().length === 0 ? 'Document name cannot be empty.' : ''}
+          fullWidth
+          required
+          sx={{ mt: 1 }}
+        />
+      </AppDialog>
 
-      <CustomDialog
+      <AppDialog
+        variant="destructive"
         open={isDeleteDialogOpen}
-        handleClose={handleDeleteDialogClose}
-        title="Delete Document"
-        description={
-          <Box sx={{ width: '436px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Typography>{`"${docInfo.docName}" will be permanently deleted. This action cannot be undone.`}</Typography>
-          </Box>
-        }
-        actions={
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-            }}
-          >
-            <RoundedButton onClick={handleDeleteDialogClose}>Cancel</RoundedButton>
-            <RoundedButton variant="contained" onClick={handleDeleteSubmit} loading={deleteLoading}>
-              Delete
-            </RoundedButton>
-          </Box>
-        }
-      />
+        onClose={handleDeleteDialogClose}
+        title="Delete document"
+        primary={{ label: 'Delete Document', onClick: () => void handleDeleteSubmit(), loading: deleteLoading }}
+      >
+        {`"${docInfo.docName}" will be permanently deleted. This action cannot be undone.`}
+      </AppDialog>
     </>
   );
 };
@@ -313,14 +285,13 @@ const configureTableColumns = (
   visitsByEncounterId: Map<string, PatientVisitOption>,
   visitsByAppointmentId: Map<string, PatientVisitOption>,
   pickerMode: boolean
-): GridColDef<PatientDocumentInfo>[] => {
-  const columns: GridColDef<PatientDocumentInfo>[] = [
+): DataTableColumn<PatientDocumentInfo>[] => {
+  const columns: DataTableColumn<PatientDocumentInfo>[] = [
     {
       sortable: false,
       field: 'docName',
       headerName: 'Doc Name',
       width: 400,
-      display: 'flex',
       renderCell: ({ row: { id, docName } }) =>
         actions.isActionAllowed(id, DocumentTableActionType.ActionDownload) ? (
           <Link
@@ -343,7 +314,6 @@ const configureTableColumns = (
       // Sort by the visit's date/time rather than a raw resource id, which is meaningless to order.
       valueGetter: (_value, row) =>
         resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
-      display: 'flex',
       renderCell: ({ row }) => (
         <VisitCell visit={resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)} />
       ),
@@ -359,7 +329,6 @@ const configureTableColumns = (
       field: 'whenAddedDate',
       headerName: 'When added',
       width: 150,
-      display: 'flex',
       renderCell: ({ row: { whenAddedDate } }) => (whenAddedDate ? formatISOStringToDateAndTime(whenAddedDate) : '-'),
     },
     {
@@ -367,7 +336,6 @@ const configureTableColumns = (
       field: 'whoAdded',
       headerName: 'Who added',
       width: 150,
-      display: 'flex',
       renderCell: ({ row: { whoAdded } }) => whoAdded ?? '-',
     },
     {
@@ -375,7 +343,6 @@ const configureTableColumns = (
       field: 'actions',
       headerName: 'Action',
       width: 150,
-      display: 'flex',
       renderCell: ({ row }) => <DocActionsCell docInfo={row} actions={actions} />,
     },
   ];
@@ -388,8 +355,8 @@ export type PatientDocumentsExplorerTableProps = {
   documentTableActions: DocumentTableActions;
   /** Used to resolve each document's visit into a date/time + visit id for the "Visit" column. */
   patientId: string;
-  selectedDocumentIds: GridRowSelectionModel;
-  onSelectedDocumentIdsChange: (selectedDocumentIds: GridRowSelectionModel) => void;
+  selectedDocumentIds: DataTableRowId[];
+  onSelectedDocumentIdsChange: (selectedDocumentIds: DataTableRowId[]) => void;
   /**
    * Choosing documents rather than managing them: no Action column, the name opens the document, and a
    * selection survives the filters hiding its rows.
@@ -417,7 +384,7 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
   }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode]);
 
   return (
-    <DataGridPro
+    <DataTable
       rows={filteredDocs}
       columns={tableColumns}
       initialState={{
@@ -433,16 +400,14 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
       autoHeight
       loading={isLoadingDocs}
       pagination
-      disableColumnMenu
       pageSizeOptions={[10]}
       checkboxSelection
       rowSelectionModel={selectedDocumentIds}
       keepNonExistentRowsSelected={pickerMode}
       onRowSelectionModelChange={onSelectedDocumentIdsChange}
-      disableRowSelectionOnClick
       sx={{
         border: 0,
-        '.MuiDataGrid-columnHeaderTitle': {
+        '.DataTable-columnHeaderTitle': {
           fontWeight: 500,
         },
       }}

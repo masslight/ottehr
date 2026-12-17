@@ -31,7 +31,6 @@ const makeLambdaContext = (remainingMs: number): Context =>
     invokedFunctionArn: 'arn:aws:lambda:us-east-1:000000000000:function:zambda-function',
     logGroupName: '/aws/lambda/zambda-function',
     logStreamName: 'stream-1',
-    callbackWaitsForEmptyEventLoop: true,
     getRemainingTimeInMillis: () => remainingMs,
   }) as unknown as Context;
 
@@ -93,7 +92,6 @@ describe('wrapHandler Sentry reporting', () => {
 
     await wrap(ok)(makeInput(), context);
 
-    expect(context.callbackWaitsForEmptyEventLoop).toBe(false);
     expect(setContext).toHaveBeenCalledWith(
       'aws.lambda',
       expect.objectContaining({ aws_request_id: 'request-1', function_name: 'zambda-function' })

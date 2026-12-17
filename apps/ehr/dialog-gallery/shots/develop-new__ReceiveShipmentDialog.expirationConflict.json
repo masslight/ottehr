@@ -1,0 +1,85 @@
+{
+  "id": "develop-new/ReceiveShipmentDialog.expirationConflict",
+  "status": "ok",
+  "title": "Receive shipment: lot already exists with another expiration",
+  "source": "apps/ehr/src/features/admin/inventory/ReceiveShipmentDialog.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Receive Shipment → a lot number already on hand with a different expiration date → Receive",
+  "notes": "The receive zambda is mocked to answer with an expiration conflict for lot K7392B (on hand, expiring 08/31/2027) after 09/30/2027 was entered.",
+  "shot": "develop-new__ReceiveShipmentDialog.expirationConflict.png",
+  "full": "develop-new__ReceiveShipmentDialog.expirationConflict.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 451,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Lot already exists",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel"
+      ]
+    },
+    "variant": "form",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Add as a Separate Lot",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "200px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Correct the Existing Lot to 09/30/2027",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": false,
+        "radius": "200px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Cancel",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 342
+      }
+    ]
+  },
+  "unmatched": []
+}

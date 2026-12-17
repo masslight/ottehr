@@ -17,7 +17,7 @@ import {
 } from 'pdf-lib';
 import { getLogoFor } from 'utils/lib/ottehr-config/branding';
 import { SupportedObsImgAttachmentTypes } from 'utils/lib/types/data/labs/labs.constants';
-import { Y_POS_GAP } from './pdf-consts';
+import { PDF_LOGO, Y_POS_GAP } from './pdf-consts';
 import { ImageStyle, LineStyle, PageStyles, PdfClient, PdfClientStyles, TextStyle } from './types';
 
 export type PdfInfo = { uploadURL: string; title: string };
@@ -984,3 +984,19 @@ export async function getPdfLogo(): Promise<Buffer | undefined> {
     return undefined;
   }
 }
+
+export const getPdfLogoDimensions = (
+  logo: PDFImage,
+  config?: { maxWidth?: number; maxHeight?: number }
+): { width: number; height: number } => {
+  const maxWidth = Math.min(config?.maxWidth ?? PDF_LOGO.maxWidth, PDF_LOGO.maxWidth);
+
+  const maxHeight = Math.min(config?.maxHeight ?? PDF_LOGO.maxHeight, PDF_LOGO.maxHeight);
+
+  const scale = Math.min(maxWidth / logo.width, maxHeight / logo.height, 1);
+
+  return {
+    width: logo.width * scale,
+    height: logo.height * scale,
+  };
+};

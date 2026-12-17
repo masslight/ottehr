@@ -10,7 +10,12 @@ import {
   CLAIM_PROVENANCE_NOTE_EXTENSION_URL,
 } from 'utils/lib/types/data/billing/claim-history';
 import { describe, expect, it, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/add-billing-claim-note';
+import { complexValidation, performEffect } from '../../../src/billing/add-billing-claim-note';
+import { AddClaimNoteParams } from '../../../src/billing/add-billing-claim-note/validateRequestParameters';
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/u1' })),
+}));
 
 const CLAIM_ID = randomUUID();
 
@@ -62,20 +67,19 @@ function makeOystehr(resourcesById: Record<string, unknown> = { [CLAIM_ID]: clai
   };
 }
 
-describe('add-billing-claim-note performEffect', () => {
+const addNote = async (oystehr: Oystehr, params: AddClaimNoteParams): Promise<unknown> =>
+  performEffect(oystehr, params, await complexValidation(oystehr, params, `Bearer ${params.userToken}`));
+
+describe('add-billing-claim-note', () => {
   it('records the note as a Provenance targeting the claim, attributed to the caller', async () => {
     const { oystehr, transaction } = makeOystehr();
 
-    const result = await performEffect(
-      oystehr,
-      {
-        claimId: CLAIM_ID,
-        message: 'Called payer, on hold pending medical records',
-        secrets: null,
-        userToken: 'test-token',
-      },
-      agent
-    );
+    const result = await addNote(oystehr, {
+      claimId: CLAIM_ID,
+      message: 'Called payer, on hold pending medical records',
+      secrets: null,
+      userToken: 'test-token',
+    });
 
     expect(result).toEqual({ ok: true });
     expect(transaction).toHaveBeenCalledTimes(1);
@@ -107,16 +111,12 @@ describe('add-billing-claim-note performEffect', () => {
     const { oystehr, transaction } = makeOystehr({});
 
     await expect(
-      performEffect(
-        oystehr,
-        {
-          claimId: CLAIM_ID,
-          message: 'A note',
-          secrets: null,
-          userToken: 'test-token',
-        },
-        agent
-      )
+      addNote(oystehr, {
+        claimId: CLAIM_ID,
+        message: 'A note',
+        secrets: null,
+        userToken: 'test-token',
+      })
     ).rejects.toThrow();
     expect(transaction).not.toHaveBeenCalled();
   });

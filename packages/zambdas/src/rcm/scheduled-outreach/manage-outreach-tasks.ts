@@ -16,7 +16,8 @@ const CANCELLABLE_STATUSES = ['draft', 'requested'];
 
 export async function listOutreachTasks(
   oystehr: Oystehr,
-  params: ListOutreachTasksInput
+  params: ListOutreachTasksInput,
+  taskCodeSystem: string = OUTREACH_ACTION_TYPE_SYSTEM
 ): Promise<ListOutreachTasksResponse> {
   const statusFilter = params.status || 'draft,requested,in-progress,completed,on-hold,cancelled';
   const pageSize = Math.min(Math.max(Number(params.pageSize) || 25, 1), 100);
@@ -74,7 +75,7 @@ export async function listOutreachTasks(
   }
 
   if (actionTypeFilter) {
-    const codeTokens = actionTypeFilter.split(',').map((at) => `${OUTREACH_ACTION_TYPE_SYSTEM}|${at}`);
+    const codeTokens = actionTypeFilter.split(',').map((at) => `${taskCodeSystem}|${at}`);
     baseSearchParams.push({ name: 'code', value: codeTokens.join(',') });
   }
 
@@ -120,22 +121,23 @@ export async function listOutreachTasks(
     tasks = filteredTasks.slice(offset, offset + pageSize);
   } else {
     // Standard FHIR-level pagination
-    const countBundle = await oystehr.fhir.search<Task>({
-      resourceType: 'Task',
-      params: [...baseSearchParams, { name: '_summary', value: 'count' }],
-    });
+    const [countBundle, bundle] = await Promise.all([
+      oystehr.fhir.search<Task>({
+        resourceType: 'Task',
+        params: [...baseSearchParams, { name: '_summary', value: 'count' }],
+      }),
+      oystehr.fhir.search<Task | Patient>({
+        resourceType: 'Task',
+        params: [
+          ...baseSearchParams,
+          { name: '_count', value: String(pageSize) },
+          { name: '_offset', value: String(offset) },
+          { name: '_sort', value: '-_lastUpdated' },
+          { name: '_include', value: 'Task:patient' },
+        ],
+      }),
+    ]);
     totalCount = countBundle.total ?? 0;
-
-    const bundle = await oystehr.fhir.search<Task | Patient>({
-      resourceType: 'Task',
-      params: [
-        ...baseSearchParams,
-        { name: '_count', value: String(pageSize) },
-        { name: '_offset', value: String(offset) },
-        { name: '_sort', value: '-_lastUpdated' },
-        { name: '_include', value: 'Task:patient' },
-      ],
-    });
     const resources = bundle.unbundle();
     tasks = resources.filter((r): r is Task => r.resourceType === 'Task');
     patients = resources.filter((r): r is Patient => r.resourceType === 'Patient');

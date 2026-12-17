@@ -1,14 +1,20 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { Claim, Coverage, FhirResource, Organization, ProvenanceAgent } from 'fhir/r4b';
 import { getClaimNonInsurancePayer } from 'utils/lib/fhir/billing';
+import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import { UpdateBillingResourceInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM,
   NIO_KIND_CODE,
   NIO_ORGANIZATION_KIND_SYSTEM,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
+import { CLAIM_VERSION_CONFLICT_ERROR, isApiError } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/update-billing-claim/index';
+import {
+  performEffect,
+  prepareClaimUpdate,
+  resolvePromotableInsurers,
+} from '../../../src/billing/update-billing-claim/index';
 import { validateWithSchema } from '../../../src/shared/validation';
 
 const CLAIM_ID = '5f2b8c9e-1a3d-4e6f-8a7b-9c0d1e2f3a4b';
@@ -461,6 +467,161 @@ describe('update-billing-claim performEffect', () => {
 
     const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
     expect(claimWrite.billablePeriod).toBeUndefined();
+  });
+});
+
+describe('update-billing-claim removing the primary coverage', () => {
+  const twoCoverageClaim: Claim = {
+    ...claim,
+    insurer: { reference: getPayerUrl('OLD'), display: 'Old Payer' },
+    insurance: [
+      { sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-1' } },
+      { sequence: 2, focal: false, coverage: { reference: 'Coverage/cov-2' } },
+    ],
+  };
+  const removePrimary = {
+    resourceType: 'Claim',
+    resourceId: CLAIM_ID,
+    claimId: CLAIM_ID,
+    fields: { removeCoverage: 'cov-1' },
+    secrets: {},
+  } as const;
+
+  const prepClient = (coverages: Coverage[]): { oystehr: Oystehr; search: ReturnType<typeof vi.fn> } => {
+    const search = vi.fn().mockImplementation(({ resourceType }: { resourceType: string }) => {
+      if (resourceType === 'Claim') return Promise.resolve({ unbundle: () => [structuredClone(twoCoverageClaim)] });
+      if (resourceType === 'Coverage') return Promise.resolve({ unbundle: () => coverages });
+      return Promise.resolve({ unbundle: () => [] });
+    });
+    const getPayerByUrl = vi.fn().mockResolvedValue({ resourceType: 'Organization', id: 'new', name: 'New Payer' });
+    return { oystehr: { fhir: { search }, rcm: { getPayerByUrl } } as unknown as Oystehr, search };
+  };
+
+  it("reads the claim and the promoted coverage's insurer before the effect runs", async () => {
+    const { oystehr, search } = prepClient([{ ...coverage, id: 'cov-2', payor: [{ reference: getPayerUrl('NEW') }] }]);
+
+    const { claim: prepared, promotableInsurers } = await prepareClaimUpdate(oystehr, removePrimary);
+
+    expect(prepared).toEqual(twoCoverageClaim);
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ resourceType: 'Coverage', params: [{ name: '_id', value: 'cov-2' }] })
+    );
+    expect(promotableInsurers.get('Coverage/cov-2')).toMatchObject({ reference: getPayerUrl('NEW') });
+    expect(promotableInsurers.get('Coverage/cov-2')?.display).toContain('New Payer');
+  });
+
+  it('fails as an internal error, not a not-found, when the claim references a missing coverage', async () => {
+    const { oystehr } = prepClient([]);
+
+    const failure = await resolvePromotableInsurers(oystehr, twoCoverageClaim, 'cov-1').catch(
+      (error: unknown) => error
+    );
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(isApiError(failure)).toBe(false);
+    expect((failure as Error).message).toContain('Coverage/cov-2');
+  });
+
+  it('reads no coverage when the removed coverage is not the primary', async () => {
+    const { oystehr, search } = prepClient([]);
+
+    const insurers = await resolvePromotableInsurers(oystehr, twoCoverageClaim, 'cov-2');
+
+    expect(insurers.size).toBe(0);
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('reads only the claim when no coverage is removed', async () => {
+    const { oystehr, search } = prepClient([]);
+
+    const { promotableInsurers } = await prepareClaimUpdate(oystehr, {
+      ...removePrimary,
+      fields: { type: 'professional' },
+    });
+
+    expect(promotableInsurers.size).toBe(0);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'Claim' }));
+  });
+
+  it('re-points Claim.insurer at the promoted coverage from the prepared read, reading nothing', async () => {
+    const search = vi.fn();
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+    const oystehr = { fhir: { search, transaction } } as unknown as Oystehr;
+    const promoted = { reference: getPayerUrl('NEW'), display: 'New Payer' };
+
+    await performEffect(
+      oystehr,
+      {
+        ...removePrimary,
+        claim: twoCoverageClaim,
+        promotableInsurers: new Map([['Coverage/cov-2', promoted]]),
+      },
+      agent
+    );
+
+    expect(search).not.toHaveBeenCalled();
+    const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
+    expect(claimWrite.insurance).toEqual([{ sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-2' } }]);
+    expect(claimWrite.insurer).toEqual(promoted);
+  });
+
+  it('records no insurer for a promoted coverage that has no payor', async () => {
+    const { oystehr } = prepClient([{ ...coverage, id: 'cov-2', payor: [] }]);
+
+    const insurers = await resolvePromotableInsurers(oystehr, twoCoverageClaim, 'cov-1');
+
+    expect(insurers.size).toBe(0);
+  });
+
+  it('clears Claim.insurer, rather than keeping the removed payer, when the promoted coverage has no payor', async () => {
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+    const oystehr = { fhir: { search: vi.fn(), transaction } } as unknown as Oystehr;
+
+    await performEffect(
+      oystehr,
+      {
+        ...removePrimary,
+        claim: { ...twoCoverageClaim, insurer: { reference: getPayerUrl('OLD'), display: 'Removed Payer' } },
+        promotableInsurers: new Map(),
+      },
+      agent
+    );
+
+    const claimWrite = writtenResources(transaction).find((r) => r.resourceType === 'Claim') as Claim;
+    expect(claimWrite.insurance).toEqual([{ sequence: 1, focal: true, coverage: { reference: 'Coverage/cov-2' } }]);
+    expect(claimWrite.insurer).toBeUndefined();
+  });
+});
+
+describe('update-billing-claim concurrent edits', () => {
+  const versionedClaim: Claim = { ...claim, meta: { versionId: 'v7' } };
+  const update = {
+    resourceType: 'Claim',
+    resourceId: CLAIM_ID,
+    claimId: CLAIM_ID,
+    fields: { medicareSecondaryReasonCode: '12' },
+    secrets: {},
+    claim: versionedClaim,
+  } as const;
+
+  it('writes the claim only if it is still the version that was read', async () => {
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+
+    await performEffect({ fhir: { transaction } } as unknown as Oystehr, update, agent);
+
+    const claimPut = (transaction.mock.calls[0][0].requests as BatchInputRequest<FhirResource>[]).find(
+      (request) => request.method === 'PUT' && request.url === `Claim/${CLAIM_ID}`
+    );
+    expect(claimPut).toMatchObject({ ifMatch: 'W/"v7"' });
+  });
+
+  it('answers a version conflict with a retryable claim conflict error', async () => {
+    const transaction = vi.fn().mockRejectedValue({ code: 412, message: 'Precondition Failed' });
+
+    await expect(performEffect({ fhir: { transaction } } as unknown as Oystehr, update, agent)).rejects.toBe(
+      CLAIM_VERSION_CONFLICT_ERROR
+    );
   });
 });
 

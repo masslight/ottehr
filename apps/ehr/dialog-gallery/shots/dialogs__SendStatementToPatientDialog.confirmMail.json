@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/SendStatementToPatientDialog.confirmMail",
+  "status": "ok",
+  "title": "Confirm send statement by mail",
+  "source": "apps/ehr/src/components/dialogs/SendStatementToPatientDialog.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "Send Statement dialog → \"Send by Mail\"",
+  "notes": "Second Dialog in the file, stacked on top of the Send Statement dialog. Requires the mailingPaperStatementsEnabled feature flag (true in the default config).",
+  "shot": "dialogs__SendStatementToPatientDialog.confirmMail.png",
+  "full": "dialogs__SendStatementToPatientDialog.confirmMail.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Confirm send by mail",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Send by Mail"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Send by Mail",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 304
+      }
+    ]
+  },
+  "unmatched": []
+}

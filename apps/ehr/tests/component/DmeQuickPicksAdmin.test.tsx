@@ -4,6 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { DmeQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const confirmDestructive = vi.hoisted(() => vi.fn());
+vi.mock('src/components/dialogs/confirmDialog', () => ({ confirmDestructive }));
+
 vi.mock('src/features/visits/telemed/components/admin/admin.queries', () => ({
   useDmeQuickPicksQuery: vi.fn(),
   useRenameDmeQuickPickMutation: vi.fn(),
@@ -128,22 +131,22 @@ describe('DME quick picks list', () => {
     expect(renameMutate).toHaveBeenCalledWith({ quickPick: CRUTCHES, newName: 'Kids crutches' }, expect.any(Object));
   });
 
-  it('removes a quick pick only after confirming in the styled dialog', async () => {
-    const confirm = vi.spyOn(window, 'confirm');
+  it('removes a quick pick only after confirmation', async () => {
+    confirmDestructive.mockResolvedValue(false);
     renderAt('/admin/quick-picks/dme');
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Walking boot (vendor)' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Remove quick pick "Walking boot (vendor)"?')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(confirmDestructive).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.stringContaining('Walking boot (vendor)') })
+      )
+    );
     expect(removeMutate).not.toHaveBeenCalled();
 
+    confirmDestructive.mockResolvedValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Walking boot (vendor)' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(removeMutate).toHaveBeenCalledWith('qp-boot', expect.any(Object)));
     expect(removeMutate).toHaveBeenCalledTimes(1);
-    expect(confirm).not.toHaveBeenCalled();
     expect(screen.getByText('DME Quick Picks')).toBeInTheDocument();
     expect(screen.queryByText('Order Details')).not.toBeInTheDocument();
   });

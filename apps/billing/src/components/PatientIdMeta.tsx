@@ -1,7 +1,7 @@
 import { InfoOutlined as InfoOutlinedIcon } from '@mui/icons-material';
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import { FocusEvent, KeyboardEvent, ReactElement, SyntheticEvent, useRef, useState } from 'react';
-import { CopyButton } from './CopyButton';
+import { CopyButton, CopyLine } from './CopyButton';
 
 interface PatientIdMetaProps {
   friendlyId: string;
@@ -71,8 +71,8 @@ function IdentifiersTooltip({ friendlyId, uuid }: PatientIdMetaProps): ReactElem
         onClose={handleClose}
         title={
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-            <IdLine label="PID" value={friendlyId} />
-            {uuid && <IdLine label="UUID" value={uuid} />}
+            <CopyLine label="PID" value={friendlyId} copyLabel="Patient PID" />
+            {uuid && <CopyLine label="UUID" value={uuid} copyLabel="Patient UUID" />}
           </Box>
         }
         describeChild
@@ -98,18 +98,5 @@ function IdentifiersTooltip({ friendlyId, uuid }: PatientIdMetaProps): ReactElem
         </IconButton>
       </Tooltip>
     </Box>
-  );
-}
-
-function IdLine({ label, value }: { label: string; value: string }): ReactElement {
-  return (
-    <CopyButton value={value} label={`Patient ${label}`}>
-      <Typography variant="body2" sx={{ color: 'inherit', whiteSpace: 'nowrap' }}>
-        <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>
-          {label}:
-        </Box>{' '}
-        {value}
-      </Typography>
-    </CopyButton>
   );
 }

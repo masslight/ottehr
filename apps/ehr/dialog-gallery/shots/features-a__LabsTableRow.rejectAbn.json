@@ -1,0 +1,75 @@
+{
+  "id": "features-a/LabsTableRow.rejectAbn",
+  "status": "ok",
+  "title": "Mark lab test as Rejected ABN",
+  "source": "apps/ehr/src/features/external-labs/components/labs-orders/LabsTableRow.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "In-person visit → External labs → sent order with an ABN → row action (⊗ icon)",
+  "notes": "Rendered through the real LabsTableContainer / LabsTable.",
+  "shot": "features-a__LabsTableRow.rejectAbn.png",
+  "full": "features-a__LabsTableRow.rejectAbn.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 317,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Mark as rejected ABN",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Mark as Rejected ABN"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Mark as Rejected ABN",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 241
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,6 +1,6 @@
-import { Close } from '@mui/icons-material';
-import { Box, Button, Dialog, IconButton, Paper, Typography } from '@mui/material';
-import { ReactElement } from 'react';
+import { Box, Typography } from '@mui/material';
+import { ReactElement, useEffect, useState } from 'react';
+import { AppDialog } from './AppDialog';
 
 interface EditPatientInfoDialogProps {
   title: string;
@@ -10,7 +10,12 @@ interface EditPatientInfoDialogProps {
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => Promise<void>;
   submitButtonName: string;
   loading: boolean;
+  /**
+   * The input is incomplete in a way the browser's own `required` check does not see. The button
+   * stays enabled; submitting shows `submitDisabledMessage` instead of calling `onSubmit`.
+   */
   submitDisabled?: boolean;
+  submitDisabledMessage?: string;
   error?: boolean;
   errorMessage?: string;
   modalDetails?: ReactElement;
@@ -25,56 +30,50 @@ export default function EditPatientInfoDialog({
   submitButtonName,
   loading,
   submitDisabled = false,
+  submitDisabledMessage = 'Fill in all required fields',
   error,
   errorMessage,
   modalDetails,
 }: EditPatientInfoDialogProps): ReactElement {
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => {
+    if (!modalOpen) setSubmitted(false);
+  }, [modalOpen]);
+
   return (
-    <Dialog open={modalOpen} onClose={onClose}>
-      <Paper>
-        <Box maxWidth="sm">
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '16px', paddingRight: '16px' }}>
-            <IconButton aria-label="Close" onClick={onClose}>
-              <Close />
-            </IconButton>
-          </Box>
-          <Box margin={'0 40px 40px 40px'}>
-            <form onSubmit={onSubmit}>
-              <Typography sx={{ width: '100%' }} variant="h4" color="primary.main">
-                {title}
-              </Typography>
-              {modalDetails}
-              <Box sx={{ my: '24px' }}>{input}</Box>
-              <Box
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'flex-end',
-                }}
-              >
-                {error && (
-                  <Typography color="error" variant="body2" mb={2}>
-                    {errorMessage}
-                  </Typography>
-                )}
-                <Button
-                  sx={{
-                    borderRadius: 100,
-                    textTransform: 'none',
-                    fontWeight: 600,
-                  }}
-                  variant="contained"
-                  type="submit"
-                  loading={loading}
-                  disabled={submitDisabled}
-                >
-                  {submitButtonName}
-                </Button>
-              </Box>
-            </form>
-          </Box>
-        </Box>
-      </Paper>
-    </Dialog>
+    <AppDialog
+      variant="form"
+      size="s"
+      open={modalOpen}
+      onClose={onClose}
+      title={title}
+      onSubmit={(e) => {
+        // The shell's form is `noValidate`; keep the browser's own check of the callers' required inputs.
+        if (!e.currentTarget.reportValidity()) {
+          e.preventDefault();
+          return;
+        }
+        if (submitDisabled) {
+          e.preventDefault();
+          setSubmitted(true);
+          return;
+        }
+        void onSubmit(e);
+      }}
+      primary={{ label: submitButtonName, loading }}
+    >
+      {modalDetails}
+      <Box sx={{ mt: 1 }}>{input}</Box>
+      {submitted && submitDisabled && (
+        <Typography color="error" variant="body2" mt={1}>
+          {submitDisabledMessage}
+        </Typography>
+      )}
+      {error && (
+        <Typography color="error" variant="body2" mt={2}>
+          {errorMessage}
+        </Typography>
+      )}
+    </AppDialog>
   );
 }

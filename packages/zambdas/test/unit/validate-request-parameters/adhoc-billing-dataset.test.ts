@@ -5,7 +5,7 @@ import {
   ADHOC_REPORT_TASK_CODE,
   ADHOC_REPORT_TASK_SYSTEM,
 } from 'utils/lib/types/adhoc/generation/report-task';
-import { AD_HOC_REPORT_VIEW_ROLES } from 'utils/lib/types/api/adhoc-report-access';
+import { SAVED_AD_HOC_REPORT_ROLES } from 'utils/lib/types/api/adhoc-report-access';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateRequestParameters } from '../../../src/billing/adhoc-billing-dataset/validateRequestParameters';
 import type { ZambdaInput } from '../../../src/shared/types/common';
@@ -49,6 +49,7 @@ describe('adhoc-billing-dataset validateRequestParameters', () => {
 });
 
 const mockOystehrClient = { fhir: { create: vi.fn(), get: vi.fn() } };
+const mockUser = { profile: 'Practitioner/user-1' };
 const mockRequireUserWithRole = vi.fn();
 
 vi.mock('../../../src/shared/auth', async (importOriginal) => ({
@@ -68,6 +69,18 @@ vi.mock('../../../src/billing/shared', async (importOriginal) => ({
   createBillingClient: () => mockCreateBillingClient(),
 }));
 
+const mockClinicalClient = {};
+vi.mock('../../../src/shared/helpers', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createClinicalOystehrClient: () => mockClinicalClient,
+}));
+
+const mockRequireAdHocDatasetAccess = vi.fn();
+vi.mock('../../../src/shared/saved-adhoc-report', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  requireAdHocDatasetAccess: (...args: unknown[]) => mockRequireAdHocDatasetAccess(...args),
+}));
+
 vi.mock('../../../src/shared/z3Utils', () => ({
   createPresignedUrl: vi.fn().mockResolvedValue('https://signed.example/rows.json'),
 }));
@@ -79,7 +92,8 @@ describe('adhoc-billing-dataset handler', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    mockRequireUserWithRole.mockResolvedValue(undefined);
+    mockRequireUserWithRole.mockResolvedValue(mockUser);
+    mockRequireAdHocDatasetAccess.mockResolvedValue(undefined);
     ({ index: handler } = (await import('../../../src/billing/adhoc-billing-dataset/index')) as {
       index: ZambdaHandler;
     });
@@ -91,7 +105,12 @@ describe('adhoc-billing-dataset handler', () => {
     const result = await handler(makeInput({ datasetId: 'billing-claims', dateRange: DATE_RANGE }));
 
     expect(JSON.parse(result.body)).toEqual({ taskId: 'task-1' });
-    expect(mockRequireUserWithRole).toHaveBeenCalledWith('user-token', expect.anything(), AD_HOC_REPORT_VIEW_ROLES);
+    expect(mockRequireUserWithRole).toHaveBeenCalledWith('user-token', expect.anything(), SAVED_AD_HOC_REPORT_ROLES);
+    expect(mockRequireAdHocDatasetAccess).toHaveBeenCalledWith(
+      mockClinicalClient,
+      mockUser,
+      expect.objectContaining({ datasetId: 'billing-claims' })
+    );
     expect(mockCreateBillingClient).toHaveBeenCalled();
     expect(mockOystehrClient.fhir.create.mock.calls[0][0].code).toEqual({
       coding: [{ system: ADHOC_REPORT_TASK_SYSTEM, code: ADHOC_BILLING_DATASET_TASK_CODE }],
@@ -100,6 +119,15 @@ describe('adhoc-billing-dataset handler', () => {
 
   it('stops a user without the ad-hoc report role before any Task exists', async () => {
     mockRequireUserWithRole.mockRejectedValue(new Error('forbidden'));
+
+    await expect(handler(makeInput({ datasetId: 'billing-claims', dateRange: DATE_RANGE }))).rejects.toThrow(
+      'forbidden'
+    );
+    expect(mockOystehrClient.fhir.create).not.toHaveBeenCalled();
+  });
+
+  it('stops a user without access to the saved report before any Task exists', async () => {
+    mockRequireAdHocDatasetAccess.mockRejectedValue(new Error('forbidden'));
 
     await expect(handler(makeInput({ datasetId: 'billing-claims', dateRange: DATE_RANGE }))).rejects.toThrow(
       'forbidden'

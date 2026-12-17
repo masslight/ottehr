@@ -1,0 +1,14 @@
+{
+  "id": "telemed-admin/PaperworkFlowsAdminPage.confirmDelete",
+  "status": "error",
+  "title": "Delete paperwork flow",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/paperwork-flows/PaperworkFlowsAdminPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Paperwork Flows → delete icon on a row",
+  "notes": "Replaces a native window.confirm(), so there is no \"before\" screenshot.",
+  "error": "Unable to find role=\"dialog\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-0\"\n    >\n      <p\n        class=\"MuiTypography-root MuiTypography-body2 css-181rudi-MuiTypography-root\"\n      >\n        A paperwork flow is an ordered bundle of forms applied to a set of service categories for the selected visit modality. A patient booking one of those services sees the flow’s forms.\n      </p>\n      <div\n        class=\"MuiPaper-root MuiPaper-outlined MuiPaper-rounded MuiTableContainer-root css-lpe51-MuiPaper-root-MuiTableContainer-root\"\n      >\n        <table\n          class=\"MuiTable-root css-x82o1p-MuiTable-root\"\n        >\n          <thead\n            class=\"MuiTableHead-root css-1a7iywq-MuiTableHead-root\"\n          >\n            <tr\n              class=\"MuiTableRow-root MuiTableRow-head css-1kd2yuo-MuiTableRow-root\"\n            >\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeSmall css-u26r1s-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Flow\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeSmall css-1ktnssp-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Forms\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeSmall css-awih7a-MuiTableCell-root\"\n                scope=\"col\"\n  ",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find role=\"dialog\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiBox-root css-0\"\n    >\n      <p\n        class=\"MuiTypography-root MuiTypography-body2 css-181rudi-MuiTypography-root\"\n      >\n        A paperwork flow is an ordered bundle of forms applied to a set of service categor"
+  ]
+}

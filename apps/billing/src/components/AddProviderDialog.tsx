@@ -17,7 +17,7 @@ import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { createBillingProvider } from '../api/api';
 import { emptyProviderForm, ProviderForm, ProviderRole, providerToCreateInput } from '../constants/provider';
 import { useApiClients } from '../hooks/useAppClients';
-import { ProviderAddressFields, ProviderFields } from './ProviderFields';
+import { ProviderAddressFields, ProviderDefaultBillingProviderFields, ProviderFields } from './ProviderFields';
 
 interface AddProviderDialogProps {
   open: boolean;
@@ -80,6 +80,7 @@ export function AddProviderDialog({ open, defaultRole, onClose, onCreated }: Add
             {/* Left: provider */}
             <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
               <ProviderFields />
+              <ProviderDefaultBillingProviderFields />
             </Box>
 
             {/* Right: address */}

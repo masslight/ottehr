@@ -1,9 +1,6 @@
 {
   "schema-version": "2025-09-25",
   "outputs": {
-    "MUI_X_LICENSE_KEY": {
-      "value": "#{var/MUI_X_LICENSE_KEY}"
-    },
     "GTM_ID": {
       "value": "#{var/GTM_ID}"
     },

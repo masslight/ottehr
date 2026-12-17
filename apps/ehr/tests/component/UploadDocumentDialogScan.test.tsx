@@ -71,7 +71,9 @@ describe('UploadDocumentDialog scanning', () => {
       await user.type(fileNameInput, fileName);
 
       expect(screen.getByText(/Invalid file name/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+      // Save stays enabled (dialogs validate on submit) but does not upload an invalid name.
+      await user.click(screen.getByRole('button', { name: /Save/ }));
+      expect(mockUpload).not.toHaveBeenCalled();
     }
   );
 

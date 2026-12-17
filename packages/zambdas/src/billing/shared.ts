@@ -22,6 +22,8 @@ import {
   ClaimSupportingInfo,
   Coding,
   Coverage,
+  CoverageEligibilityRequest,
+  CoverageEligibilityResponse,
   DocumentReference,
   DomainResource,
   Encounter,
@@ -53,6 +55,7 @@ import {
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
   FHIR_IDENTIFIER_CODE_TAXONOMY,
+  FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
   PATIENT_BILLING_ACCOUNT_TYPE,
   WORKERS_COMP_ACCOUNT_TYPE,
@@ -102,6 +105,7 @@ import { STATE_CODES } from 'utils/lib/types/common';
 import {
   asEraClaimStatusCode,
   CLAIM_TAG_SYSTEM,
+  DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
   ERA_SOURCE,
   ERA_TAG_SYSTEM,
   EraSource,
@@ -171,7 +175,9 @@ export type BillingFhirResource =
   | Claim
   | Account
   | RelatedPerson
-  | Basic;
+  | Basic
+  | CoverageEligibilityRequest
+  | CoverageEligibilityResponse;
 
 export const BILLING_WORKING_COPY_TAG = {
   system: 'https://fhir.ottehr.com/billing/resource-type',
@@ -1529,6 +1535,48 @@ export async function copyBillingPatientWithClinicalIds({
   });
 }
 
+export type PatientEligibility = { request: CoverageEligibilityRequest; response: CoverageEligibilityResponse };
+
+export function copyEligibilityResources({
+  eligibility,
+  patient,
+  provider,
+  billingCoverages,
+}: {
+  eligibility: PatientEligibility;
+  patient: Patient;
+  provider: Organization | Practitioner | undefined;
+  billingCoverages: Coverage[];
+}): { request: CoverageEligibilityRequest; response: CoverageEligibilityResponse } {
+  const requestCopy = prepareCopy<CoverageEligibilityRequest>(eligibility.request, eligibility.request.id!);
+  const responseCopy = prepareCopy<CoverageEligibilityResponse>(eligibility.response, eligibility.response.id!);
+  // Override CERequest references
+  requestCopy.id = 'urn:uuid:patient-eligibility-request';
+  requestCopy.patient = uuidOrUrnReference('Patient', patient.id!);
+  if (provider) {
+    requestCopy.provider = uuidOrUrnReference(provider.resourceType, provider.id!);
+  }
+  const matchingCoverage = billingCoverages.find((cov) => {
+    const sourceCoverageRef = getExtensionValue(cov, SOURCE_IDENTIFIER_SYSTEM, 'valueReference');
+    if (!sourceCoverageRef || !requestCopy.insurance?.[0]) return false;
+    return (
+      getIdFromReference(sourceCoverageRef.reference) ===
+      getIdFromReference(requestCopy.insurance[0].coverage.reference)
+    );
+  });
+  if (matchingCoverage) {
+    requestCopy.insurance = [{ coverage: uuidOrUrnReference('Coverage', matchingCoverage.id!) }];
+  }
+  // Override CEResponse references
+  responseCopy.id = 'urn:uuid:patient-eligibility-response';
+  responseCopy.request = uuidOrUrnReference('CoverageEligibilityRequest', requestCopy.id);
+  responseCopy.patient = uuidOrUrnReference('Patient', patient.id!);
+  if (matchingCoverage) {
+    responseCopy.insurance = [{ coverage: uuidOrUrnReference('Coverage', matchingCoverage.id!) }];
+  }
+  return { request: requestCopy, response: responseCopy };
+}
+
 /**
  * Clone a billing resource into a working copy: strips id, tags it, adds source identifier.
  */
@@ -1613,6 +1661,34 @@ const CopyableProperties: ResourceProperties<CopyableBillingResource> = {
     'telecom',
   ],
   RelatedPerson: ['resourceType', 'name', 'birthDate', 'gender', 'patient', 'address', 'relationship'],
+  CoverageEligibilityRequest: [
+    'resourceType',
+    'status',
+    'purpose',
+    'created',
+    'servicedDate',
+    'patient',
+    'insurer',
+    'insurance',
+    'provider',
+    'item',
+    'extension',
+  ],
+  CoverageEligibilityResponse: [
+    'resourceType',
+    'request',
+    'status',
+    'purpose',
+    'outcome',
+    'disposition',
+    'created',
+    'servicedDate',
+    'patient',
+    'insurer',
+    'insurance',
+    'error',
+    'extension',
+  ],
 } as const;
 /**
  * Helper to remove readonly from fields
@@ -1626,6 +1702,19 @@ type Writable<T> = { -readonly [K in keyof T]: T[K] };
 function copyableProps<R extends CopyableBillingResource>(r: CRT<R>): (keyof CRT<R>)[] {
   const props = CopyableProperties[r.resourceType];
   return props as (keyof CRT<R>)[];
+}
+
+// FHIR Reference handling mixed IDs for transactions
+export function uuidOrUrnReference(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): Reference {
+  return { reference: uuidOrUrnReferenceString(resourceType, uuidOrUrn) };
+}
+
+// FHIR Reference string handling mixed IDs for transactions
+function uuidOrUrnReferenceString(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): string {
+  if (uuidOrUrn.startsWith('urn:uuid:')) {
+    return uuidOrUrn;
+  }
+  return `${resourceType}/${uuidOrUrn}`;
 }
 
 // Resolve FHIR reference like "Patient/uuid-12345" from resource array.
@@ -2179,6 +2268,7 @@ export function mapProvider(resource: Practitioner | Organization): BillingProvi
     addressParts: toAddressParts(addr),
     renders: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_RENDERING),
     bills: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_BILLING),
+    isDefaultBillingProvider: isDefaultBillingProvider(resource),
     isWorkingCopy: hasTag(resource, BILLING_WORKING_COPY_TAG.system, BILLING_WORKING_COPY_TAG.code),
     workingCopyReferenceResourceId,
   };
@@ -2374,4 +2464,39 @@ export async function getInsuranceOrdinal(
     ?.sequence;
   if (!sequence) return undefined;
   return sequence === 1 ? 'primary' : sequence === 2 ? 'secondary' : sequence === 3 ? 'tertiary' : 'quaternary';
+}
+
+export async function getAllBillingProviders(oystehr: Oystehr): Promise<(Organization | Practitioner)[]> {
+  const [orgSearchBundle, pracSearchBundle] = await Promise.all([
+    oystehr.fhir.search<Organization>({
+      resourceType: 'Organization',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+    oystehr.fhir.search<Practitioner>({
+      resourceType: 'Practitioner',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+  ]);
+  return [...orgSearchBundle.unbundle(), ...pracSearchBundle.unbundle()];
+}
+
+export function isDefaultBillingProvider(bp: Organization | Practitioner): boolean {
+  return (
+    bp.extension?.some((ext) => ext.url === DEFAULT_BILLING_PROVIDER_EXTENSION_URL && ext.valueBoolean === true) ??
+    false
+  );
 }
