@@ -13,7 +13,7 @@ import { ThreadMessage } from './thread';
 export const BOT_TEXT = {
   greeting: 'Hello! How can I help you?',
   patientPrompt: 'Who is this request for?',
-  patientReprompt: 'Please choose who this request is for.',
+  patientReprompt: 'Select who this request is for',
   visitPrompt: 'Select a visit',
   noVisit: 'Not about a specific visit',
   confirmation:
