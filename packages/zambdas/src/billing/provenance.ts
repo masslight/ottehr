@@ -112,6 +112,8 @@ import {
   isInstitutionalClaim,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  readClaimItemPriorAuthorizationNumber,
+  readClaimPriorAuthorizationNumber,
   sortClaimInsurance,
 } from './shared';
 
@@ -182,6 +184,14 @@ function joinOrderingProviders(claim: Claim): string {
     return [display, npi ? `NPI ${npi}` : ''].filter(Boolean).join(' ');
   });
   return lines.some(Boolean) ? lines.join('; ') : '';
+}
+
+function joinLinePriorAuthorizationNumbers(claim: Claim): string {
+  return (claim.item ?? [])
+    .map((item) => ({ item, number: readClaimItemPriorAuthorizationNumber(claim, item) }))
+    .filter(({ number }) => number)
+    .map(({ item, number }) => `Line ${item.sequence}: ${number}`)
+    .join('; ');
 }
 
 function projectClaim(claim: Claim): FieldProjection[] {
@@ -312,6 +322,16 @@ function projectClaim(claim: Claim): FieldProjection[] {
       field: 'orderingProviders',
       label: 'Ordering Providers',
       value: joinOrderingProviders(claim),
+    },
+    {
+      field: 'priorAuthorizationNumber',
+      label: 'Prior Authorization Number',
+      value: readClaimPriorAuthorizationNumber(claim) ?? '',
+    },
+    {
+      field: 'linePriorAuthorizationNumbers',
+      label: 'Service Line Prior Authorization Numbers',
+      value: joinLinePriorAuthorizationNumbers(claim),
     },
     {
       field: 'medicareSecondaryReason',

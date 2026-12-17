@@ -77,6 +77,8 @@ import {
   getTaxonomy,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  readClaimItemPriorAuthorizationNumber,
+  readClaimPriorAuthorizationNumber,
   resolveClinicalPatientIds,
   resolvedPayerId,
   resolvePayersByRef,
@@ -357,6 +359,7 @@ export async function performEffect(
       revenueCode: getCoding(item.revenue, CODE_SYSTEM_NUBC_REVENUE)?.code ?? '',
       drug: readClaimItemDrug(item),
       orderingProvider: readClaimItemOrderingProvider(claim, item, graph.orderingProviders),
+      priorAuthorizationNumber: readClaimItemPriorAuthorizationNumber(claim, item),
     })),
     billed,
     allowed: payments.allowed,
@@ -407,6 +410,7 @@ export async function performEffect(
         CODE_SYSTEM_CLAIM_ACCIDENT_DATE,
         CODE_SYSTEM_CLAIM_ACCIDENT_DATE_CODE
       )?.timingDate ?? '',
+    priorAuthorizationNumber: readClaimPriorAuthorizationNumber(claim) ?? '',
     attachments,
   };
 }
