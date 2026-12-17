@@ -176,6 +176,7 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   accidentType: [],
   accidentState: '',
   accidentDate: '',
+  priorAuthorizationNumber: '',
   attachments: [],
 });
 
@@ -1662,5 +1663,86 @@ describe('ClaimDetail — non-insurance payer section', () => {
         fields: { nonInsurancePayer: null },
       })
     );
+  });
+});
+
+describe('ClaimDetail — prior authorization numbers', () => {
+  const line = {
+    sequence: 1,
+    cptCode: '99213',
+    description: '',
+    modifiers: [],
+    units: 1,
+    charges: 100,
+    serviceDate: '2026-08-14',
+    placeOfService: '20',
+    diagnosisPointers: [],
+    revenueCode: '',
+  };
+
+  beforeEach(() => {
+    getBillingClaimDetailMock.mockReset();
+    updateBillingResourceMock.mockReset();
+    updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
+  });
+
+  it('saves the claim-wide number from the Additional Fields section', async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      priorAuthorizationNumber: 'AUTH1',
+    });
+    renderDetail();
+
+    const section = (await screen.findByText('Additional Fields')).closest('.MuiCard-root') as HTMLElement;
+    expect(within(section).getByText('AUTH1')).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: 'Edit' }));
+    await user.type(within(section).getByLabelText('Prior Authorization Number'), '-23');
+    await user.click(within(section).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateBillingResourceMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        resourceType: 'Claim',
+        resourceId: 'claim-1',
+        claimId: 'claim-1',
+        fields: { priorAuthorizationNumber: 'AUTH123' },
+      })
+    );
+  });
+
+  it("saves one line's number from its additional fields dialog, keeping the other lines' numbers", async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      serviceLines: [line, { ...line, sequence: 2, priorAuthorizationNumber: 'AUTH789' }],
+    });
+    renderDetail();
+
+    await user.click(await screen.findByRole('tab', { name: 'Dx, Service Lines & Remits' }));
+    const table = (await screen.findByText(/AUTH789/)).closest('table') as HTMLElement;
+    await user.click(within(table).getAllByRole('button', { name: 'Additional fields' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Additional Fields' });
+    await user.type(within(dialog).getByLabelText('Prior Authorization Number'), 'AUTH456');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateBillingResourceMock).toHaveBeenCalledTimes(1));
+    expect(updateBillingResourceMock.mock.calls[0][1].fields.serviceLines).toEqual([
+      expect.objectContaining({ priorAuthorizationNumber: 'AUTH456' }),
+      expect.objectContaining({ priorAuthorizationNumber: 'AUTH789' }),
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('leaves the line additional fields off institutional claims', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      type: 'institutional',
+      serviceLines: [line],
+    });
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Dx, Service Lines & Remits' }));
+    expect(await screen.findByText('99213')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Additional fields' })).not.toBeInTheDocument();
   });
 });

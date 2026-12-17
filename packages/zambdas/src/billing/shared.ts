@@ -86,6 +86,11 @@ import {
   isPayerUrl,
 } from 'utils/lib/helpers/helpers';
 import {
+  CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION,
+  CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION,
+  CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE,
+  CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
+  CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE,
   CODE_SYSTEM_CLAIM_SECONDARY_IDENTIFIER_TYPE,
   CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_CLAIM_TYPE_CODES,
@@ -2273,17 +2278,90 @@ export function removeClaimSupportingInfo(
   codingSystem: string,
   codingCode: string
 ): void {
-  claim.supportingInfo ??= [];
   const infoIndex = getClaimSupportingInfoIndex(claim, categorySystem, categoryCode, codingSystem, codingCode);
-  if (infoIndex >= 0) {
-    claim.supportingInfo = [
-      ...claim.supportingInfo.slice(0, infoIndex),
-      ...claim.supportingInfo.slice(infoIndex + 1).map((info) => {
-        info.sequence -= 1;
-        return info;
-      }),
-    ];
+  if (infoIndex >= 0) keepClaimSupportingInfo(claim, (_, index) => index !== infoIndex);
+}
+
+export function keepClaimSupportingInfo(
+  claim: Claim,
+  keep: (info: ClaimSupportingInfo, index: number) => boolean
+): void {
+  const kept = (claim.supportingInfo ?? []).filter(keep);
+  const newSequenceByOld = new Map(kept.map((info, index) => [info.sequence, index + 1]));
+  claim.supportingInfo = kept.length ? kept.map((info, index) => ({ ...info, sequence: index + 1 })) : undefined;
+  claim.item = claim.item?.map((item) => {
+    if (!item.informationSequence) return item;
+    const informationSequence = item.informationSequence
+      .map((sequence) => newSequenceByOld.get(sequence))
+      .filter((sequence): sequence is number => sequence !== undefined);
+    return { ...item, informationSequence: informationSequence.length ? informationSequence : undefined };
+  });
+}
+
+const CLAIM_PRIOR_AUTHORIZATION_INFO = [
+  CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
+  'info',
+  CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE,
+  CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION,
+] as const;
+
+export const readClaimPriorAuthorizationNumber = (claim: Claim): string | undefined =>
+  getClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO)?.valueString;
+
+export function setClaimPriorAuthorizationNumber(claim: Claim, priorAuthorizationNumber: string | undefined): void {
+  if (priorAuthorizationNumber) {
+    updateClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO, { valueString: priorAuthorizationNumber });
+  } else {
+    removeClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO);
   }
+}
+
+const isItemPriorAuthorization = (info: ClaimSupportingInfo): boolean =>
+  !!info.code?.coding?.some(
+    (coding) =>
+      coding.system === CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE && coding.code === CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION
+  );
+
+export const isPriorAuthorizationInfo = (info: ClaimSupportingInfo): boolean =>
+  isItemPriorAuthorization(info) ||
+  !!info.code?.coding?.some(
+    (coding) =>
+      coding.system === CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE && coding.code === CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION
+  );
+
+export const readClaimItemPriorAuthorizationNumber = (claim: Claim, item: ClaimItem): string | undefined =>
+  claim.supportingInfo?.find(
+    (info) => isItemPriorAuthorization(info) && item.informationSequence?.includes(info.sequence)
+  )?.valueString;
+
+export function setClaimItemPriorAuthorizationNumbers(claim: Claim, numbers: (string | undefined)[]): void {
+  keepClaimSupportingInfo(claim, (info) => !isItemPriorAuthorization(info));
+  const supportingInfo = [...(claim.supportingInfo ?? [])];
+  const sequenceByNumber = new Map<string, number>();
+  claim.item = claim.item?.map((item, i) => {
+    const number = numbers[i];
+    if (!number) return item;
+    let sequence = sequenceByNumber.get(number);
+    if (!sequence) {
+      sequence = supportingInfo.length + 1;
+      sequenceByNumber.set(number, sequence);
+      supportingInfo.push({
+        sequence,
+        category: { coding: [{ system: CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY, code: 'info' }] },
+        code: {
+          coding: [{ system: CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE, code: CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION }],
+        },
+        valueString: number,
+      });
+    }
+    return { ...item, informationSequence: [...(item.informationSequence ?? []), sequence] };
+  });
+  claim.supportingInfo = supportingInfo.length ? supportingInfo : undefined;
+}
+
+export function pruneUnreferencedPriorAuthorizationNumbers(claim: Claim): void {
+  const referenced = new Set((claim.item ?? []).flatMap((item) => item.informationSequence ?? []));
+  keepClaimSupportingInfo(claim, (info) => !isItemPriorAuthorization(info) || referenced.has(info.sequence));
 }
 
 export async function getGroupNumber(

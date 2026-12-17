@@ -45,7 +45,14 @@ import {
 } from 'utils/lib/types/data/billing/cms1500.types';
 import { RulesEngineInsurance, RulesEngineSubmissionType } from 'utils/lib/types/data/billing/rules-engine.constants';
 import { getCLIA } from '../service-facility.helpers';
-import { ClaimGraph, getClaimPcn, getClaimSupportingInfo, getTaxonomy } from '../shared';
+import {
+  ClaimGraph,
+  getClaimPcn,
+  getClaimSupportingInfo,
+  getTaxonomy,
+  isPriorAuthorizationInfo,
+  readClaimPriorAuthorizationNumber,
+} from '../shared';
 
 export interface Cms1500Resources extends ClaimGraph {
   // Payer Organizations keyed by their payer list reference (Claim.insurer, Coverage.payor)
@@ -116,7 +123,7 @@ export function buildCms1500FormData(resources: Cms1500Resources): Cms1500FormDa
 
   const diagnoses = [...(claim.diagnosis ?? [])].sort((a, b) => a.sequence - b.sequence);
   const pointerOf = new Map(diagnoses.map((diagnosis, i) => [diagnosis.sequence, i + 1]));
-  const supportingInfo = claim.supportingInfo ?? [];
+  const supportingInfo = (claim.supportingInfo ?? []).filter((info) => !isPriorAuthorizationInfo(info));
   const lineInformationSequences = new Set((claim.item ?? []).flatMap((item) => item.informationSequence ?? []));
   const infoOf = (category: string): ClaimSupportingInfo | undefined =>
     supportingInfo.find((info) => hasCode(info.category, CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY, category));
@@ -246,7 +253,10 @@ export function buildCms1500FormData(resources: Cms1500Resources): Cms1500FormDa
             originalReferenceNumber: resources.payerClaimControlNumber,
           }
         : undefined,
-    priorAuthorizationNumber: focalInsurance?.preAuthRef?.[0] ?? (hasLabProcedure ? clia : undefined),
+    priorAuthorizationNumber:
+      readClaimPriorAuthorizationNumber(claim) ??
+      focalInsurance?.preAuthRef?.[0] ??
+      (hasLabProcedure ? clia : undefined),
     serviceLines: [...(claim.item ?? [])]
       .sort((a, b) => a.sequence - b.sequence)
       .map<Cms1500ServiceLine>((item) => {

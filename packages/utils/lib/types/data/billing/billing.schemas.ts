@@ -24,6 +24,7 @@ import {
   ERA_STATUSES,
   MANUAL_ERA_LIMITS,
   NDC_REGEX,
+  PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH,
   REFRESH_REPORT_KINDS,
   TAG_NAME_FORBIDDEN_CHARACTERS,
   TAG_NAME_FORBIDDEN_CHARACTERS_ERROR,
@@ -314,6 +315,14 @@ const claimDiagnosisSchema = z.object({
   display: z.string().optional(),
 });
 
+const priorAuthorizationNumberSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9]+$/, 'Prior authorization number can only contain letters and digits')
+  .max(
+    PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH,
+    `Prior authorization number can't be longer than ${PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH} characters`
+  );
+
 const claimServiceLineSchema = z.object({
   cptCode: nonEmptyString,
   units: z.number().positive(),
@@ -351,6 +360,7 @@ const claimServiceLineSchema = z.object({
       }
     })
     .optional(),
+  priorAuthorizationNumber: priorAuthorizationNumberSchema.optional(),
 });
 
 export const GetServiceFacilityInputSchema = z.object({
@@ -763,6 +773,7 @@ const updateBillingResourceUnion = z.discriminatedUnion('resourceType', [
         accidentType: z.array(z.enum([...CLAIM_ACCIDENT_TYPES] as [string, ...string[]])).optional(),
         accidentState: nonEmptyString.optional().or(z.literal('')),
         accidentDate: nonEmptyString.optional().or(z.literal('')),
+        priorAuthorizationNumber: priorAuthorizationNumberSchema.optional().or(z.literal('')),
       })
       .superRefine((data, ctx) => {
         for (const message of claimAccidentProblems(data)) {

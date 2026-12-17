@@ -94,6 +94,10 @@ export const PERSON_GENDER_OPTIONS: { value: NonNullable<Patient['gender']>; lab
   { value: 'unknown', label: 'Unknown' },
 ];
 
+// X12 REF02 holds up to 50 characters, but item 23 of the CMS-1500 only prints 29.
+export const PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH = 50;
+export const CMS1500_PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH = 29;
+
 // X12 drug quantity unit codes offered by the service line medication detail dialog.
 export const DRUG_UNIT_CODE_VALUES = ['UN', 'ME', 'ML', 'GR', 'F2'] as const;
 export type DrugUnitCode = (typeof DRUG_UNIT_CODE_VALUES)[number];

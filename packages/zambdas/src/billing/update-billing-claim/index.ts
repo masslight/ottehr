@@ -80,6 +80,8 @@ import {
   resolvePayersByRef,
   resourceDisplayName,
   setClaimItemOrderingProviders,
+  setClaimItemPriorAuthorizationNumbers,
+  setClaimPriorAuthorizationNumber,
   setClaimRenderingProviderCareTeam,
   setClia,
   setCoverageRelationship,
@@ -443,6 +445,10 @@ async function attachClaimResources(
     const orderingProviders = fields.serviceLines.map((line) => line.orderingProvider);
     await assertOrderingProvidersExist(oystehr, orderingProviders);
     setClaimItemOrderingProviders(claim, orderingProviders);
+    setClaimItemPriorAuthorizationNumbers(
+      claim,
+      fields.serviceLines.map((line) => line.priorAuthorizationNumber)
+    );
     claim.total = { value: fields.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   } else if (fields.diagnoses) {
     // Diagnoses changed without lines: re-point items whose pointers no longer exist.
@@ -596,6 +602,8 @@ async function attachClaimResources(
       );
     }
   }
+
+  if (fields.priorAuthorizationNumber != null) setClaimPriorAuthorizationNumber(claim, fields.priorAuthorizationNumber);
 
   try {
     return await commitClaimResourceChange(oystehr, {
