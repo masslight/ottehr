@@ -180,10 +180,14 @@ async function orderableCatalogVaccineId(
   catalogId: string | undefined,
   vaccine: CvxVaccine
 ): Promise<string> {
+  if (!catalogId) {
+    throw INVALID_INPUT_ERROR(
+      `"${vaccine.name}" is not linked to the vaccine catalog. Select the vaccine again from the catalog.`
+    );
+  }
   const notInCatalog = INVALID_INPUT_ERROR(
     `"${vaccine.name}" is not in the vaccine catalog, so it can't be ordered. An Administrator or Customer Support user can add it in Admin → Clinical → In-House Medications.`
   );
-  if (!catalogId) throw notInCatalog;
   const entry = await oystehr.fhir
     .get<Medication>({ resourceType: 'Medication', id: catalogId })
     .catch((error: { code?: unknown }) => {

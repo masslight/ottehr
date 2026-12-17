@@ -137,7 +137,6 @@ describe('immunization updateOrderDetails - vaccine', () => {
   });
 
   it.each([
-    ['names no catalog entry', { id: '115', name: 'Tdap' }],
     ['names a catalog entry that was removed', { id: '21', name: 'varicella', catalogId: 'catalog-21' }],
     ['names the catalog entry of another vaccine', { id: '115', name: 'Tdap', catalogId: 'catalog-03' }],
     ['names a catalog medication', { id: '62', name: 'HPV, quadrivalent', catalogId: 'catalog-drug' }],
@@ -150,6 +149,18 @@ describe('immunization updateOrderDetails - vaccine', () => {
       message: expect.stringContaining('is not in the vaccine catalog'),
     });
     expect(order.contained).toBeUndefined();
+  });
+
+  it('asks to select the vaccine again when a new order names no catalog entry, without reading the catalog', async () => {
+    const order = newOrder();
+    const { oystehr, get } = mockOystehr();
+
+    await expect(updateOrderDetails(order, details({ id: '115', name: 'Tdap' }), oystehr)).rejects.toMatchObject({
+      code: APIErrorCode.INVALID_INPUT,
+      message: '"Tdap" is not linked to the vaccine catalog. Select the vaccine again from the catalog.',
+    });
+    expect(order.contained).toBeUndefined();
+    expect(catalogReads(get)).toEqual([]);
   });
 
   it('takes a catalog entry with no status as active, as the catalog page does', async () => {

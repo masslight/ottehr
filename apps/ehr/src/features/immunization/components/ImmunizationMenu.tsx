@@ -8,6 +8,8 @@ type OrderVaccine = ImmunizationOrderDetails['medication'];
 export const EMPTY_VACCINE_CATALOG_MESSAGE =
   'The vaccine catalog is empty. An Administrator or Customer Support user can add vaccines in Admin → Clinical → In-House Medications.';
 export const VACCINE_CATALOG_FAILED_MESSAGE = "Couldn't load the vaccine catalog.";
+export const QUICK_PICKS_UNAVAILABLE_MESSAGE =
+  "Quick picks are unavailable because the vaccine catalog couldn't be loaded.";
 
 type ImmunizationMenuPick =
   | { kind: 'quickPick'; quickPick: ImmunizationQuickPickData }
@@ -39,11 +41,12 @@ export const immunizationMenuPaperSx = (twoColumns: boolean): Record<string, str
 export const ImmunizationMenu: FC<{
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
+  quickPicksUnavailable?: boolean;
   vaccines: OrderVaccine[] | undefined;
   vaccinesFailed: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
   onVaccine: (vaccine: OrderVaccine) => void;
-}> = ({ quickPicks, quickPicksLoading, vaccines, vaccinesFailed, onQuickPick, onVaccine }) => {
+}> = ({ quickPicks, quickPicksLoading, quickPicksUnavailable, vaccines, vaccinesFailed, onQuickPick, onVaccine }) => {
   const id = useId();
   const theme = useTheme();
   const [query, setQuery] = useState('');
@@ -63,6 +66,11 @@ export const ImmunizationMenu: FC<{
     : vaccines.length
     ? 'No vaccines match'
     : EMPTY_VACCINE_CATALOG_MESSAGE;
+  const noQuickPicksMessage = quickPicksUnavailable
+    ? QUICK_PICKS_UNAVAILABLE_MESSAGE
+    : quickPicks?.length
+    ? 'No quick picks match'
+    : 'No quick picks yet';
   const columns = [quickPickPicks, vaccinePicks];
   const [active, setActive] = useState<{ column: number; row: number }>();
   const highlighted = active && columns[active.column][active.row] ? active : undefined;
@@ -178,9 +186,7 @@ export const ImmunizationMenu: FC<{
             {quickPicksLoading ? (
               <MenuMessage>Loading quick picks…</MenuMessage>
             ) : (
-              quickPickPicks.length === 0 && (
-                <MenuMessage>{quickPicks.length ? 'No quick picks match' : 'No quick picks yet'}</MenuMessage>
-              )
+              quickPickPicks.length === 0 && <MenuMessage>{noQuickPicksMessage}</MenuMessage>
             )}
           </Box>
         )}

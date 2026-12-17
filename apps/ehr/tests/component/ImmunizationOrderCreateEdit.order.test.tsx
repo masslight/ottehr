@@ -154,7 +154,10 @@ vi.mock('src/components/input/EmployeeSelectInput', () => ({
 vi.mock('src/components/input/CptCodesInput', () => ({ CptCodesInput: () => <div /> }));
 
 import { dataTestIds } from '../../src/constants/data-test-ids';
-import { VACCINE_CATALOG_FAILED_MESSAGE } from '../../src/features/immunization/components/ImmunizationMenu';
+import {
+  QUICK_PICKS_UNAVAILABLE_MESSAGE,
+  VACCINE_CATALOG_FAILED_MESSAGE,
+} from '../../src/features/immunization/components/ImmunizationMenu';
 import { ImmunizationOrderCreateEdit } from '../../src/features/immunization/pages/ImmunizationOrderCreateEdit';
 import { useCommandPaletteSource } from '../../src/hooks/useCommandPaletteSource';
 import { usePendingQuickPick } from '../../src/hooks/usePendingQuickPick';
@@ -435,6 +438,8 @@ describe('ImmunizationOrderCreateEdit — quick picks wait for the vaccine catal
 
     expect(within(screen.getByRole('listbox', { name: 'Quick picks' })).queryAllByRole('option')).toEqual([]);
     expect(screen.queryByText('Loading quick picks…')).not.toBeInTheDocument();
+    expect(screen.getByText(QUICK_PICKS_UNAVAILABLE_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText('No quick picks yet')).not.toBeInTheDocument();
     expect(screen.getByText(VACCINE_CATALOG_FAILED_MESSAGE)).toBeInTheDocument();
     expect(paletteItems()).toEqual([]);
     expect(pendingQuickPick().ready).toBe(false);

@@ -166,6 +166,7 @@ interface ImmunizationSentencesProps {
   onChange: (next: ImmunizationFormValues) => void;
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
+  quickPicksUnavailable?: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
   onSaveQuickPick?: () => void;
   errors: string[];
@@ -181,6 +182,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   onChange,
   quickPicks,
   quickPicksLoading,
+  quickPicksUnavailable,
   onQuickPick,
   onSaveQuickPick,
   errors,
@@ -249,6 +251,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
               <ImmunizationMenu
                 quickPicks={quickPicks}
                 quickPicksLoading={quickPicksLoading}
+                quickPicksUnavailable={quickPicksUnavailable}
                 vaccines={catalogVaccines}
                 vaccinesFailed={catalogFailed}
                 onQuickPick={(quickPick) => {

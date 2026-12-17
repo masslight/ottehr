@@ -345,6 +345,18 @@ describe('ImmunizationSentences - the order', () => {
     expect(screen.queryByText('No quick picks yet')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['the catalog has loaded', { data: CATALOG, isError: false }],
+    ['the catalog cannot be loaded but quick picks do not need it', { isError: true }],
+  ])('says there are no quick picks yet when the practice has none and %s', async (_when, state) => {
+    catalog.state = state;
+    renderSentences(form(), { quickPicks: [] });
+
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+
+    expect(screen.getByText('No quick picks yet')).toBeInTheDocument();
+  });
+
   it('offers the vaccine list alone where no quick pick can be applied', async () => {
     renderSentences(form(), { quickPicks: undefined });
 

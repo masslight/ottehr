@@ -614,7 +614,7 @@ describe('UpdateMedicationPage', () => {
       expect(await screen.findByRole('heading', { name: 'Remove vaccine' }, { timeout: 10_000 })).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Removing this vaccine makes it inactive in the catalog. Lots already received stay in inventory, and the vaccine can still be ordered for a visit.'
+          'Removing this vaccine makes it inactive in the catalog, so it can no longer be ordered for a visit. Existing orders are not affected, and lots already received stay in inventory.'
         )
       ).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Remove Vaccine' }));

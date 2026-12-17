@@ -259,6 +259,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               onChange={changeValues}
               quickPicks={isCreating ? (catalogLoaded ? mergedQuickPicks : []) : undefined}
               quickPicksLoading={mergedQuickPicksLoading || isCatalogPending}
+              quickPicksUnavailable={!catalogLoaded}
               onQuickPick={onQuickPickSelect}
               onSaveQuickPick={isAdmin && isCreating ? () => void openQuickPickDialog() : undefined}
               errors={orderAttempted ? immunizationOrderErrors(values) : []}

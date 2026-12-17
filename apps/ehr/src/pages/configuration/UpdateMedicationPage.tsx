@@ -672,7 +672,7 @@ export default function UpdateMedicationPage(): ReactElement {
             <Typography variant="body1">
               {isVaccine
                 ? status === 'active'
-                  ? 'Removing this vaccine makes it inactive in the catalog. Lots already received stay in inventory, and the vaccine can still be ordered for a visit.'
+                  ? 'Removing this vaccine makes it inactive in the catalog, so it can no longer be ordered for a visit. Existing orders are not affected, and lots already received stay in inventory.'
                   : 'Activating this vaccine makes it active in the catalog again.'
                 : status === 'active'
                 ? 'Removing this medication will make it so it can no longer be ordered for a visit. It will not affect any medications that have already been ordered.'
