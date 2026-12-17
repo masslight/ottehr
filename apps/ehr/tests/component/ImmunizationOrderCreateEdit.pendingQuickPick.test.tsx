@@ -98,7 +98,7 @@ const SAVED_MMR_ORDER = {
     orderedProvider: { id: 'prov-2', name: 'Dr. Other' },
     orderedDateTime: '2026-11-09T10:00:00Z',
   },
-  administrationDetails: { cptCodes: [] },
+  administrationDetails: { cptCodes: [], lot: 'MMR-LOT-9', expDate: '2027-03-31', ndc: '00006-4681-00', mvx: 'MSD' },
 };
 
 let catalogRequests: { load: () => void; fail: () => void }[];
@@ -143,6 +143,8 @@ const pendingPick = (): unknown => useCommandPaletteStore.getState().pendingQuic
 const heading = (): string | null => screen.getByRole('heading', { level: 1 }).textContent;
 const vaccine = (): HTMLElement => screen.getByTestId(dataTestIds.orderVaccinePage.vaccine);
 const dose = (): HTMLElement => screen.getByTestId(dataTestIds.orderVaccinePage.dose);
+const administrationSummary = (): HTMLElement | null =>
+  screen.queryByTestId(dataTestIds.orderVaccinePage.administrationSummary);
 
 describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command palette', () => {
   beforeEach(() => {
@@ -214,16 +216,18 @@ describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command pal
     expect(dose()).toHaveValue(0.7);
   });
 
-  it('opens a new order and fills it when chosen while editing a saved order', async () => {
+  it("opens a new order and fills it, without the saved order's lot, when chosen while editing a saved order", async () => {
     openApp('/in-person/appt-A/immunization/order/order-1');
     catalogRequests[0].load();
     await waitFor(() => expect(vaccine()).toHaveTextContent('MMR'));
+    expect(administrationSummary()).toHaveTextContent('Lot MMR-LOT-9');
 
     choosePickInPalette();
 
     await waitFor(() => expect(vaccine()).toHaveTextContent('Tdap'));
     expect(heading()).toBe('Order Immunization');
     expect(dose()).toHaveValue(0.5);
+    expect(administrationSummary()).not.toBeInTheDocument();
     expect(pendingPick()).toBeNull();
   });
 });

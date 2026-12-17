@@ -81,25 +81,33 @@ export const applyImmunizationQuickPick = (
   quickPick: ImmunizationQuickPickData,
   applyOrderDetails: boolean,
   catalog?: OrderVaccine[]
-): ImmunizationFormValues => ({
-  ...values,
-  details: {
-    ...values.details,
-    ...(applyOrderDetails && {
-      // A quick pick for a vaccine the catalog does not have leaves the vaccine for the user to pick.
-      medication: catalog?.find((vaccine) => vaccine.id === quickPick.vaccine?.id),
-      dose: quickPick.dose,
-      units: quickPick.units,
-      route: quickPick.route,
-      location: quickPick.location,
-      instructions: quickPick.instructions,
-    }),
-  },
-  administrationDetails: {
-    ...values.administrationDetails,
-    cptCodes: quickPick.cptCodes ?? [],
-  },
-});
+): ImmunizationFormValues => {
+  // A quick pick for a vaccine the catalog does not have leaves the vaccine for the user to pick.
+  const medication = catalog?.find((vaccine) => vaccine.id === quickPick.vaccine?.id);
+  const replacesVaccine =
+    applyOrderDetails && Boolean(values.details.medication) && values.details.medication?.id !== medication?.id;
+  return {
+    ...values,
+    details: {
+      ...values.details,
+      ...(applyOrderDetails && {
+        medication,
+        dose: quickPick.dose,
+        units: quickPick.units,
+        route: quickPick.route,
+        location: quickPick.location,
+        instructions: quickPick.instructions,
+      }),
+      ...(replacesVaccine && { manufacturer: '' }),
+    },
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...(replacesVaccine && { lot: '', expDate: '', ndc: '', mvx: '' }),
+      cptCodes: quickPick.cptCodes ?? [],
+    },
+    ...(replacesVaccine && { unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']) }),
+  };
+};
 
 export const immunizationQuickPickFrom = (
   { details, administrationDetails }: ImmunizationFormValues,

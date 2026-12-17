@@ -196,6 +196,40 @@ describe('applyImmunizationQuickPick', () => {
     expect(values.administrationDetails.cptCodes).toEqual([]);
   });
 
+  it.each([
+    ['for another vaccine', { id: '03', name: 'MMR' }, CATALOG[1]],
+    ['whose vaccine is not in the catalog', { id: '21', name: 'Varicella' }, undefined],
+  ])("a quick pick %s clears the previous vaccine's lot details, and nothing else given", (_which, vaccine, picked) => {
+    const typing = DateTime.invalid('a part is empty');
+    const start = {
+      ...form({ ...ORDERABLE, medication: CATALOG_TDAP, manufacturer: MERCK.name }, ADMINISTRABLE),
+      unfinishedDates: { expDate: typing, visGivenDate: typing },
+    };
+
+    const values = applyImmunizationQuickPick(start, { ...quickPick, vaccine }, true, CATALOG);
+
+    expect(values.details.medication).toEqual(picked);
+    expect(values.details.manufacturer).toBe('');
+    expect(values.administrationDetails).toEqual({
+      ...start.administrationDetails,
+      lot: '',
+      expDate: '',
+      ndc: '',
+      mvx: '',
+      cptCodes: quickPick.cptCodes,
+    });
+    expect(values.unfinishedDates).toEqual({ visGivenDate: typing });
+  });
+
+  it('keeps the lot details typed before any vaccine was picked', () => {
+    const start = form({ manufacturer: MERCK.name }, ADMINISTRABLE);
+
+    const values = applyImmunizationQuickPick(start, quickPick, true, CATALOG);
+
+    expect(values.details).toMatchObject({ medication: CATALOG_TDAP, manufacturer: MERCK.name });
+    expect(values.administrationDetails).toMatchObject(ADMINISTRABLE);
+  });
+
   it('leaves the dates being typed as they are', () => {
     const typing = DateTime.invalid('a part is empty');
     const unfinishedDates = { expDate: typing, visGivenDate: typing };
