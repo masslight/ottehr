@@ -5,6 +5,7 @@ import { makeOptimisticLockIfMatchHeader } from 'utils/lib/fhir/helpers';
 import { SavedResourceResponse } from 'utils/lib/types/data/billing/billing.types';
 import { UpdateCustomInsuranceOrgInputSchema } from 'utils/lib/types/data/billing/custom-insurance-org.schemas';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { truncateForLog } from '../../shared/logging';
 import { wrapHandler } from '../../shared/sentry';
@@ -48,12 +49,15 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 async function complexValidation(oystehr: Oystehr, params: UpdateInsuranceOrgParams): Promise<Organization> {
-  const existing = await fetchById<Organization>(oystehr, 'Organization', params.insuranceOrgId);
+  const [existingResult, duplicateResult] = await Promise.allSettled([
+    fetchById<Organization>(oystehr, 'Organization', params.insuranceOrgId),
+    findCustomInsuranceOrgByBusinessId(oystehr, params.orgId, params.insuranceOrgId),
+  ]);
+  const existing = settledValueOrThrow(existingResult);
   if (!isCustomInsuranceOrganization(existing)) {
     throw INVALID_INPUT_ERROR(`Organization ${params.insuranceOrgId} is not an insurance organization`);
   }
-  const duplicate = await findCustomInsuranceOrgByBusinessId(oystehr, params.orgId, params.insuranceOrgId);
-  if (duplicate) {
+  if (settledValueOrThrow(duplicateResult)) {
     throw INVALID_INPUT_ERROR(`Insurance organization id "${params.orgId}" is already in use`);
   }
   return existing;

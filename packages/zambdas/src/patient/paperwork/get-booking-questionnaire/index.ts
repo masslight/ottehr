@@ -24,6 +24,7 @@ import {
 } from 'utils/lib/types/api/get-booking-questionnaire.types';
 import { ServiceMode } from 'utils/lib/types/common';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR, MISSING_REQUEST_BODY } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getServiceCategoryFromSlot, getServiceModeFromSlot } from 'utils/lib/utils/scheduleUtils';
 import { getUser, userHasAccessToPatient } from '../../../shared/auth';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
@@ -262,7 +263,11 @@ interface EffectInput {
 const complexValidation = async (input: ValidatedInput, oystehr: Oystehr): Promise<EffectInput> => {
   const { patientId, slotId, userToken, secrets } = input;
 
-  const slot = await oystehr.fhir.get<Slot>({ resourceType: 'Slot', id: slotId });
+  const [slotResult, patientResult] = await Promise.allSettled([
+    oystehr.fhir.get<Slot>({ resourceType: 'Slot', id: slotId }),
+    patientId ? oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }) : Promise.resolve(undefined),
+  ]);
+  const slot = settledValueOrThrow(slotResult);
   if (!slot) {
     throw FHIR_RESOURCE_NOT_FOUND('Slot');
   }
@@ -283,10 +288,7 @@ const complexValidation = async (input: ValidatedInput, oystehr: Oystehr): Promi
     );
   }
 
-  let patient: Patient | undefined;
-  if (patientId) {
-    patient = await oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId });
-  }
+  let patient: Patient | undefined = settledValueOrThrow(patientResult);
 
   if (!userToken) {
     patient = undefined;

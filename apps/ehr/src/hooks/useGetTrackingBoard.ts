@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient, UseQueryResult } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
+import { syncChatUnreadStatuses } from 'src/features/chat/chatUnreadStatus';
 import { getAppointmentSearchDateRangeError } from 'utils/lib/helpers/appointment-search';
 import { GetAppointmentsZambdaInput, GetAppointmentsZambdaOutput } from 'utils/lib/types/api/get-appointments.types';
 import { getAppointments } from '../api/api';
@@ -59,7 +60,13 @@ export const useGetTrackingBoard = (
         visitType,
         supervisorApprovalEnabled: FEATURE_FLAGS.SUPERVISOR_APPROVAL_ENABLED,
       };
+      const requestedAt = Date.now();
       const result = await getAppointments(oystehrZambda, input);
+      syncChatUnreadStatuses(
+        queryClient,
+        [...result.preBooked, ...result.inOffice, ...result.completed, ...result.cancelled],
+        requestedAt
+      );
 
       // When one of the server's order/vitals searches failed, the maps are missing entries. Keep the previous
       // tick's maps for this key instead of blanking every icon and badge for 30 s; the rows themselves are current.

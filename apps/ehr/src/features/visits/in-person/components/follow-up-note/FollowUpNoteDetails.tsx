@@ -12,6 +12,7 @@ import { SurgicalHistoryContainer } from 'src/features/visits/shared/components/
 import { SectionList } from 'src/features/visits/shared/components/SectionList';
 import { usePatientInstructionsVisibility } from 'src/features/visits/shared/hooks/usePatientInstructionsVisibility';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import { thisVisitNotes } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
@@ -45,7 +46,7 @@ export const FollowUpNoteDetails: FC = () => {
   const inHouseMedicationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
 
   // Get data from chart fields
-  const prescriptions = note?.plan.prescribedMedications;
+  const prescriptions = excludeCancelledPrescriptions(note?.plan.prescribedMedications);
   const externalLabResults = note?.externalLabResults;
   const inHouseLabResults = note?.inHouseLabResults;
 
@@ -73,7 +74,7 @@ export const FollowUpNoteDetails: FC = () => {
   const showInHouseLabsResultsContainer = !!(inHouseLabResultsPending || inHouseLabResultsEntered);
 
   const showProceduresContainer = (note?.assessment.procedures?.length ?? 0) > 0;
-  const showPrescribedMedications = !!(prescriptions && prescriptions.length > 0);
+  const showPrescribedMedications = prescriptions.length > 0;
 
   const { showPatientInstructions } = usePatientInstructionsVisibility();
 
