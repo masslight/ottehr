@@ -16,13 +16,15 @@ const CATALOG_WRITE_ATTEMPTS = 5;
 
 const removeFolderFromCatalog = async (internalName: string): Promise<void> => {
   const oystehr = await ResourceHandler.getOystehr();
-  let catalog: List | undefined = (
+  const catalogId = (
     await oystehr.fhir.search<List>({
       resourceType: 'List',
       params: [{ name: 'identifier', value: CUSTOM_FOLDERS_CATALOG_IDENTIFIER }],
     })
-  ).unbundle()[0];
-  for (let attempt = 1; catalog?.id && attempt <= CATALOG_WRITE_ATTEMPTS; attempt++) {
+  ).unbundle()[0]?.id;
+  if (!catalogId) return;
+  for (let attempt = 1; attempt <= CATALOG_WRITE_ATTEMPTS; attempt++) {
+    const catalog = await oystehr.fhir.get<List>({ resourceType: 'List', id: catalogId });
     const entry = (catalog.entry ?? []).filter((e) => e.item?.identifier?.value !== internalName);
     if (entry.length === (catalog.entry ?? []).length) return;
     try {
@@ -30,9 +32,9 @@ const removeFolderFromCatalog = async (internalName: string): Promise<void> => {
       return;
     } catch (error) {
       if ((error as { code?: unknown }).code !== 412) throw error;
-      catalog = await oystehr.fhir.get<List>({ resourceType: 'List', id: catalog.id });
     }
   }
+  throw new Error(`"${internalName}" is still in the custom folders catalog after ${CATALOG_WRITE_ATTEMPTS} attempts`);
 };
 
 test.describe('Custom Folders Admin E2E', () => {
