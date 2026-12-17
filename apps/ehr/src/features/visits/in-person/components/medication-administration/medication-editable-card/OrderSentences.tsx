@@ -2,7 +2,7 @@ import { Close } from '@mui/icons-material';
 import MedicationIcon from '@mui/icons-material/Medication';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
-import { Box, Button, IconButton, TextField, Tooltip, Typography, useTheme } from '@mui/material';
+import { Box, Button, FormHelperText, IconButton, TextField, Tooltip, Typography, useTheme } from '@mui/material';
 import { FC, Fragment, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   addCptCode,
@@ -221,6 +221,7 @@ interface OrderSentencesProps {
     type?: string
   ) => MedicationData[Field] | '' | undefined;
   onFieldValueChange: <Field extends keyof MedicationData>(field: Field, value: MedicationData[Field]) => void;
+  ndcError?: string;
   selectsOptions: OrderFieldsSelectsOptions;
   quickPicks: QuickPickMenuItem[];
   quickPicksLoading: boolean;
@@ -233,12 +234,14 @@ export const OrderSentences: FC<OrderSentencesProps> = ({
   isRequired,
   getFieldValue,
   onFieldValueChange,
+  ndcError,
   selectsOptions,
   quickPicks,
   quickPicksLoading,
   onSaveAsQuickPick,
 }) => {
   const readOnly = !isEditable;
+  const ndcErrorId = useId();
   const testId = dataTestIds.orderMedicationPage.inputField;
   const text = (field: ScalarField): string | undefined => {
     const value = getFieldValue(field);
@@ -383,6 +386,8 @@ export const OrderSentences: FC<OrderSentencesProps> = ({
           readOnly={readOnly}
           need={isRequired('ndc')}
           dataTestId={testId('ndc')}
+          invalid={Boolean(ndcError)}
+          describedBy={ndcError ? ndcErrorId : undefined}
         />
         , made by{' '}
         <TextBlank
@@ -395,6 +400,11 @@ export const OrderSentences: FC<OrderSentencesProps> = ({
         />
         .
       </Sentence>
+      {ndcError && (
+        <FormHelperText id={ndcErrorId} error>
+          {ndcError}
+        </FormHelperText>
+      )}
       <Sentence>
         Ordered by{' '}
         <SelectBlank

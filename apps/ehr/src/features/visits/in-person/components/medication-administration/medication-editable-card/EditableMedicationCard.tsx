@@ -49,6 +49,7 @@ import {
   MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM,
   MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM_FOR_INTERACTIONS,
 } from 'utils/lib/types/constants';
+import { toDashed542Ndc } from 'utils/lib/types/data/billing/billing.constants';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
 import { OrderFieldsSelectsOptions, useFieldsSelectsOptions } from '../../../hooks/useGetFieldOptions';
 import { useMedicationManagement } from '../../../hooks/useMedicationManagement';
@@ -63,6 +64,7 @@ import {
   getConfirmSaveModalConfigs,
   getFieldType,
   getInitialAutoFilledFields,
+  getNdcError,
   getSaveButtonText,
   interactionsUnresolved,
   isUnsavedMedicationData,
@@ -149,6 +151,9 @@ export const EditableMedicationCard: React.FC<{
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [missingFields, setMissingFields] = useState<string[]>([]);
   const [showErrors, setShowErrors] = useState(false);
+  const [showNdcError, setShowNdcError] = useState(false);
+  const ndcError = getNdcError(localValues, medication);
+  const ndcFilledFromLotRef = useRef(false);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const isSavedRef = useRef(false);
@@ -170,6 +175,7 @@ export const EditableMedicationCard: React.FC<{
   const handleClearForm = (): void => {
     clearDraft(encounterId);
     wasProvidedByFieldTouched.current = false;
+    setShowNdcError(false);
     setLocalValues({});
   };
 
@@ -238,6 +244,7 @@ export const EditableMedicationCard: React.FC<{
         lot.expDate?.slice(0, 10) === medication?.expDate?.slice(0, 10);
       newValues.inventoryLotId = isSavedLot ? medication?.inventoryLotId : undefined;
     }
+    if (field === 'ndc') ndcFilledFromLotRef.current = false;
     setLocalValues(newValues);
     if (isCreating && encounterId) setDraft(encounterId, newValues);
     if (field === 'medicationId' && value !== '' && (typeFromProps === 'order-new' || typeFromProps === 'order-edit')) {
@@ -270,6 +277,7 @@ export const EditableMedicationCard: React.FC<{
 
   const handleFhirQuickPickSelect = useCallback(
     (quickPick: InHouseMedicationQuickPickData): void => {
+      ndcFilledFromLotRef.current = false;
       // Resolve medicationId: use the stored ID, or look up by name if not available
       let resolvedMedicationId = quickPick.medicationId;
       if (!resolvedMedicationId && quickPick.medicationName) {
@@ -288,7 +296,7 @@ export const EditableMedicationCard: React.FC<{
         // that is encounter-specific and won't be valid on other encounters
         instructions: quickPick.instructions,
         lotNumber: quickPick.lotNumber,
-        ndc: quickPick.ndc,
+        ndc: quickPick.ndc && toDashed542Ndc(quickPick.ndc),
         expDate: quickPick.expDate,
         cptCodes: quickPick.cptCodes ?? [],
         // Tracked drugs take lot details from the stocked lot; a quick pick's stale lot would block preselection.
@@ -431,11 +439,22 @@ export const EditableMedicationCard: React.FC<{
       setFieldErrors
     );
 
+    // A dose that was not given used no lot, so the lot's NDC must neither block recording that nor be saved.
+    const dropsLotNdc = updatedRequestInput.newStatus === 'administered-not' && ndcFilledFromLotRef.current;
+    const blockingNdcError = dropsLotNdc ? undefined : ndcError;
+    setShowNdcError(Boolean(blockingNdcError));
+
     // we check that have not empty required fields
     if (!isValid) {
       setMissingFields(missingFields);
       setIsModalOpen(true);
       setShowErrors(true);
+      return;
+    }
+
+    if (blockingNdcError) {
+      enqueueSnackbar(blockingNdcError, { variant: 'error' });
+      typeRef.current = typeFromProps;
       return;
     }
 
@@ -452,7 +471,11 @@ export const EditableMedicationCard: React.FC<{
       return;
     }
 
-    await proceedWithSave(updatedRequestInput);
+    await proceedWithSave(
+      dropsLotNdc && orderData
+        ? { ...updatedRequestInput, orderData: { ...orderData, ndc: medication?.ndc } }
+        : updatedRequestInput
+    );
   };
 
   const proceedWithSave = async (updatedRequestInput: UpdateMedicationOrderInput): Promise<void> => {
@@ -651,12 +674,13 @@ export const EditableMedicationCard: React.FC<{
   const handleInventoryLotPick = useCallback(
     (lot: InventoryLot): void => {
       isSavedRef.current = false;
+      ndcFilledFromLotRef.current = true;
       setLocalValues((prev) => ({
         ...prev,
         lotNumber: lot.lotNumber,
         inventoryLotId: lot.id,
         expDate: lot.expirationDate ? DateTime.fromISO(lot.expirationDate).toISO() ?? undefined : undefined,
-        ndc: lot.ndc,
+        ndc: lot.ndc && toDashed542Ndc(lot.ndc),
         manufacturer: lot.manufacturer ?? '',
       }));
     },
@@ -834,6 +858,7 @@ export const EditableMedicationCard: React.FC<{
         getFieldValue={getFieldValue}
         showErrors={showErrors}
         fieldErrors={fieldErrors}
+        ndcError={showNdcError ? ndcError : undefined}
         getFieldType={getFieldType}
         saveButtonText={saveButtonText}
         isSaveButtonDisabled={isCardSaveButtonDisabled}

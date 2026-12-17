@@ -334,7 +334,7 @@ describe('delete-claim-attachment', () => {
     ).rejects.toThrow('precondition failed');
     expect(oystehr.z3.deleteObject).not.toHaveBeenCalled();
   });
-  it('succeeds by patching claim and renumbering supporting info', async () => {
+  it('succeeds by patching claim and keeping the other supporting info sequences', async () => {
     (fetchById as Mock<typeof fetchById>)
       .mockResolvedValueOnce({
         resourceType: 'Claim',
@@ -441,7 +441,7 @@ describe('delete-claim-attachment', () => {
             },
           },
           {
-            sequence: 2,
+            sequence: 3,
             category: {
               coding: [],
             },
@@ -450,7 +450,7 @@ describe('delete-claim-attachment', () => {
             },
           },
           {
-            sequence: 3,
+            sequence: 4,
             category: {
               coding: [],
             },
@@ -637,12 +637,7 @@ describe('delete-claim-attachment', () => {
         {
           op: 'replace',
           path: '/supportingInfo',
-          value: [
-            {
-              ...added,
-              sequence: 1,
-            },
-          ],
+          value: [added],
         },
       ]);
     });

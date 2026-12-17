@@ -1,5 +1,6 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { Operation } from 'fast-json-patch';
 import { Claim, DocumentReference, FhirResource, ProvenanceAgent } from 'fhir/r4b';
 import {
   makeOptimisticLockIfMatchHeader,
@@ -20,7 +21,7 @@ import {
   RETIRED_ATTACHMENT_STATUS,
 } from '../attachments';
 import { claimEventProvenanceRequest, resolveClaimActor } from '../provenance';
-import { createBillingClient, fetchById } from '../shared';
+import { createBillingClient, fetchById, keepClaimSupportingInfo } from '../shared';
 
 type DeleteClaimAttachmentParams = ValidatedZambdaInput<typeof DeleteClaimAttachmentInputSchema> & {
   agent: ProvenanceAgent;
@@ -96,13 +97,14 @@ async function retireAttachment({
   if (supportingInfoIndex < 0) {
     throw INVALID_INPUT_ERROR(`Missing "Claim.supportingInfo" reference to DocumentReference ${documentReference.id}`);
   }
-  const newSupportingInfo = [
-    ...supportingInfo.slice(0, supportingInfoIndex),
-    ...supportingInfo.slice(supportingInfoIndex + 1),
-  ].map((supportingInfo, index) => ({
-    ...supportingInfo,
-    sequence: index + 1,
-  }));
+  const updated = structuredClone(claim);
+  keepClaimSupportingInfo(updated, (_, index) => index !== supportingInfoIndex);
+  const lineReferenceOperations = (claim.item ?? []).flatMap<Operation>((item, index) => {
+    const value = updated.item?.[index].informationSequence;
+    if (item.informationSequence?.join() === value?.join()) return [];
+    const path = `/item/${index}/informationSequence`;
+    return [value ? { op: 'replace', path, value } : { op: 'remove', path }];
+  });
 
   const provenance = claimEventProvenanceRequest({
     targetReference: `DocumentReference/${documentReference.id}`,
@@ -116,7 +118,10 @@ async function retireAttachment({
     {
       method: 'PATCH',
       url: `/Claim/${claim.id}`,
-      operations: [{ op: 'replace', path: `/supportingInfo`, value: newSupportingInfo }],
+      operations: [
+        { op: 'replace', path: `/supportingInfo`, value: updated.supportingInfo ?? [] },
+        ...lineReferenceOperations,
+      ],
     },
     getPatchBinary({
       resourceType: 'DocumentReference',
