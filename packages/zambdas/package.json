@@ -80,7 +80,8 @@
     "migrate-invoicing-to-billing": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/migrate-invoicing-to-billing.ts",
     "add-invoice-issuer-to-invoice-config": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/add-invoice-issuer-to-invoice-config.ts",
     "regenerate-questionnaire-json": "NODE_OPTIONS='--preserve-symlinks' tsx ./scripts/regenerate-questionnaire-json.ts",
-    "resolve-slug-duplicates": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/resolve-slug-duplicates.ts"
+    "resolve-slug-duplicates": "NODE_OPTIONS='--preserve-symlinks' tsx src/scripts/resolve-slug-duplicates.ts",
+    "restore-appointment-observations": "tsx src/scripts/restore-appointment-observations.ts"
   },
   "engines": {
     "node": ">=26.0.0",
