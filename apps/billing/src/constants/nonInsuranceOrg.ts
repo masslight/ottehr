@@ -11,7 +11,7 @@ import {
   NioSubmissionMechanism,
   NioWcBillingMode,
 } from 'utils/lib/types/data/billing/non-insurance-org.schemas';
-import { NioCoverageDetail, NonInsuranceOrganizationItem } from 'utils/lib/types/data/billing/non-insurance-org.types';
+import { NonInsuranceOrganizationItem } from 'utils/lib/types/data/billing/non-insurance-org.types';
 
 export interface NioAddressForm {
   line1: string;
@@ -49,9 +49,20 @@ export interface NioCoverageForm {
   submission: NioSubmissionForm;
 }
 
+export const NIO_ORGANIZATION_TYPE_LABELS = {
+  employer: 'Employer',
+  tpa: 'Third Party Administrator',
+  'medical-clearance': 'Medical Clearance Organization',
+} as const;
+
+export const nioOrganizationTypeLabel = ({ employer, organizationType }: NonInsuranceOrganizationItem): string => {
+  const type = employer ? 'employer' : organizationType;
+  return type ? NIO_ORGANIZATION_TYPE_LABELS[type] : '';
+};
+
 export interface NonInsuranceOrgForm {
   name: string;
-  employer: boolean;
+  organizationType: keyof typeof NIO_ORGANIZATION_TYPE_LABELS | '';
   address: NioAddressForm;
   notes: string;
   contacts: NioContactForm[];
@@ -70,7 +81,7 @@ export function emptyNioContactForm(): NioContactForm {
   return { name: '', title: '', phone: '', email: '' };
 }
 
-function emptyCoverageForm(): NioCoverageForm {
+export function emptyNioCoverageForm(): NioCoverageForm {
   return {
     enabled: false,
     billingMode: 'direct',
@@ -85,14 +96,14 @@ function emptyCoverageForm(): NioCoverageForm {
 export function emptyNonInsuranceOrgForm(): NonInsuranceOrgForm {
   return {
     name: '',
-    employer: false,
+    organizationType: '',
     address: emptyNioAddressForm(),
     notes: '',
     contacts: [],
     covers: {
-      'workers-comp': emptyCoverageForm(),
-      'occupational-medicine': emptyCoverageForm(),
-      other: emptyCoverageForm(),
+      'workers-comp': emptyNioCoverageForm(),
+      'occupational-medicine': emptyNioCoverageForm(),
+      other: emptyNioCoverageForm(),
     },
   };
 }
@@ -144,7 +155,7 @@ export function nioItemToFormValues(item?: NonInsuranceOrganizationItem | null):
   const form = emptyNonInsuranceOrgForm();
   if (!item) return form;
   form.name = item.name;
-  form.employer = item.employer;
+  form.organizationType = item.employer ? 'employer' : item.organizationType ?? '';
   form.address = addressToForm(item.address);
   form.notes = item.notes ?? '';
   form.contacts = item.contacts.map((contact) => ({
@@ -209,7 +220,10 @@ export function nioFormToInput(form: NonInsuranceOrgForm): CreateNonInsuranceOrg
 
   return {
     name: form.name.trim(),
-    employer: form.employer,
+    employer: form.organizationType === 'employer',
+    ...(form.organizationType && form.organizationType !== 'employer'
+      ? { organizationType: form.organizationType }
+      : {}),
     ...(orgAddress ? { address: orgAddress } : {}),
     ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
     ...(contacts.length ? { contacts } : {}),
@@ -231,21 +245,3 @@ export const NIO_SUBMISSION_MECHANISM_LABELS: Record<NioSubmissionMechanism, str
   fax: 'Fax',
   mail: 'Mail',
 };
-
-export function nioCoverageSummary(coverage: NioCoverageDetail): string {
-  const parts: string[] = [];
-  if (coverage.category === 'workers-comp') {
-    if (coverage.billingMode === 'insurance') {
-      parts.push('Bill Insurance');
-      const payerLabel = coverage.payer?.name || coverage.payer?.payerId;
-      if (payerLabel) parts.push(payerLabel);
-    } else {
-      parts.push('Bill Directly');
-    }
-  } else if (coverage.category === 'other' && coverage.name) {
-    parts.push(coverage.name);
-  }
-  const mechanism = coverage.submission?.preferredMechanism;
-  if (mechanism) parts.push(`prefers ${NIO_SUBMISSION_MECHANISM_LABELS[mechanism]}`);
-  return parts.join(' · ') || 'Covered';
-}

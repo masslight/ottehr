@@ -1,4 +1,5 @@
 import {
+  Box,
   Button,
   Checkbox,
   Dialog,
@@ -10,22 +11,15 @@ import {
   FormGroup,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import { ChangeEvent, FC, useEffect, useState } from 'react';
+import { MOCK_USER } from '../constants/mockUser';
 import { PERMISSION_DENIED_COLOR, PERMISSION_GRANTED_COLOR, PERMISSION_ICONS } from '../constants/permissionIcons';
-import { NO_PERMISSIONS, OrgUser, OrgUserPermissions, PERMISSION_LABELS, PermissionKey } from '../state/users.store';
+import { NO_PERMISSIONS, OrgUser, OrgUserDetails, PERMISSION_LABELS, PermissionKey } from '../state/users.store';
 
-interface UserFormState {
-  name: string;
-  title: string;
-  email: string;
-  phone: string;
-  isMobile: boolean;
-  permissions: OrgUserPermissions;
-}
-
-const EMPTY_FORM: UserFormState = {
+const EMPTY_FORM: OrgUserDetails = {
   name: '',
   title: '',
   email: '',
@@ -39,14 +33,26 @@ export const UserDialog: FC<{
   open: boolean;
   user?: OrgUser;
   onClose: () => void;
-  onSubmit: (user: Omit<OrgUser, 'id'>) => void;
-}> = ({ open, user, onClose, onSubmit }) => {
-  const [form, setForm] = useState<UserFormState>(EMPTY_FORM);
+  onSubmit: (user: OrgUserDetails) => void;
+  onSetActive?: (active: boolean) => void;
+}> = ({ open, user, onClose, onSubmit, onSetActive }) => {
+  const [form, setForm] = useState<OrgUserDetails>(EMPTY_FORM);
   const [touched, setTouched] = useState<{ name: boolean; email: boolean }>({ name: false, email: false });
 
   useEffect(() => {
     if (open) {
-      setForm(user ? { ...user } : EMPTY_FORM);
+      setForm(
+        user
+          ? {
+              name: user.name,
+              title: user.title,
+              email: user.email,
+              phone: user.phone,
+              isMobile: user.isMobile,
+              permissions: user.permissions,
+            }
+          : EMPTY_FORM
+      );
       setTouched({ name: false, email: false });
     }
   }, [open, user]);
@@ -63,6 +69,9 @@ export const UserDialog: FC<{
     onSubmit(form);
     onClose();
   };
+
+  // Disabling your own account would lock you out of the portal.
+  const isSelf = user?.id === MOCK_USER.id;
 
   const canSubmit = form.name.trim() !== '' && form.email.trim() !== '';
 
@@ -137,6 +146,23 @@ export const UserDialog: FC<{
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
+        {user && onSetActive && (
+          <Tooltip title={isSelf ? 'You cannot disable your own account' : ''}>
+            <span>
+              <Button
+                color={user.active ? 'error' : 'primary'}
+                disabled={isSelf}
+                onClick={() => {
+                  onSetActive(!user.active);
+                  onClose();
+                }}
+              >
+                {user.active ? 'Disable User' : 'Enable User'}
+              </Button>
+            </span>
+          </Tooltip>
+        )}
+        <Box sx={{ flexGrow: 1 }} />
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="contained" disabled={!canSubmit} onClick={handleSubmit}>
           {user ? 'Save Changes' : 'Send Invite'}

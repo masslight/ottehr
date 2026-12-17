@@ -38,7 +38,7 @@ export const expressLambda = async (
   }
 };
 
-const secrets: Record<string, string> = {};
+export const secrets: Record<string, string> = {};
 
 function populateSecrets({ pathToSecretsFile }: { pathToSecretsFile: string }): void {
   console.log('Populating secrets from', pathToSecretsFile);

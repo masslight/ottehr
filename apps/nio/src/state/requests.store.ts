@@ -1,16 +1,32 @@
 import { DateTime } from 'luxon';
 import { create } from 'zustand';
+import { CoverageKey } from './billing.store';
 
 export const VISIT_TYPE_LABELS = {
   'pre-employment': 'Pre-Employment',
   periodic: 'Periodic',
   random: 'Random',
   'reasonable-suspicion': 'Reasonable Suspicion',
-  'workers-comp': 'Workers Comp',
+  'workers-comp': 'Workers Compensation',
   'post-injury': 'Post-Injury',
+  'medical-clearance': 'Medical Clearance',
+  other: 'Other',
 } as const;
 
 export type VisitType = keyof typeof VISIT_TYPE_LABELS;
+
+// The service category each visit type belongs to; a visit type can only be requested
+// while the organization provides its category (Billing settings).
+export const VISIT_TYPE_COVERAGE: Record<VisitType, CoverageKey> = {
+  'pre-employment': 'occMedCoverage',
+  periodic: 'occMedCoverage',
+  random: 'occMedCoverage',
+  'reasonable-suspicion': 'occMedCoverage',
+  'workers-comp': 'workersCompCoverage',
+  'post-injury': 'occMedCoverage',
+  'medical-clearance': 'medicalClearanceCoverage',
+  other: 'otherCoverage',
+};
 
 export const REQUEST_STATUS_LABELS = {
   draft: 'Draft',
@@ -55,6 +71,23 @@ const daysFromNow = (days: number): string => DateTime.now().plus({ days }).toIS
 // Mock visit requests until the prototype talks to the backend; dates are relative
 // to today so the status mix stays demo-ready.
 const DEFAULT_REQUESTS: VisitRequest[] = [
+  {
+    id: 'req-1013',
+    employeeName: 'Ruth Castillo',
+    employeeDob: '1989-04-11',
+    employeeNumber: 'HH-1031',
+    phone: '(512) 555-0226',
+    email: 'ruth.castillo@hornsandhooves.com',
+    visitType: 'medical-clearance',
+    locationId: 'austin-north',
+    requestDate: daysFromNow(-1),
+    dueDate: daysFromNow(14),
+    status: 'requested',
+    protocolIds: [],
+    serviceIds: ['respirator-fit-test', 'spirometry'],
+    notes: 'Needs medical clearance before respirator use.',
+    documents: [],
+  },
   {
     id: 'req-1012',
     employeeName: 'Tess Hollings',

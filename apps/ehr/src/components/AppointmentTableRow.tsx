@@ -30,6 +30,7 @@ import {
   getInPersonVisitDetailsUrl,
 } from 'src/features/visits/in-person/routing/helpers';
 import { ROUTER_PATH } from 'src/features/visits/in-person/routing/routesInPerson';
+import { useFillBookedRequest } from 'src/features/visits/requested/useArriveRequestedVisit';
 import { VitalsIconTooltip } from 'src/features/visits/shared/components/VitalsIconTooltip';
 import { otherColors } from 'src/themes/ottehr/colors';
 import { updateAppointmentRoom } from 'utils/lib/fhir/appointments';
@@ -189,6 +190,7 @@ export default function AppointmentTableRow({
   employeesLoading,
 }: AppointmentTableRowProps): ReactElement | null {
   const { oystehr, oystehrZambda } = useApiClients();
+  const fillBookedRequest = useFillBookedRequest();
   const apiClient = useOystehrAPIClient();
   const { phonesByLocationName } = useSupportPhonesMap();
   const resolveServiceCategoryAbbr = useServiceCategoryAbbreviationResolver();
@@ -254,6 +256,7 @@ export default function AppointmentTableRow({
     }
     setArrivedStatusSaving(true);
     await checkInPatient(oystehr, appointment.id, appointment.encounterId, user);
+    await fillBookedRequest(appointment.id, appointment.encounterId);
     setArrivedStatusSaving(false);
     await updateAppointments();
   };

@@ -26,11 +26,13 @@ import { DateTime } from 'luxon';
 import { ChangeEvent, FC, ReactElement, ReactNode, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { RequestStatusChip } from '../components/RequestStatusChip';
+import { useBillingStore } from '../state/billing.store';
 import { CLINIC_LOCATIONS } from '../state/invoices.store';
 import {
   formatRequestDate,
   RequestDocument,
   useRequestsStore,
+  VISIT_TYPE_COVERAGE,
   VISIT_TYPE_LABELS,
   VisitRequest,
   VisitType,
@@ -78,6 +80,7 @@ export default function RequestDetail(): ReactElement {
   const { requests, addRequest, updateRequest } = useRequestsStore();
   const protocols = useServicesStore((state) => state.protocols);
   const enabledServiceIds = useServicesStore((state) => state.enabledServiceIds);
+  const billing = useBillingStore();
 
   const existing = isNew ? undefined : requests.find((candidate) => candidate.id === id);
   const [form, setForm] = useState<RequestForm>(() => (existing ? { ...existing } : emptyDraft()));
@@ -90,6 +93,13 @@ export default function RequestDetail(): ReactElement {
   const editable = status === 'draft';
   const isPreEmployment = form.visitType === 'pre-employment';
 
+  const isOffered = (type: VisitType): boolean => billing[VISIT_TYPE_COVERAGE[type]].offered;
+  // A draft can outlive its category: keep showing its visit type, but don't let it publish.
+  const visitTypeUnavailable = editable && form.visitType !== '' && !isOffered(form.visitType);
+  const visitTypeOptions = (Object.keys(VISIT_TYPE_LABELS) as VisitType[]).filter(
+    (type) => isOffered(type) || type === form.visitType
+  );
+
   const filled = (value: string): boolean => value.trim() !== '';
   const canPublish =
     filled(form.employeeName) &&
@@ -97,6 +107,7 @@ export default function RequestDetail(): ReactElement {
     filled(form.email) &&
     filled(form.employeeDob) &&
     form.visitType !== '' &&
+    !visitTypeUnavailable &&
     filled(form.dueDate) &&
     form.protocolIds.length + form.serviceIds.length > 0;
 
@@ -314,10 +325,12 @@ export default function RequestDetail(): ReactElement {
               value={form.visitType}
               onChange={(event) => setForm((prev) => ({ ...prev, visitType: event.target.value as VisitType }))}
               required
+              error={visitTypeUnavailable}
+              helperText={visitTypeUnavailable ? 'Your organization no longer provides this type of visit' : undefined}
               disabled={!editable}
               fullWidth
             >
-              {(Object.keys(VISIT_TYPE_LABELS) as VisitType[]).map((type) => (
+              {visitTypeOptions.map((type) => (
                 <MenuItem key={type} value={type}>
                   {VISIT_TYPE_LABELS[type]}
                 </MenuItem>

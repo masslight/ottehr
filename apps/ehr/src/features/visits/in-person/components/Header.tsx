@@ -40,6 +40,7 @@ import { FLAGGED_REASON_FOR_VISIT_TOOLTIP, FLAGGED_REASONS_FOR_VISIT } from 'src
 import { useSendDocuments } from 'src/features/send-documents/hooks/useSendDocuments';
 import { SendDocumentsDialog } from 'src/features/send-documents/ui/SendDocumentsDialog';
 import { CreateTaskDialog } from 'src/features/tasks/components/CreateTaskDialog';
+import { VisitRequestChip } from 'src/features/visits/requested/VisitRequestChip';
 import { useGetPatientCoverages } from 'src/hooks/useGetPatient';
 import { useServiceCategoryAbbreviationResolver } from 'src/hooks/useServiceCategoryAbbreviation';
 import { useFindApplicableFeeScheduleQuery } from 'src/rcm/state/fee-schedules/fee-schedule.queries';
@@ -743,6 +744,7 @@ export const Header = (): JSX.Element => {
                       </Stack>
                     </Popover>
                   </Grid>
+                  <VisitRequestChip encounterId={encounter?.id} />
                   {!isFollowup && rooms && rooms.length > 0 && (
                     <Grid item>
                       <Stack direction="row" spacing={1} alignItems="center">

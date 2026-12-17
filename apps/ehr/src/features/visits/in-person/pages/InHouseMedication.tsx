@@ -3,9 +3,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsInlineFlow } from 'src/components/InlineFlow';
 import { dataTestIds } from '../../../../constants/data-test-ids';
+import { RequestedItemsCard } from '../../requested/RequestedItemsCard';
 import { Loader } from '../../shared/components/Loader';
 import { PageTitle } from '../../shared/components/PageTitle';
 import { useGetAppointmentAccessibility } from '../../shared/hooks/useGetAppointmentAccessibility';
+import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
 import { MarTable } from '../components/medication-administration/mar/MarTable';
 import { MedicationList } from '../components/medication-administration/medication-details/MedicationList';
 import { MedicationHistoryList } from '../components/medication-administration/medication-history/MedicationHistoryList';
@@ -41,6 +43,7 @@ interface InHouseMedicationProps {
 export const InHouseMedication: React.FC<InHouseMedicationProps> = ({ tab, onTabChange, onOrderNew, onEditOrder }) => {
   const { id: appointmentId } = useParams();
   const { medications } = useMedicationAPI();
+  const { encounter } = useAppointmentData();
   const navigate = useNavigate();
   const tabContentRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -134,6 +137,7 @@ export const InHouseMedication: React.FC<InHouseMedicationProps> = ({ tab, onTab
           {!isReadOnly && <OrderButton dataTestId={dataTestIds.inHouseMedicationsPage.orderButton} />}
         </Box>
       )}
+      <RequestedItemsCard encounterId={encounter?.id} type="medications" />
       <MedicationHistoryList />
 
       <Box ref={tabContentRef}>

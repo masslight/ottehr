@@ -21,7 +21,12 @@ export interface OrgUser {
   isMobile: boolean;
   email: string;
   permissions: OrgUserPermissions;
+  // Disabled users keep their record but can no longer access the portal.
+  active: boolean;
 }
+
+// What the invite / edit form collects; status is changed separately.
+export type OrgUserDetails = Omit<OrgUser, 'id' | 'active'>;
 
 export const NO_PERMISSIONS: OrgUserPermissions = {
   manageOrg: false,
@@ -34,8 +39,9 @@ export const NO_PERMISSIONS: OrgUserPermissions = {
 
 interface UsersState {
   users: OrgUser[];
-  addUser: (user: Omit<OrgUser, 'id'>) => void;
-  updateUser: (id: string, updates: Omit<OrgUser, 'id'>) => void;
+  addUser: (user: OrgUserDetails) => void;
+  updateUser: (id: string, updates: OrgUserDetails) => void;
+  setUserActive: (id: string, active: boolean) => void;
 }
 
 // Prototype-only store: seeded with mock data, edits live for the session.
@@ -56,6 +62,7 @@ export const useUsersStore = create<UsersState>()((set) => ({
         reviewVisits: true,
         requestVisits: true,
       },
+      active: true,
     },
     {
       id: 'user-dana-whitfield',
@@ -65,6 +72,7 @@ export const useUsersStore = create<UsersState>()((set) => ({
       isMobile: false,
       email: 'dana.whitfield@hornsandhooves.com',
       permissions: { ...NO_PERMISSIONS, manageUsers: true, payInvoices: true },
+      active: true,
     },
     {
       id: 'user-miguel-ortega',
@@ -74,9 +82,22 @@ export const useUsersStore = create<UsersState>()((set) => ({
       isMobile: true,
       email: 'miguel.ortega@hornsandhooves.com',
       permissions: { ...NO_PERMISSIONS, reviewVisits: true, requestVisits: true },
+      active: true,
+    },
+    {
+      id: 'user-carla-benson',
+      name: 'Carla Benson',
+      title: 'HR Coordinator',
+      phone: '(512) 555-0167',
+      isMobile: true,
+      email: 'carla.benson@hornsandhooves.com',
+      permissions: { ...NO_PERMISSIONS, reviewVisits: true, requestVisits: true },
+      active: false,
     },
   ],
-  addUser: (user) => set((state) => ({ users: [...state.users, { ...user, id: crypto.randomUUID() }] })),
+  addUser: (user) => set((state) => ({ users: [...state.users, { ...user, id: crypto.randomUUID(), active: true }] })),
   updateUser: (id, updates) =>
-    set((state) => ({ users: state.users.map((user) => (user.id === id ? { ...updates, id } : user)) })),
+    set((state) => ({ users: state.users.map((user) => (user.id === id ? { ...user, ...updates } : user)) })),
+  setUserActive: (id, active) =>
+    set((state) => ({ users: state.users.map((user) => (user.id === id ? { ...user, active } : user)) })),
 }));

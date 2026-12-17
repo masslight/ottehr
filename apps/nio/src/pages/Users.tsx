@@ -2,7 +2,9 @@ import { Add as AddIcon } from '@mui/icons-material';
 import {
   Box,
   Button,
+  Chip,
   Container,
+  MenuItem,
   Paper,
   Stack,
   Table,
@@ -11,11 +13,13 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { ReactElement, useState } from 'react';
 import { GenericToolTip } from '../components/GenericToolTip';
+import { PermissionList } from '../components/PermissionList';
 import { UserDialog } from '../components/UserDialog';
 import { MOCK_USER } from '../constants/mockUser';
 import { PERMISSION_DENIED_COLOR, PERMISSION_GRANTED_COLOR, PERMISSION_ICONS } from '../constants/permissionIcons';
@@ -65,23 +69,25 @@ const PermissionIcons = ({ user }: { user: OrgUser }): ReactElement => (
 const PermissionsToolTipContent = ({ user }: { user: OrgUser }): ReactElement => (
   <Box sx={{ margin: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
     <Typography sx={{ fontWeight: 600 }}>Permissions</Typography>
-    {(Object.keys(PERMISSION_LABELS) as PermissionKey[]).map((key) => {
-      const Icon = PERMISSION_ICONS[key];
-      const granted = user.permissions[key];
-      return (
-        <Box key={key} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-          <Icon sx={{ marginRight: 0.75, color: granted ? PERMISSION_GRANTED_COLOR : PERMISSION_DENIED_COLOR }} />
-          <Typography sx={granted ? {} : { color: '#78909C' }}>{PERMISSION_LABELS[key]}</Typography>
-        </Box>
-      );
-    })}
+    <PermissionList permissions={user.permissions} />
   </Box>
 );
 
+type StatusFilter = 'active' | 'disabled' | 'all';
+
+const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
+  active: 'Active',
+  disabled: 'Disabled',
+  all: 'All',
+};
+
 export default function Users(): ReactElement {
-  const { users, addUser, updateUser } = useUsersStore();
+  const { users, addUser, updateUser, setUserActive } = useUsersStore();
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editUser, setEditUser] = useState<OrgUser | undefined>(undefined);
+
+  const visibleUsers = users.filter((user) => statusFilter === 'all' || user.active === (statusFilter === 'active'));
 
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
@@ -93,6 +99,20 @@ export default function Users(): ReactElement {
           Invite
         </Button>
       </Stack>
+      <TextField
+        select
+        label="Status"
+        value={statusFilter}
+        onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+        size="small"
+        sx={{ mb: 2, width: 200 }}
+      >
+        {(Object.keys(STATUS_FILTER_LABELS) as StatusFilter[]).map((status) => (
+          <MenuItem key={status} value={status}>
+            {STATUS_FILTER_LABELS[status]}
+          </MenuItem>
+        ))}
+      </TextField>
       <TableContainer component={Paper}>
         <Table>
           <TableHead>
@@ -102,10 +122,11 @@ export default function Users(): ReactElement {
               <TableCell>Phone</TableCell>
               <TableCell>Email</TableCell>
               <TableCell>Permissions</TableCell>
+              <TableCell>Status</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {users.map((user) => (
+            {visibleUsers.map((user) => (
               <GenericToolTip key={user.id} title={<PermissionsToolTipContent user={user} />} customWidth={340}>
                 <TableRow hover onClick={() => setEditUser(user)} sx={{ cursor: 'pointer' }}>
                   <TableCell sx={{ fontWeight: 500 }}>
@@ -127,9 +148,23 @@ export default function Users(): ReactElement {
                   <TableCell>
                     <PermissionIcons user={user} />
                   </TableCell>
+                  <TableCell>
+                    <Chip
+                      label={user.active ? 'Active' : 'Disabled'}
+                      size="small"
+                      color={user.active ? 'success' : 'default'}
+                    />
+                  </TableCell>
                 </TableRow>
               </GenericToolTip>
             ))}
+            {visibleUsers.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ color: 'text.secondary', py: 4 }}>
+                  No {statusFilter === 'all' ? '' : `${statusFilter} `}users
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
       </TableContainer>
@@ -139,6 +174,7 @@ export default function Users(): ReactElement {
         user={editUser}
         onClose={() => setEditUser(undefined)}
         onSubmit={(updates) => editUser && updateUser(editUser.id, updates)}
+        onSetActive={(active) => editUser && setUserActive(editUser.id, active)}
       />
     </Container>
   );

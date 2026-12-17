@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import { LOCAL_ZAMBDA_API_URL_ENV } from 'utils/lib/helpers/zambda-api-url-override';
 import billingZambdasSpec from '../../../../config/billing-app-core/zambdas.json';
 import zambdasSpec from '../../../../config/oystehr-core/zambdas.json';
+import { registerExampleRequestRoutes } from './exampleRequests';
 import { expressLambda } from './utils';
 
 const app = express();
@@ -43,6 +44,7 @@ function registerRoutes(): void {
 
 // Register routes immediately (will be called by tests or when server starts)
 registerRoutes();
+registerExampleRequestRoutes(app, `${ZAMBDA_API_PATH}/prototype/requests`);
 
 // Zambdas run here call other zambdas through the Oystehr clients, which read this to call this
 // server instead of the deployed project.

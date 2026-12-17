@@ -7,9 +7,10 @@ import { emptyNioContactForm } from '../../constants/nonInsuranceOrg';
 import { EmailInput } from '../input/EmailInput';
 import { PhoneInput } from '../input/PhoneInput';
 
-export function ContactsPanel(): ReactElement {
+// `name` is the form path of the contacts array.
+export function ContactsPanel({ name }: { name: string }): ReactElement {
   const { control } = useFormContext();
-  const { fields, append, remove } = useFieldArray({ control, name: 'contacts' });
+  const { fields, append, remove } = useFieldArray({ control, name });
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -37,7 +38,7 @@ export function ContactsPanel(): ReactElement {
             </IconButton>
           </Box>
           <Controller
-            name={`contacts.${index}.name`}
+            name={`${name}.${index}.name`}
             control={control}
             rules={{ required: REQUIRED_FIELD_ERROR_MESSAGE }}
             render={({ field: nameField, fieldState: { error } }) => (
@@ -53,7 +54,7 @@ export function ContactsPanel(): ReactElement {
             )}
           />
           <Controller
-            name={`contacts.${index}.title`}
+            name={`${name}.${index}.title`}
             control={control}
             render={({ field: titleField }) => (
               <TextField
@@ -65,8 +66,8 @@ export function ContactsPanel(): ReactElement {
               />
             )}
           />
-          <PhoneInput name={`contacts.${index}.phone`} label="Phone" />
-          <EmailInput name={`contacts.${index}.email`} label="Email" />
+          <PhoneInput name={`${name}.${index}.phone`} label="Phone" />
+          <EmailInput name={`${name}.${index}.email`} label="Email" />
         </Paper>
       ))}
     </Box>

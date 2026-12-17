@@ -3,6 +3,7 @@ import { HTMLAttributes, ReactElement, ReactNode, Ref, SyntheticEvent, useEffect
 import { searchBillingNonInsuranceOrgs } from '../api/api';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
+import { searchNioDirectory } from './nio/nioDirectory';
 
 // Searchable non-insurance organization picker backed by the NIO directory
 // (search-billing-non-insurance-orgs). It displays the organization's name but stores its
@@ -26,6 +27,8 @@ interface NioSelectProps {
   // Offer only active organizations — claim editing picks a payer to bill, while the rule builder
   // and the claims-list filter search the whole directory.
   activeOnly?: boolean;
+  // Offer only third party administrators, the prototype's examples included.
+  tpaOnly?: boolean;
   required?: boolean;
   // Validation display + react-hook-form focus ref, for use inside Controller-registered forms.
   error?: boolean;
@@ -42,13 +45,15 @@ const optionLabel = (o: NioOption): string => o.name || o.id;
 function useNioSearch(
   value: string | string[] | null | undefined,
   initialOptions?: NioOption[],
-  activeOnly?: boolean
+  activeOnly?: boolean,
+  tpaOnly?: boolean
 ): {
   options: NioOption[];
   known: Record<string, NioOption>;
   search: (query?: string) => void;
 } {
   const { oystehrZambda } = useApiClients();
+  const searchOrganizations = tpaOnly ? searchNioDirectory : searchBillingNonInsuranceOrgs;
   const { debounce } = useDebounce(300);
   const [options, setOptions] = useState<NioOption[]>([]);
   const [known, setKnown] = useState<Record<string, NioOption>>(() =>
@@ -64,19 +69,22 @@ function useNioSearch(
     for (const id of stored) {
       if (!id || known[id] || attempted.current.has(id)) continue;
       attempted.current.add(id);
-      searchBillingNonInsuranceOrgs(oystehrZambda, { nioId: id })
+      searchOrganizations(oystehrZambda, { nioId: id })
         .then((res) => {
           const match = (res.organizations ?? []).find((org) => org.id === id);
           if (match) setKnown((prev) => ({ ...prev, [match.id]: { id: match.id, name: match.name } }));
         })
         .catch(() => undefined);
     }
-  }, [value, known, oystehrZambda]);
+  }, [value, known, oystehrZambda, searchOrganizations]);
 
   const runSearch = async (query?: string): Promise<void> => {
     if (!oystehrZambda) return;
     try {
-      const res = await searchBillingNonInsuranceOrgs(oystehrZambda, query ? { name: query } : {});
+      const res = await searchOrganizations(oystehrZambda, {
+        ...(query ? { name: query } : {}),
+        ...(tpaOnly ? { tpa: true } : {}),
+      });
       const orgs = (res.organizations ?? [])
         .filter((org) => !activeOnly || org.active)
         .map(({ id, name }) => ({ id, name }));
@@ -105,12 +113,13 @@ export function NioSelect({
   label = 'Non-insurance organization',
   initialOptions,
   activeOnly,
+  tpaOnly,
   required,
   error,
   helperText,
   inputRef,
 }: NioSelectProps): ReactElement {
-  const { options, known, search } = useNioSearch(value, initialOptions, activeOnly);
+  const { options, known, search } = useNioSearch(value, initialOptions, activeOnly, tpaOnly);
 
   // Props shared by the single- and multi-select variants. Callbacks are typed with their own
   // (narrower) signatures so the object is assignable to both Autocomplete generic instantiations.

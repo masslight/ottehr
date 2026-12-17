@@ -9,6 +9,11 @@ import { CompleteConfiguration } from 'src/components/CompleteConfiguration';
 import { DeleteIconButton } from 'src/components/DeleteIconButton';
 import { CPT_TOOLTIP_PROPS, TooltipWrapper } from 'src/components/WithTooltip';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import {
+  formatServiceAmount,
+  getRequestedServices,
+  useVisitRequest,
+} from 'src/features/visits/requested/requestedVisits';
 import { chartSectionQueryKey } from 'src/features/visits/shared/hooks/chartSectionCache';
 import { useDebounce } from 'src/shared/hooks/useDebounce';
 import { makeCptCodeDisplay } from 'utils/lib/fhir/helpers';
@@ -218,6 +223,8 @@ export const BillingCodesContainer: FC<BillingCodesContainerProps> = ({
   const { chartData, setPartialChartData } = useChartData();
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
   const cptCodes = chartData?.cptCodes || [];
+  const visitRequest = useVisitRequest(encounter?.id);
+  const requestedServices = visitRequest ? getRequestedServices(visitRequest.request) : [];
   const emCode = Array.isArray(chartData?.emCode) ? null : chartData?.emCode;
 
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
@@ -408,26 +415,35 @@ export const BillingCodesContainer: FC<BillingCodesContainerProps> = ({
             data={cptCodes}
             dataTestId={dataTestIds.billingContainer.container}
             getKey={(value, index) => value.resourceId || index}
-            renderItem={(value) => (
-              <Box>
-                <Typography data-testid={dataTestIds.billingContainer.cptCodeEntry(value.code)}>
-                  {makeCptCodeDisplay(value)}
-                </Typography>
-                {(value.ndcCode || value.dose != null || value.billableUnits != null) && (
-                  <Typography variant="body2" color="textSecondary">
-                    {[
-                      value.ndcCode ? `NDC: ${value.ndcCode}` : undefined,
-                      value.dose != null
-                        ? `Dose: ${value.dose}${value.doseUnits ? ` ${value.doseUnits}` : ''}`
-                        : undefined,
-                      `Billable Units: ${value.billableUnits ?? 1}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' • ')}
+            renderItem={(value) => {
+              const requested = requestedServices.find((service) => service.code === value.code);
+              return (
+                <Box>
+                  <Typography data-testid={dataTestIds.billingContainer.cptCodeEntry(value.code)}>
+                    {makeCptCodeDisplay(value)}
                   </Typography>
-                )}
-              </Box>
-            )}
+                  {(value.ndcCode || value.dose != null || value.billableUnits != null) && (
+                    <Typography variant="body2" color="textSecondary">
+                      {[
+                        value.ndcCode ? `NDC: ${value.ndcCode}` : undefined,
+                        value.dose != null
+                          ? `Dose: ${value.dose}${value.doseUnits ? ` ${value.doseUnits}` : ''}`
+                          : undefined,
+                        `Billable Units: ${value.billableUnits ?? 1}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </Typography>
+                  )}
+                  {requested && (
+                    <Typography variant="body2" color="textSecondary">
+                      {`Charge master: ${formatServiceAmount(requested.amount)} • Requested by ${visitRequest?.request
+                        .organizationName}`}
+                    </Typography>
+                  )}
+                </Box>
+              );
+            }}
             renderActions={
               isReadOnly
                 ? undefined

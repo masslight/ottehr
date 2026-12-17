@@ -1,15 +1,31 @@
+import { EXAMPLE_TPAS } from 'utils/lib/types/data/billing/example-tpas';
 import { create } from 'zustand';
 
-export type PayerKind = 'employer' | 'insurance' | 'tpa';
+export type PayerKind = 'organization' | 'insurance' | 'tpa' | 'patient';
 export type DeliveryMethod = 'electronic' | 'fax' | 'mail';
 
+// Marks a TPA that is not in the list and was entered by the organization.
+export const CUSTOM_TPA_ID = 'custom';
+
+export interface CustomTpa {
+  name: string;
+  contactName: string; // optional
+  phone: string; // optional
+  address: string; // optional
+}
+
+const EMPTY_CUSTOM_TPA: CustomTpa = { name: '', contactName: '', phone: '', address: '' };
+
 export interface CoverageConfig {
+  // Whether the organization provides this category of services at all.
+  offered: boolean;
   payerKind: PayerKind;
   insuranceId: string; // when payerKind === 'insurance'
-  tpaId: string; // when payerKind === 'tpa'
-  // Employer coverage always delivers electronically (configured in Invoice Delivery).
+  tpaId: string; // when payerKind === 'tpa'; CUSTOM_TPA_ID when entered by hand
+  customTpa: CustomTpa; // when tpaId === CUSTOM_TPA_ID
+  // Organization coverage always delivers electronically (configured in Invoice Delivery).
   deliveryMethod: DeliveryMethod;
-  deliveryContact: string; // email / fax number / mailing address for non-employer payers
+  deliveryContact: string; // email / fax number / mailing address for TPA payers
 }
 
 export interface InsurancePayer {
@@ -34,17 +50,8 @@ export const INSURANCE_PAYERS: InsurancePayer[] = [
   { id: 'ins-employers', name: 'EMPLOYERS Insurance Group', payerId: 'EIG01' },
 ];
 
-export interface TpaOrganization {
-  id: string;
-  name: string;
-}
-
-// Mock of the localized non-insurance organizations usable as TPAs (excludes the employer).
-export const TPA_ORGANIZATIONS: TpaOrganization[] = [
-  { id: 'tpa-corvel', name: 'CorVel Corporation' },
-  { id: 'tpa-sedgwick', name: 'Sedgwick Claims Management Services' },
-  { id: 'tpa-gallagher', name: 'Gallagher Bassett Services' },
-];
+// The same example TPAs the billing and clinical apps list.
+export const TPA_ORGANIZATIONS = EXAMPLE_TPAS;
 
 export interface CardPaymentMethod {
   id: string;
@@ -72,7 +79,10 @@ export const paymentMethodLabel = (method: PaymentMethod): string =>
     ? `Card •••• ${lastFour(method.number)} (exp ${method.exp})`
     : `Bank account •••• ${lastFour(method.account)}`;
 
-export interface BillingSettings {
+export type CoverageKey = 'workersCompCoverage' | 'occMedCoverage' | 'medicalClearanceCoverage' | 'otherCoverage';
+
+// Who pays for each service category and how they receive invoices.
+export interface BillingSettings extends Record<CoverageKey, CoverageConfig> {
   // Automatically pay invoices on their due date using the default payment method.
   autoPayEnabled: boolean;
   // Electronic delivery is mandatory.
@@ -87,10 +97,6 @@ export interface BillingSettings {
   mailCity: string;
   mailState: string;
   mailZip: string;
-  // Who pays for each service category and how they receive invoices.
-  workersCompCoverage: CoverageConfig;
-  occMedCoverage: CoverageConfig;
-  otherCoverage: CoverageConfig;
 }
 
 interface BillingState extends BillingSettings {
@@ -118,24 +124,39 @@ export const useBillingStore = create<BillingState>()((set) => ({
   mailState: 'TX',
   mailZip: '78745',
   workersCompCoverage: {
+    offered: true,
     payerKind: 'insurance',
     insuranceId: 'ins-texas-mutual',
     tpaId: '',
+    customTpa: EMPTY_CUSTOM_TPA,
     // Insurance coverage submits claims — no invoicing; delivery fields are unused.
     deliveryMethod: 'electronic',
     deliveryContact: '',
   },
   occMedCoverage: {
-    payerKind: 'employer',
+    offered: true,
+    payerKind: 'organization',
     insuranceId: '',
     tpaId: '',
+    customTpa: EMPTY_CUSTOM_TPA,
+    deliveryMethod: 'electronic',
+    deliveryContact: '',
+  },
+  medicalClearanceCoverage: {
+    offered: true,
+    payerKind: 'organization',
+    insuranceId: '',
+    tpaId: '',
+    customTpa: EMPTY_CUSTOM_TPA,
     deliveryMethod: 'electronic',
     deliveryContact: '',
   },
   otherCoverage: {
-    payerKind: 'employer',
+    offered: true,
+    payerKind: 'organization',
     insuranceId: '',
     tpaId: '',
+    customTpa: EMPTY_CUSTOM_TPA,
     deliveryMethod: 'electronic',
     deliveryContact: '',
   },

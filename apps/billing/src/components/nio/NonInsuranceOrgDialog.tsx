@@ -14,19 +14,21 @@ import { ReactElement, useEffect, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { createBillingNonInsuranceOrg } from '../../api/api';
-import { emptyNonInsuranceOrgForm, nioFormToInput, NonInsuranceOrgForm } from '../../constants/nonInsuranceOrg';
+import { nioFormToInput } from '../../constants/nonInsuranceOrg';
 import { useApiClients } from '../../hooks/useAppClients';
-import { NonInsuranceOrgFormFields } from './NonInsuranceOrgFormFields';
+import { useNioPortalStore } from './nioPortalStore';
+import { emptyNioProfileForm, NioProfileFields, NioProfileForm } from './NioProfileFields';
 
 interface NonInsuranceOrgDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (nioId: string) => void;
 }
 
 export function NonInsuranceOrgDialog({ open, onClose, onCreated }: NonInsuranceOrgDialogProps): ReactElement {
   const { oystehrZambda } = useApiClients();
-  const methods = useForm<NonInsuranceOrgForm>({ defaultValues: emptyNonInsuranceOrgForm() });
+  const updateSettings = useNioPortalStore((state) => state.update);
+  const methods = useForm<NioProfileForm>({ defaultValues: emptyNioProfileForm() });
   const {
     handleSubmit,
     reset,
@@ -38,17 +40,18 @@ export function NonInsuranceOrgDialog({ open, onClose, onCreated }: NonInsurance
   useEffect(() => {
     if (!open) return;
     setError(null);
-    reset(emptyNonInsuranceOrgForm());
+    reset(emptyNioProfileForm());
   }, [open, reset]);
 
-  const handleSave = async (data: NonInsuranceOrgForm): Promise<void> => {
+  const handleSave = async (data: NioProfileForm): Promise<void> => {
     if (!oystehrZambda) return;
     setError(null);
     try {
-      const result = await createBillingNonInsuranceOrg(oystehrZambda, nioFormToInput(data));
+      const result = await createBillingNonInsuranceOrg(oystehrZambda, nioFormToInput(data.organization));
       if (!result.id) throw new Error('Non-insurance organization was not created');
-      onCreated();
+      updateSettings(result.id, { profile: data.profile });
       onClose();
+      onCreated(result.id);
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to create non-insurance organization' }));
     }
@@ -70,7 +73,7 @@ export function NonInsuranceOrgDialog({ open, onClose, onCreated }: NonInsurance
         )}
         <FormProvider {...methods}>
           <Box sx={{ mt: 1 }}>
-            <NonInsuranceOrgFormFields />
+            <NioProfileFields />
           </Box>
         </FormProvider>
       </DialogContent>

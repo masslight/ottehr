@@ -1,4 +1,9 @@
-import { Add as AddIcon, ArrowBack as ArrowBackIcon, Search as SearchIcon } from '@mui/icons-material';
+import {
+  Add as AddIcon,
+  ArrowBack as ArrowBackIcon,
+  Edit as EditIcon,
+  Search as SearchIcon,
+} from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -8,16 +13,17 @@ import {
   NIO_COVERAGE_CATEGORY_LABELS,
   NonInsuranceOrganizationItem,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { deleteBillingNonInsuranceOrg, searchBillingNonInsuranceOrgs } from '../api/api';
 import { BillingDataTable } from '../components/BillingDataTable';
-import { NonInsuranceOrgDetailSection } from '../components/nio/NonInsuranceOrgDetailSection';
+import { deleteNio, searchNioDirectory } from '../components/nio/nioDirectory';
+import { NioProfileSection } from '../components/nio/NioProfileSection';
+import { NioSettingsTabs } from '../components/nio/NioSettingsTabs';
 import { NonInsuranceOrgDialog } from '../components/nio/NonInsuranceOrgDialog';
-import { formatNioAddress } from '../constants/nonInsuranceOrg';
+import { formatNioAddress, nioOrganizationTypeLabel } from '../constants/nonInsuranceOrg';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
 
 interface NioRow extends NonInsuranceOrganizationItem {
-  employerDisplay: string;
+  typeDisplay: string;
   coversDisplay: string;
   addressDisplay: string;
 }
@@ -25,7 +31,7 @@ interface NioRow extends NonInsuranceOrganizationItem {
 function toRow(item: NonInsuranceOrganizationItem): NioRow {
   return {
     ...item,
-    employerDisplay: item.employer ? 'Yes' : '—',
+    typeDisplay: nioOrganizationTypeLabel(item) || '—',
     coversDisplay: item.covers.map((coverage) => NIO_COVERAGE_CATEGORY_LABELS[coverage.category]).join(', '),
     addressDisplay: formatNioAddress(item.address),
   };
@@ -39,9 +45,9 @@ const columns: DataTableColumn[] = [
     minWidth: 220,
   },
   {
-    field: 'employerDisplay',
-    headerName: 'Employer',
-    width: 110,
+    field: 'typeDisplay',
+    headerName: 'Type',
+    width: 240,
   },
   {
     field: 'coversDisplay',
@@ -76,7 +82,7 @@ export function NonInsuranceOrganizationsList(): ReactElement {
       setLoading(true);
       setError(null);
       try {
-        const data = await searchBillingNonInsuranceOrgs(oystehrZambda, {
+        const data = await searchNioDirectory(oystehrZambda, {
           pageSize: pagination.pageSize,
           offset: pagination.page * pagination.pageSize,
           ...(name ? { name } : {}),
@@ -170,7 +176,7 @@ export function NonInsuranceOrganizationsList(): ReactElement {
       <NonInsuranceOrgDialog
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        onCreated={() => void fetchOrganizations(paginationModel, searchName || undefined)}
+        onCreated={(nioId) => navigate(`/non-insurance-organizations/${nioId}`)}
       />
     </Box>
   );
@@ -181,6 +187,7 @@ export function NonInsuranceOrganizationDetail(): ReactElement {
   const navigate = useNavigate();
   const { oystehrZambda } = useApiClients();
 
+  const [editing, setEditing] = useState(false);
   const [item, setItem] = useState<NonInsuranceOrganizationItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +197,7 @@ export function NonInsuranceOrganizationDetail(): ReactElement {
     setLoading(true);
     setError(null);
     try {
-      const data = await searchBillingNonInsuranceOrgs(oystehrZambda, { nioId: id });
+      const data = await searchNioDirectory(oystehrZambda, { nioId: id });
       setItem((data.organizations ?? [])[0] ?? null);
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to load non-insurance organization' }));
@@ -207,7 +214,7 @@ export function NonInsuranceOrganizationDetail(): ReactElement {
     if (!oystehrZambda || !item) return;
     if (!window.confirm(`Delete non-insurance organization "${item.name}"?`)) return;
     try {
-      await deleteBillingNonInsuranceOrg(oystehrZambda, { nioId: item.id });
+      await deleteNio(oystehrZambda, item.id);
       navigate('/non-insurance-organizations');
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to delete non-insurance organization' }));
@@ -250,11 +257,22 @@ export function NonInsuranceOrganizationDetail(): ReactElement {
           {item.name}
         </Typography>
         <Box sx={{ flexGrow: 1 }} />
-        <Button color="error" onClick={() => void handleDelete()}>
-          Delete
-        </Button>
+        {!editing && (
+          <>
+            <Button startIcon={<EditIcon />} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+            <Button color="error" onClick={() => void handleDelete()}>
+              Delete
+            </Button>
+          </>
+        )}
       </Box>
-      <NonInsuranceOrgDetailSection item={item} onSaved={fetchDetail} />
+      <NioProfileSection item={item} editing={editing} onClose={() => setEditing(false)} onSaved={fetchDetail} />
+      {/* Hidden rather than unmounted while editing, so unsaved changes in the tabs aren't lost. */}
+      <Box sx={{ mt: 3, display: editing ? 'none' : undefined }}>
+        <NioSettingsTabs item={item} onSaved={fetchDetail} />
+      </Box>
     </Box>
   );
 }

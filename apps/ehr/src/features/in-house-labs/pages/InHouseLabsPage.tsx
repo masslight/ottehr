@@ -3,6 +3,7 @@ import React, { useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import ListViewContainer from 'src/features/common/ListViewContainer';
 import { getInHouseLabOrderCreateUrl } from 'src/features/visits/in-person/routing/helpers';
+import { RequestedItemsCard } from 'src/features/visits/requested/RequestedItemsCard';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { dataTestIds } from '../../../constants/data-test-ids';
@@ -74,6 +75,7 @@ export const InHouseLabsPage: React.FC = () => {
             )}
           </Stack>
         </Box>
+        <RequestedItemsCard encounterId={encounterId} type="tests" />
         <InHouseLabsTable
           searchBy={{ searchBy: { field: 'encounterId', value: encounterId } }}
           columns={inHouseLabsColumns}

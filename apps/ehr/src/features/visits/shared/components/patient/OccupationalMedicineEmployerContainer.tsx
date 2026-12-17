@@ -5,6 +5,7 @@ import { useWatch } from 'react-hook-form';
 import { Row } from 'src/components/layout/Row';
 import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
 import { OCCUPATIONAL_MEDICINE_EMPLOYER_FIELD_KEY } from '../../visitEmployer';
+import { EmployerTpaRow } from './EmployerTpaRow';
 import PatientRecordFormField from './PatientRecordFormField';
 import PatientRecordFormSection, { usePatientRecordFormSection } from './PatientRecordFormSection';
 import { SectionSaveButton } from './SectionSaveButton';
@@ -59,6 +60,7 @@ export const OccupationalMedicineEmployerInformationContainer: FC<
           hiddenFormFields={hiddenFields}
           requiredFormFields={requiredFields}
         />
+        <EmployerTpaRow ownerId={appointmentId ?? patientId ?? ''} />
         {employerNotes && (
           <Row label="Employer Notes">
             <Typography sx={{ whiteSpace: 'pre-wrap' }}>{employerNotes}</Typography>

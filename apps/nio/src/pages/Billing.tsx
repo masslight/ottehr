@@ -12,11 +12,13 @@ import {
   Checkbox,
   Chip,
   Container,
+  Divider,
   FormControlLabel,
   IconButton,
   MenuItem,
   Paper,
   Stack,
+  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -26,6 +28,8 @@ import { AddPaymentMethodDialog } from '../components/AddPaymentMethodDialog';
 import {
   BillingSettings,
   CoverageConfig,
+  CUSTOM_TPA_ID,
+  CustomTpa,
   DeliveryMethod,
   INSURANCE_PAYERS,
   InsurancePayer,
@@ -37,13 +41,14 @@ import {
 import { otherColors } from '../themes/ottehr/colors';
 
 const PAYER_KIND_LABELS: Record<PayerKind, string> = {
-  employer: 'Employer',
+  organization: 'Organization Itself',
   insurance: 'Insurance',
   tpa: 'Third Party Administrator',
+  patient: 'Patient',
 };
 
 const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
-  electronic: 'Email (Stripe Invoice)',
+  electronic: 'Electronic Invoice',
   fax: 'Fax',
   mail: 'Mail',
 };
@@ -55,12 +60,17 @@ const DELIVERY_CONTACT_LABELS: Record<DeliveryMethod, string> = {
 };
 
 export const coverageComplete = (coverage: CoverageConfig): boolean => {
+  if (!coverage.offered) {
+    return true;
+  }
   if (coverage.payerKind === 'insurance') {
     // Insurance payers are submitted to as claims — no invoicing to configure.
     return coverage.insuranceId.trim() !== '';
   }
   if (coverage.payerKind === 'tpa') {
-    return coverage.tpaId.trim() !== '' && coverage.deliveryContact.trim() !== '';
+    const tpaIdentified =
+      coverage.tpaId === CUSTOM_TPA_ID ? coverage.customTpa.name.trim() !== '' : coverage.tpaId !== '';
+    return tpaIdentified && coverage.deliveryContact.trim() !== '';
   }
   return true;
 };
@@ -73,25 +83,42 @@ const CoverageSection: FC<{
   payerKinds: PayerKind[];
   onChange: (coverage: CoverageConfig) => void;
 }> = ({ title, coverage, payerKinds, onChange }) => {
+  const setCustomTpaField =
+    (field: keyof CustomTpa) =>
+    (event: ChangeEvent<HTMLInputElement>): void =>
+      onChange({ ...coverage, customTpa: { ...coverage.customTpa, [field]: event.target.value } });
   const selectedInsurance = INSURANCE_PAYERS.find((payer) => payer.id === coverage.insuranceId) ?? null;
   return (
     <Box>
-      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-        {title}
-      </Typography>
-      <Stack spacing={2}>
+      <FormControlLabel
+        control={
+          <Switch
+            size="small"
+            checked={coverage.offered}
+            onChange={(event) => onChange({ ...coverage, offered: event.target.checked })}
+          />
+        }
+        label={title}
+        slotProps={{ typography: { variant: 'subtitle2', color: 'text.secondary' } }}
+        sx={{ ml: -0.5, mb: 1 }}
+      />
+      {!coverage.offered && (
+        <Typography variant="body2" color="text.secondary">
+          Not provided by the organization.
+        </Typography>
+      )}
+      <Stack spacing={2} sx={{ display: coverage.offered ? undefined : 'none' }}>
         <TextField
           select
-          label="Covered By"
+          label="Who Pays for the Visit"
           value={coverage.payerKind}
           onChange={(event) => {
             const payerKind = event.target.value as PayerKind;
             onChange({
               ...coverage,
               payerKind,
-              // Invoices to the employer itself must be delivered electronically;
-              // Invoices to the employer itself must be delivered electronically.
-              deliveryMethod: payerKind === 'employer' ? 'electronic' : coverage.deliveryMethod,
+              // Invoices to the organization itself must be delivered electronically.
+              deliveryMethod: payerKind === 'organization' ? 'electronic' : coverage.deliveryMethod,
             });
           }}
           disabled={payerKinds.length === 1}
@@ -139,22 +166,66 @@ const CoverageSection: FC<{
                 {tpa.name}
               </MenuItem>
             ))}
+            <Divider />
+            <MenuItem value={CUSTOM_TPA_ID}>Enter another organization…</MenuItem>
           </TextField>
         )}
-        {coverage.payerKind === 'insurance' ? (
+        {coverage.payerKind === 'tpa' && coverage.tpaId === CUSTOM_TPA_ID && (
+          <>
+            <TextField
+              label="Organization Name"
+              value={coverage.customTpa.name}
+              onChange={setCustomTpaField('name')}
+              required
+              error={coverage.customTpa.name.trim() === ''}
+              size="small"
+              fullWidth
+            />
+            <Stack direction="row" spacing={2}>
+              <TextField
+                label="Contact Name (optional)"
+                value={coverage.customTpa.contactName}
+                onChange={setCustomTpaField('contactName')}
+                size="small"
+                sx={{ flex: 1 }}
+              />
+              <TextField
+                label="Phone (optional)"
+                value={coverage.customTpa.phone}
+                onChange={setCustomTpaField('phone')}
+                size="small"
+                sx={{ flex: 1 }}
+              />
+            </Stack>
+            <TextField
+              label="Organization Address (optional)"
+              value={coverage.customTpa.address}
+              onChange={setCustomTpaField('address')}
+              size="small"
+              fullWidth
+            />
+          </>
+        )}
+        {coverage.payerKind === 'insurance' && (
           <Typography variant="caption" color="text.secondary">
             Claims are submitted directly to the insurance — no invoicing.
           </Typography>
-        ) : (
+        )}
+        {coverage.payerKind === 'patient' && (
+          <Typography variant="caption" color="text.secondary">
+            The patient pays the clinic directly — your organization is not invoiced.
+          </Typography>
+        )}
+        {(coverage.payerKind === 'organization' || coverage.payerKind === 'tpa') && (
           <TextField
             select
             label="Invoice Delivery"
             value={coverage.deliveryMethod}
             onChange={(event) => onChange({ ...coverage, deliveryMethod: event.target.value as DeliveryMethod })}
-            disabled={coverage.payerKind === 'employer'}
+            disabled={coverage.payerKind === 'organization'}
             helperText={
-              coverage.payerKind === 'employer'
-                ? 'Electronic invoicing is required for the employer — invoices are paid through the portal'
+              coverage.payerKind === 'organization'
+                ? 'Electronic invoicing is required for the organization — invoices are paid through the portal'
                 : undefined
             }
             size="small"
@@ -162,10 +233,7 @@ const CoverageSection: FC<{
           >
             {(Object.keys(DELIVERY_METHOD_LABELS) as DeliveryMethod[]).map((method) => (
               <MenuItem key={method} value={method}>
-                {/* The employer pays through the portal, so its electronic option is just that. */}
-                {method === 'electronic' && coverage.payerKind === 'employer'
-                  ? 'Electronic Invoice'
-                  : DELIVERY_METHOD_LABELS[method]}
+                {DELIVERY_METHOD_LABELS[method]}
               </MenuItem>
             ))}
           </TextField>
@@ -226,6 +294,7 @@ export default function Billing(): ReactElement {
     mailZip: billing.mailZip,
     workersCompCoverage: billing.workersCompCoverage,
     occMedCoverage: billing.occMedCoverage,
+    medicalClearanceCoverage: billing.medicalClearanceCoverage,
     otherCoverage: billing.otherCoverage,
   });
   const [addMethodKind, setAddMethodKind] = useState<'card' | 'ach' | undefined>(undefined);
@@ -254,6 +323,7 @@ export default function Billing(): ReactElement {
         filled(form.mailZip))) &&
     coverageComplete(form.workersCompCoverage) &&
     coverageComplete(form.occMedCoverage) &&
+    coverageComplete(form.medicalClearanceCoverage) &&
     coverageComplete(form.otherCoverage);
 
   return (
@@ -277,25 +347,32 @@ export default function Billing(): ReactElement {
           Coverage
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          Who pays for each category of services, and how that payer receives invoices.
+          Who pays for each category of services, and how that payer receives invoices. Turn off the categories your
+          organization does not provide.
         </Typography>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 1fr' }, gap: 3 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 4 }}>
           <CoverageSection
-            title="Workers Comp Services"
+            title="Workers Compensation Services"
             coverage={form.workersCompCoverage}
-            payerKinds={['employer', 'insurance', 'tpa']}
+            payerKinds={['organization', 'tpa', 'insurance']}
             onChange={(coverage) => setForm((prev) => ({ ...prev, workersCompCoverage: coverage }))}
           />
           <CoverageSection
-            title="OccMed Services"
+            title="Occupational Medicine Services"
             coverage={form.occMedCoverage}
-            payerKinds={['employer', 'tpa']}
+            payerKinds={['organization', 'tpa']}
             onChange={(coverage) => setForm((prev) => ({ ...prev, occMedCoverage: coverage }))}
+          />
+          <CoverageSection
+            title="Medical Clearance Services"
+            coverage={form.medicalClearanceCoverage}
+            payerKinds={['organization', 'tpa', 'insurance', 'patient']}
+            onChange={(coverage) => setForm((prev) => ({ ...prev, medicalClearanceCoverage: coverage }))}
           />
           <CoverageSection
             title="Other Services"
             coverage={form.otherCoverage}
-            payerKinds={['employer', 'tpa']}
+            payerKinds={['organization', 'tpa', 'patient']}
             onChange={(coverage) => setForm((prev) => ({ ...prev, otherCoverage: coverage }))}
           />
         </Box>

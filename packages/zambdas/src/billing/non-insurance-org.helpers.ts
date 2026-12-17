@@ -6,6 +6,7 @@ import { BillingPayerOption } from 'utils/lib/types/data/billing/billing.types';
 import {
   CreateNonInsuranceOrgInput,
   NIO_COVERAGE_CATEGORIES,
+  NIO_ORGANIZATION_TYPES,
   NIO_SUBMISSION_MECHANISMS,
   NIO_WC_BILLING_MODES,
   NioAddress,
@@ -23,6 +24,7 @@ import {
   NIO_KIND_CODE,
   NIO_NOTES_EXTENSION_URL,
   NIO_ORGANIZATION_KIND_SYSTEM,
+  NIO_ORGANIZATION_TYPE_KIND_CODES,
   NIO_PORTAL_NOTES_EXTENSION_URL,
   NIO_PREFERRED_SUBMISSION_EXTENSION_URL,
   NIO_WC_BILLING_MODE_EXTENSION_URL,
@@ -162,6 +164,18 @@ export function buildNioOrganization(input: CreateNonInsuranceOrgInput, existing
     type: [
       { coding: [{ system: NIO_ORGANIZATION_KIND_SYSTEM, code: NIO_KIND_CODE }] },
       ...(input.employer ? [{ coding: [{ system: NIO_ORGANIZATION_KIND_SYSTEM, code: NIO_EMPLOYER_KIND_CODE }] }] : []),
+      ...(input.organizationType
+        ? [
+            {
+              coding: [
+                {
+                  system: NIO_ORGANIZATION_KIND_SYSTEM,
+                  code: NIO_ORGANIZATION_TYPE_KIND_CODES[input.organizationType],
+                },
+              ],
+            },
+          ]
+        : []),
     ],
     ...(address ? { address: [address] } : {}),
     ...(input.notes ? { extension: [{ url: NIO_NOTES_EXTENSION_URL, valueString: input.notes }] } : {}),
@@ -320,6 +334,9 @@ export function mapNonInsuranceOrganization(params: {
     .filter((contact): contact is NioContact => contact !== undefined);
   const address = toNioAddress(org.address?.[0]);
   const notes = getExtension(org, NIO_NOTES_EXTENSION_URL)?.valueString;
+  const organizationType = NIO_ORGANIZATION_TYPES.find((type) =>
+    hasKindCoding(org, NIO_ORGANIZATION_TYPE_KIND_CODES[type])
+  );
 
   return {
     id: org.id ?? '',
@@ -327,6 +344,7 @@ export function mapNonInsuranceOrganization(params: {
     employer: isNioEmployer(org),
     active: org.active !== false,
     ...(address ? { address } : {}),
+    ...(organizationType ? { organizationType } : {}),
     ...(notes ? { notes } : {}),
     contacts,
     covers,

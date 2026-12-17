@@ -202,7 +202,7 @@ export default function Organization(): ReactElement {
           </Stack>
         </SectionCard>
 
-        <SectionCard title="Demographics">
+        <SectionCard title="Organization Profile">
           <Stack spacing={2}>
             <TextField label="Industry" value={details.industry} onChange={setField('industry')} fullWidth />
             <TextField

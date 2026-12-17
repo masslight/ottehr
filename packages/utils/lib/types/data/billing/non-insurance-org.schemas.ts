@@ -13,6 +13,10 @@ export type NioSubmissionMechanism = (typeof NIO_SUBMISSION_MECHANISMS)[number];
 export const NIO_WC_BILLING_MODES = ['insurance', 'direct'] as const;
 export type NioWcBillingMode = (typeof NIO_WC_BILLING_MODES)[number];
 
+// What kind of organization it is when it isn't an employer (which has its own flag). Optional.
+export const NIO_ORGANIZATION_TYPES = ['tpa', 'medical-clearance'] as const;
+export type NioOrganizationType = (typeof NIO_ORGANIZATION_TYPES)[number];
+
 export const NioAddressSchema = z.object({
   line1: optionalTrimmedString,
   line2: optionalTrimmedString,
@@ -101,6 +105,7 @@ const coversSchema = z.array(NioCoverageSchema).superRefine((covers, ctx) => {
 export const CreateNonInsuranceOrgInputSchema = z.object({
   name: nonEmptyString,
   employer: z.boolean(),
+  organizationType: z.enum(NIO_ORGANIZATION_TYPES).optional(),
   address: NioAddressSchema.optional(),
   notes: optionalTrimmedString,
   contacts: z.array(NioContactSchema).optional(),
@@ -117,6 +122,7 @@ export const SearchNonInsuranceOrgsInputSchema = z.object({
   nioId: nonEmptyString.optional(),
   name: nonEmptyString.optional(),
   employer: z.literal(true).optional(),
+  tpa: z.literal(true).optional(),
   offset: nonNegativeInt.optional(),
   pageSize: nonNegativeInt.optional(),
 });
@@ -131,6 +137,7 @@ export type DeleteNonInsuranceOrgInput = z.output<typeof DeleteNonInsuranceOrgIn
 export const ListNonInsuranceOrganizationsInputSchema = z.object({
   nioId: nonEmptyString.optional(),
   employerOnly: z.literal(true).optional(),
+  tpaOnly: z.literal(true).optional(),
   search: nonEmptyString.optional(),
 });
 export type ListNonInsuranceOrganizationsInput = z.output<typeof ListNonInsuranceOrganizationsInputSchema>;

@@ -215,7 +215,7 @@ export function CustomInsuranceOrgFormFields(): ReactElement {
           pl: { md: 5 },
         }}
       >
-        <ContactsPanel />
+        <ContactsPanel name="contacts" />
       </Box>
     </Box>
   );

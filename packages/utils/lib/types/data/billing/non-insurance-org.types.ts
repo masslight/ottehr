@@ -3,6 +3,7 @@ import {
   NioAddress,
   NioContact,
   NioCoverageCategory,
+  NioOrganizationType,
   NioSubmission,
   NioWcBillingMode,
 } from './non-insurance-org.schemas';
@@ -14,6 +15,10 @@ export const NIO_ORGANIZATION_KIND_SYSTEM = 'https://fhir.ottehr.com/billing/org
 export const NIO_KIND_CODE = 'non-insurance-organization';
 export const NIO_COVERAGE_KIND_CODE = 'nio-coverage';
 export const NIO_EMPLOYER_KIND_CODE = 'employer';
+export const NIO_ORGANIZATION_TYPE_KIND_CODES: Record<NioOrganizationType, string> = {
+  tpa: 'third-party-administrator',
+  'medical-clearance': 'medical-clearance-organization',
+};
 
 // Coverage category, carried on both the coverage Organization's type and the
 // OrganizationAffiliation.code, so list/directory reads never need the coverage org.
@@ -67,6 +72,7 @@ export interface NonInsuranceOrganizationItem {
   id: string;
   name: string;
   employer: boolean;
+  organizationType?: NioOrganizationType;
   active: boolean;
   address?: NioAddress;
   notes?: string;

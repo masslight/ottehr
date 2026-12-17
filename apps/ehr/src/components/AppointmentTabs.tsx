@@ -5,6 +5,8 @@ import { Box, GridLegacy as Grid, Tab, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import React, { ReactElement, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { useRequestedVisits } from 'src/features/visits/requested/requestedVisits';
+import RequestedVisitsTable from 'src/features/visits/requested/RequestedVisitsTable';
 import { GetVitalsForListOfEncountersResponseData } from 'utils/lib/types/api/chart-data/get-vitals.types';
 import { InPersonAppointmentInformation } from 'utils/lib/types/data/appointments/appointments.types';
 import { OrdersForTrackingBoardTable } from 'utils/lib/types/data/orders/types';
@@ -14,6 +16,7 @@ import AppointmentTable from './AppointmentTable';
 import Loading from './Loading';
 
 export enum ApptTab {
+  'requested' = 'requested',
   'prebooked' = 'prebooked',
   'in-office' = 'in-office',
   'completed' = 'completed',
@@ -76,6 +79,7 @@ export default function AppointmentTabs({
   const isApptTab = (v: unknown): v is ApptTab =>
     typeof v === 'string' && (Object.values(ApptTab) as string[]).includes(v);
   const tabFromUrl = searchParams.get('tab');
+  const requestedVisits = useRequestedVisits(searchParams.get('serviceCategory')?.split(',') ?? []);
   const resolvedTab: ApptTab = isApptTab(tabFromUrl)
     ? tabFromUrl
     : isApptTab(routeLocation.state?.tab)
@@ -220,6 +224,12 @@ export default function AppointmentTabs({
               aria-label="appointment tabs"
             >
               <Tab
+                data-testid={dataTestIds.dashboard.requestedTab}
+                label={`Requested – ${requestedVisits.length}`}
+                value={ApptTab.requested}
+                sx={{ textTransform: 'none', fontWeight: 500 }}
+              />
+              <Tab
                 data-testid={dataTestIds.dashboard.prebookedTab}
                 label={`Pre-booked${preBookedAppointments ? ` – ${preBookedAppointments?.length}` : ''}`}
                 value={ApptTab.prebooked}
@@ -247,6 +257,15 @@ export default function AppointmentTabs({
             </TabList>
           </Box>
         </Box>
+        <TabPanel value={ApptTab.requested} sx={{ padding: 0 }}>
+          {selectLocationMsg || (
+            <RequestedVisitsTable
+              requests={requestedVisits}
+              locationId={searchParams.get('location')?.split(',')[0]}
+              updateAppointments={updateAppointments}
+            />
+          )}
+        </TabPanel>
         <TabPanel value={ApptTab.prebooked} sx={{ padding: 0 }}>
           {selectLocationMsg || renderAppointmentTable(preBookedAppointments)}
         </TabPanel>

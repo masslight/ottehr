@@ -43,7 +43,7 @@ const DEFAULT_VISITS: Visit[] = [
       { id: 'pvd-2', name: 'visit-summary.pdf' },
     ],
     providerNotes:
-      'Examined post-injury per employer request. Range of motion fully restored; no residual tenderness. Cleared for full duty effective immediately.',
+      'Examined post-injury per organization request. Range of motion fully restored; no residual tenderness. Cleared for full duty effective immediately.',
     archived: false,
   },
   {

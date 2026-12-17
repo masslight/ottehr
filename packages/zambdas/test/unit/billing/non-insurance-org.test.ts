@@ -145,6 +145,14 @@ describe('non-insurance-org FHIR mapping', () => {
     });
   });
 
+  it('round-trips a TPA organization type', () => {
+    const org = buildNioOrganization({ name: 'Acme TPA', employer: false, organizationType: 'tpa' });
+    expect(kindCoding(org, 'third-party-administrator')).toBe(true);
+    const item = mapNonInsuranceOrganization({ org, affiliations: [], coverageOrgsById: new Map() });
+    expect(item.organizationType).toBe('tpa');
+    expect(item.employer).toBe(false);
+  });
+
   it('marks employer with an extra kind coding only when toggled on', () => {
     expect(kindCoding(buildNioOrganization(fullInput), 'employer')).toBe(true);
     expect(kindCoding(buildNioOrganization({ ...fullInput, employer: false }), 'employer')).toBe(false);

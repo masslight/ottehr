@@ -1,5 +1,6 @@
 import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import AltRouteOutlinedIcon from '@mui/icons-material/AltRouteOutlined';
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined';
 import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
 import BookmarkBorderOutlinedIcon from '@mui/icons-material/BookmarkBorderOutlined';
@@ -36,6 +37,7 @@ import { ProgressNoteIcon } from 'src/features/admin/icons/ProgressNoteIcon';
 import InventoryAdminPage from 'src/features/admin/inventory/InventoryAdminPage';
 import { PatientEducationAdminPage } from 'src/features/admin/patient-education/PatientEducationAdminPage';
 import ProgressNoteAdminPage from 'src/features/admin/ProgressNoteAdminPage';
+import RequestsMappingsPage from 'src/features/admin/RequestsMappingsPage';
 import { FormTemplatesAdminPage } from 'src/features/form-templates/FormTemplatesAdminPage';
 import LocationsListPage from 'src/features/locations/LocationsListPage';
 import ChargeItemList from 'src/features/visits/telemed/components/admin/ChargeItemList';
@@ -243,6 +245,12 @@ export const adminNavGroups: AdminNavGroup[] = [
         path: '/admin/billing/em-codes',
         icon: <PinOutlinedIcon />,
         render: () => <EMCodesAdminPage />,
+      },
+      {
+        label: 'Requests Mappings',
+        path: '/admin/billing/requests-mappings',
+        icon: <AltRouteOutlinedIcon />,
+        render: () => <RequestsMappingsPage />,
       },
     ],
   },

@@ -28,6 +28,7 @@ import { PaperworkHome, PaperworkPage } from './pages/PaperworkPage';
 import PastVisits from './pages/PastVisits';
 import PatientInformation, { PatientInfoCollection } from './pages/PatientInformation';
 import PrebookVisit from './pages/PrebookVisit';
+import RequestBooking, { REQUEST_BOOKING_PATH } from './pages/RequestBooking';
 import Review from './pages/Review';
 import ReviewPaperwork from './pages/ReviewPaperwork';
 import SelectServiceCategoryPage from './pages/SelectServiceCategory';
@@ -195,6 +196,11 @@ export const intakeFlowPageRoute = {
     getPage: () => <OpenDocumentLink />,
   },
 
+  RequestBooking: {
+    path: REQUEST_BOOKING_PATH,
+    getPage: () => <RequestBooking />,
+  },
+
   IOSPatientPhotosEdit: {
     path: '/ios-patient-photos',
     getPage: () => <IOSPatientPhotosEditPage />,
@@ -321,6 +327,13 @@ function App(): JSX.Element {
                   path={intakeFlowPageRoute.OpenDocumentLink.path}
                   element={intakeFlowPageRoute.OpenDocumentLink.getPage()}
                 />
+                {/* Prototype: its backend only exists on the local zambda server. */}
+                {import.meta.env.VITE_APP_IS_LOCAL === 'true' && (
+                  <Route
+                    path={intakeFlowPageRoute.RequestBooking.path}
+                    element={intakeFlowPageRoute.RequestBooking.getPage()}
+                  />
+                )}
                 <Route
                   path={intakeFlowPageRoute.PrebookVisit.path}
                   element={intakeFlowPageRoute.PrebookVisit.getPage()}

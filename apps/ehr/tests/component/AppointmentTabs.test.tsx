@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
@@ -28,8 +29,11 @@ const DischargedLink = (): ReactNode => {
 };
 
 const renderTabs = (initialEntries: Parameters<typeof MemoryRouter>[0]['initialEntries'] = ['/visits']): void => {
+  const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }): ReactNode => (
-    <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+    </QueryClientProvider>
   );
   render(
     <>

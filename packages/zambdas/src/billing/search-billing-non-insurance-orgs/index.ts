@@ -7,6 +7,7 @@ import {
   NIO_EMPLOYER_KIND_CODE,
   NIO_KIND_CODE,
   NIO_ORGANIZATION_KIND_SYSTEM,
+  NIO_ORGANIZATION_TYPE_KIND_CODES,
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { truncateForLog } from '../../shared/logging';
@@ -73,6 +74,12 @@ export async function performEffect(
   }
   if (params.employer) {
     searchParams.push({ name: 'type', value: `${NIO_ORGANIZATION_KIND_SYSTEM}|${NIO_EMPLOYER_KIND_CODE}` });
+  }
+  if (params.tpa) {
+    searchParams.push({
+      name: 'type',
+      value: `${NIO_ORGANIZATION_KIND_SYSTEM}|${NIO_ORGANIZATION_TYPE_KIND_CODES.tpa}`,
+    });
   }
   if (params.name) {
     searchParams.push({ name: 'name', value: params.name });

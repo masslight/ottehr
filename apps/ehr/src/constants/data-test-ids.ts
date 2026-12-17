@@ -37,7 +37,8 @@ export const dataTestIds = {
     selectProviderAlert: 'select-provider-alert',
   },
   dashboard: {
-    appointmentsTable: (tab: 'prebooked' | 'in-office' | 'completed' | 'cancelled') => `appointments-table-${tab}`,
+    appointmentsTable: (tab: 'requested' | 'prebooked' | 'in-office' | 'completed' | 'cancelled') =>
+      `appointments-table-${tab}`,
     addPatientButton: 'add-patient-button',
     approveButton: 'approve-button',
     completeIntakeButton: 'complete-intake-button',
@@ -48,6 +49,7 @@ export const dataTestIds = {
     visitDetailsButton: `visit-details-button`,
     progressNoteButton: `progress-note-button`,
     dischargeButton: 'discharge-button',
+    requestedTab: 'requested-tab',
     prebookedTab: 'prebooked-tab',
     locationSelect: 'location-select',
     dateFilter: 'tracking-board-date-filter',
