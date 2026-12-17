@@ -594,6 +594,39 @@ describe('ClaimDetail — service line remit details', () => {
     getBillingClaimDetailMock.mockReset();
   });
 
+  it('adds, shows and removes a prior authorization number from the additional fields dialog', async () => {
+    getBillingClaimDetailMock.mockResolvedValue(claimWithRemits({ remits: [], insurancePayments: [] }));
+    const user = userEvent.setup();
+    renderDetail();
+    await openRemitsTab();
+    const openSecondLineFields = (): Promise<void> =>
+      user.click(
+        within(screen.getByRole('cell', { name: '99203' }).closest('tr') as HTMLElement).getByRole('button', {
+          name: 'Additional fields',
+        })
+      );
+
+    await openSecondLineFields();
+    const input = await screen.findByRole('textbox', { name: 'Prior Authorization Number' });
+    await user.type(input, 'A'.repeat(29));
+    expect(screen.queryByText(/fit on a paper CMS-1500/)).not.toBeInTheDocument();
+    await user.type(input, '-B');
+    expect(screen.getByText(/^30 characters: only 29 fit on a paper CMS-1500/)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' })).toBeEnabled();
+    await user.clear(input);
+    await user.type(input, ' PA-1#2/ 3. ');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+
+    const caption = await screen.findByText('Prior Authorization Number: PA123');
+    expect(caption.closest('tr')?.previousElementSibling).toHaveTextContent('99203');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await openSecondLineFields();
+    expect(await screen.findByRole('textbox', { name: 'Prior Authorization Number' })).toHaveValue('PA123');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(caption).not.toBeInTheDocument());
+  });
+
   it("lists each line's charge, then the payer's response and its adjustments in their columns", async () => {
     getBillingClaimDetailMock.mockResolvedValue(claimWithRemits());
     renderDetail();
@@ -1518,6 +1551,29 @@ describe('ClaimDetail: timely filing report', () => {
       'aria-disabled',
       'true'
     );
+  });
+});
+
+describe('ClaimDetail — additional fields section', () => {
+  it('saves the claim-level authorization number, warning when it is too long for the paper form', async () => {
+    getBillingClaimDetailMock.mockReset();
+    getBillingClaimDetailMock.mockResolvedValue(makeClaim(AR_STAGE.patient));
+    const user = userEvent.setup();
+    renderDetail();
+    const section = (await screen.findByText('Additional fields')).closest('.MuiCard-root') as HTMLElement;
+
+    await user.click(within(section).getByRole('button', { name: 'Edit' }));
+    const input = await within(section).findByRole('textbox', { name: 'Prior Authorization Number' });
+    await user.type(input, 'A'.repeat(30));
+    expect(within(section).getByText(/^30 characters: only 29 fit on a paper CMS-1500/)).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: 'Cancel' }));
+    expect(input).toHaveValue('');
+
+    await user.click(within(section).getByRole('button', { name: 'Edit' }));
+    await user.type(input, 'PA-4#5 6');
+    await user.click(within(section).getByRole('button', { name: 'Save' }));
+    expect(await within(section).findByText('PA456')).toBeInTheDocument();
+    expect(await within(section).findByRole('button', { name: 'Edit' })).toBeInTheDocument();
   });
 });
 

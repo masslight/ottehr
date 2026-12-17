@@ -59,6 +59,7 @@ import { formatDate } from '../../utils/format';
 import { CopyButton } from '../CopyButton';
 import { AdjustmentChip, AmountChip, EraStatusChip } from '../EraChips';
 import { thSx } from '../ReadOnlySection';
+import { AdditionalFieldValues, filledAdditionalFields } from './additionalFields';
 import { useRemitHighlightTarget } from './RemitHighlight';
 import { ServiceLineIndicators } from './ServiceLineIndicators';
 
@@ -206,16 +207,20 @@ function OpenRemitCardProvider({ children }: { children: ReactNode }): ReactElem
 
 // The claim's service lines. Once an ERA is matched, each line also lists its transactions: the
 // charge, then every remit's response to it with the CAS adjustments behind that response.
-// Each line also shows its medication (NDC) and ordering-provider indicators; clicking one opens
-// its dialog via onDrugClick / onProviderClick (indexes into claim.serviceLines).
+// Each line also shows its medication (NDC), ordering-provider and additional-fields indicators;
+// clicking one opens its dialog via its on...Click (indexes into claim.serviceLines, as is additionalFields).
 export function ServiceLinesTable({
   claim,
+  additionalFields,
   onDrugClick,
   onProviderClick,
+  onAdditionalFieldsClick,
 }: {
   claim: ClaimDetailResponse;
+  additionalFields: AdditionalFieldValues[];
   onDrugClick: (lineIndex: number) => void;
   onProviderClick: (lineIndex: number) => void;
+  onAdditionalFieldsClick: (lineIndex: number) => void;
 }): ReactElement {
   const hasRemits = claim.remits.length > 0;
   const { byClaimLine, other } = useMemo(
@@ -249,14 +254,20 @@ export function ServiceLinesTable({
       <ServiceLineIndicators
         drug={line.drug ?? null}
         orderingProvider={line.orderingProvider ?? null}
+        additionalFields={additionalFields[index] ?? {}}
         onDrugClick={() => onDrugClick(index)}
         onProviderClick={() => onProviderClick(index)}
+        onAdditionalFieldsClick={() => onAdditionalFieldsClick(index)}
       />
     </TableCell>,
     ...cells((column) => column.claimLineCell(line, claim)),
   ];
-  const lineExtras = (line: ServiceLine): ReactNode =>
-    line.drug || line.orderingProvider ? <ServiceLineExtras line={line} /> : null;
+  const lineExtras = (line: ServiceLine, index: number): ReactNode => {
+    const lineFields = additionalFields[index] ?? {};
+    return line.drug || line.orderingProvider || filledAdditionalFields(lineFields).length > 0 ? (
+      <ServiceLineExtras line={line} additionalFields={lineFields} />
+    ) : null;
+  };
 
   return (
     <OpenRemitCardProvider>
@@ -285,7 +296,7 @@ export function ServiceLinesTable({
                   toggleLabel={`Toggle remit details for line ${line.sequence}`}
                   columnCount={columnCount}
                   summary={lineCells(line, index)}
-                  extras={lineExtras(line)}
+                  extras={lineExtras(line, index)}
                   ledger={
                     <RemitLedger
                       label={`Remit details for line ${line.sequence}`}
@@ -300,13 +311,13 @@ export function ServiceLinesTable({
                 />
               ) : (
                 <Fragment key={line.sequence}>
-                  <TableRow sx={lineExtras(line) ? { '& > td': { borderBottom: 'none' } } : undefined}>
+                  <TableRow sx={lineExtras(line, index) ? { '& > td': { borderBottom: 'none' } } : undefined}>
                     {lineCells(line, index)}
                   </TableRow>
-                  {lineExtras(line) && (
+                  {lineExtras(line, index) && (
                     <TableRow>
                       <TableCell colSpan={columnCount} sx={{ pt: 0 }}>
-                        {lineExtras(line)}
+                        {lineExtras(line, index)}
                       </TableCell>
                     </TableRow>
                   )}
@@ -411,8 +422,14 @@ function ExpandableLedgerRows({
   );
 }
 
-// The line's medication (NDC + dose) and ordering provider, as captions under its row.
-function ServiceLineExtras({ line }: { line: ServiceLine }): ReactElement {
+// The line's medication (NDC + dose), ordering provider and additional fields, as captions under its row.
+function ServiceLineExtras({
+  line,
+  additionalFields,
+}: {
+  line: ServiceLine;
+  additionalFields: AdditionalFieldValues;
+}): ReactElement {
   return (
     <>
       {line.drug && (
@@ -426,6 +443,11 @@ function ServiceLineExtras({ line }: { line: ServiceLine }): ReactElement {
           {line.orderingProvider.npi ? ` · NPI ${line.orderingProvider.npi}` : ''}
         </Typography>
       )}
+      {filledAdditionalFields(additionalFields).map(({ key, label, value }) => (
+        <Typography key={key} variant="caption" display="block" color="text.secondary">
+          {label}: {value}
+        </Typography>
+      ))}
     </>
   );
 }

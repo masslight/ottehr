@@ -103,6 +103,14 @@ import {
 import { AccidentInfoFields } from '../components/AccidentInfoFields';
 import { Amount } from '../components/Amount';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
+import {
+  AdditionalFieldValues,
+  CLAIM_ADDITIONAL_FIELDS,
+  trimAdditionalFields,
+  useAdditionalFieldsStore,
+} from '../components/claim/additionalFields';
+import { AdditionalFieldsDialog } from '../components/claim/AdditionalFieldsDialog';
+import { AdditionalFieldsInputs } from '../components/claim/AdditionalFieldsInputs';
 import { ClaimDownloadsMenu } from '../components/claim/ClaimDownloadsMenu';
 import { ClaimHistory } from '../components/claim/ClaimHistory';
 import { ClaimNotesDrawer } from '../components/claim/ClaimNotesDrawer';
@@ -741,6 +749,7 @@ export default function ClaimDetail(): ReactElement {
             <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
             <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
             <AccidentInfoSection claim={claim} updateResource={updateResource} />
+            <AdditionalFieldsSection claimId={claim.id} />
             {claim.type === 'institutional' && (
               <InstitutionalClaimAdditionalFieldsSection claim={claim} updateResource={updateResource} />
             )}
@@ -1654,6 +1663,41 @@ function AccidentInfoSection({
   );
 }
 
+// Prototype: saved to the in-memory store only, not to the claim.
+function AdditionalFieldsSection({ claimId }: { claimId: string }): ReactElement {
+  const saved = useAdditionalFieldsStore((state) => state.claimFields[claimId]);
+  const setClaimFields = useAdditionalFieldsStore((state) => state.setClaimFields);
+  const [fields, setFields] = useState<AdditionalFieldValues>(saved ?? {});
+
+  const resetFields = useCallback((): void => setFields(saved ?? {}), [saved]);
+
+  useEffect(() => {
+    resetFields();
+  }, [resetFields]);
+
+  const handleSave = async (): Promise<string | null> => {
+    setClaimFields(claimId, trimAdditionalFields(fields));
+    return null;
+  };
+
+  return (
+    <EditableSection
+      title="Additional fields"
+      onSave={handleSave}
+      onCancel={resetFields}
+      editForm={
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
+          <AdditionalFieldsInputs definitions={CLAIM_ADDITIONAL_FIELDS} value={fields} onChange={setFields} />
+        </Box>
+      }
+    >
+      {CLAIM_ADDITIONAL_FIELDS.map(({ key, label }) => (
+        <Row key={key} label={label} value={saved?.[key]} />
+      ))}
+    </EditableSection>
+  );
+}
+
 function InstitutionalClaimAdditionalFieldsSection({
   claim,
   updateResource,
@@ -1768,9 +1812,11 @@ function ServiceLinesSection({
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
 }): ReactElement {
+  const additionalFields = useAdditionalFieldsStore((state) => state.linesByClaim[claim.id]);
+  const setClaimLines = useAdditionalFieldsStore((state) => state.setClaimLines);
   const toRows = useCallback(
     (): ServiceLineRow[] =>
-      claim.serviceLines.map((line) => ({
+      claim.serviceLines.map((line, index) => ({
         cptCode: line.cptCode,
         modifiers: line.modifiers.join(', '),
         units: String(line.units),
@@ -1783,8 +1829,9 @@ function ServiceLinesSection({
           ? { ndc: line.drug.ndc, quantity: String(line.drug.quantity), units: line.drug.units as DrugUnitCode }
           : null,
         orderingProvider: line.orderingProvider ?? null,
+        additionalFields: additionalFields?.[index] ?? {},
       })),
-    [claim]
+    [claim, additionalFields]
   );
   // memoized so the detail dialogs get a stable value and don't reset their fields on every render
   const claimRows = useMemo(toRows, [toRows]);
@@ -1792,6 +1839,7 @@ function ServiceLinesSection({
   // indexes into claim.serviceLines for the read-only view's "edit one detail only" dialogs
   const [drugEditIndex, setDrugEditIndex] = useState<number | null>(null);
   const [providerEditIndex, setProviderEditIndex] = useState<number | null>(null);
+  const [additionalFieldsEditIndex, setAdditionalFieldsEditIndex] = useState<number | null>(null);
 
   const resetFields = useCallback((): void => setRows(toRows()), [toRows]);
 
@@ -1807,7 +1855,14 @@ function ServiceLinesSection({
       if (!(Number(row.units) > 0)) return 'Units must be a positive number';
       if (row.charges.trim() === '' || !Number.isFinite(Number(row.charges))) return 'Charges must be a number';
     }
-    return saveRows(rows);
+    const error = await saveRows(rows);
+    if (!error) {
+      setClaimLines(
+        claim.id,
+        rows.map((row) => row.additionalFields)
+      );
+    }
+    return error;
   };
 
   const saveRows = (nextRows: ServiceLineRow[]): Promise<string | null> =>
@@ -1853,6 +1908,13 @@ function ServiceLinesSection({
     setDrugEditIndex(null);
     setProviderEditIndex(null);
   };
+  const saveAdditionalFields = (index: number, fields: AdditionalFieldValues): void => {
+    setClaimLines(
+      claim.id,
+      claimRows.map((row, i) => (i === index ? fields : row.additionalFields))
+    );
+    setAdditionalFieldsEditIndex(null);
+  };
   const drugEditRow = drugEditIndex !== null ? claimRows[drugEditIndex] : undefined;
   const providerEditRow = providerEditIndex !== null ? claimRows[providerEditIndex] : undefined;
 
@@ -1872,7 +1934,13 @@ function ServiceLinesSection({
       }
     >
       {claim.serviceLines.length > 0 ? (
-        <ServiceLinesTable claim={claim} onDrugClick={setDrugEditIndex} onProviderClick={setProviderEditIndex} />
+        <ServiceLinesTable
+          claim={claim}
+          additionalFields={claimRows.map((row) => row.additionalFields)}
+          onDrugClick={setDrugEditIndex}
+          onProviderClick={setProviderEditIndex}
+          onAdditionalFieldsClick={setAdditionalFieldsEditIndex}
+        />
       ) : (
         <Typography variant="body2" color="text.secondary">
           No service lines
@@ -1901,6 +1969,14 @@ function ServiceLinesSection({
           }
           onClose={() => setProviderEditIndex(null)}
           saving={savingLineExtras}
+        />
+      )}
+      {additionalFieldsEditIndex !== null && (
+        <AdditionalFieldsDialog
+          open
+          value={claimRows[additionalFieldsEditIndex]?.additionalFields ?? null}
+          onSave={(fields) => saveAdditionalFields(additionalFieldsEditIndex, fields)}
+          onClose={() => setAdditionalFieldsEditIndex(null)}
         />
       )}
     </EditableSection>

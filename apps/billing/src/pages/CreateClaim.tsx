@@ -30,6 +30,7 @@ import {
 } from 'utils/lib/types/data/billing/claim-status';
 import { REQUIRED_FIELD_ERROR_MESSAGE } from 'utils/lib/validation/constants';
 import { createBillingClaim, getPatientCoverages, searchBillingLocations, searchBillingPatients } from '../api/api';
+import { useAdditionalFieldsStore } from '../components/claim/additionalFields';
 import { ClaimStatusFields } from '../components/claim/ClaimStatusFields';
 import { DiagnosesEditor, DiagnosisRow } from '../components/claim/DiagnosesEditor';
 import { emptyServiceLineRow, ServiceLineRow, ServiceLinesEditor } from '../components/claim/ServiceLinesEditor';
@@ -226,7 +227,13 @@ export default function CreateClaim(): ReactElement {
       if (statusEntries.length) payload.statuses = Object.fromEntries(statusEntries);
 
       const result = await createBillingClaim(oystehrZambda, payload as CreateBillingClaimInput);
-      if (result.claimId) navigate(`/claims/${result.claimId}`);
+      if (result.claimId) {
+        useAdditionalFieldsStore.getState().setClaimLines(
+          result.claimId,
+          validLines.map((line) => line.additionalFields)
+        );
+        navigate(`/claims/${result.claimId}`);
+      }
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to create claim' }));
     }

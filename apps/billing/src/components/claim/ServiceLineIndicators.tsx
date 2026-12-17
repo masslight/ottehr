@@ -1,8 +1,10 @@
+import { AddCircleOutline as AddCircleOutlineIcon } from '@mui/icons-material';
 import { Box, IconButton, Typography } from '@mui/material';
 import { ReactElement, ReactNode } from 'react';
 import { commaFormattedName } from 'utils/lib/fhir/billing';
 import { formatNdcForDisplay } from 'utils/lib/types/data/billing/billing.constants';
 import { RichTooltip } from '../RichTooltip';
+import { AdditionalFieldValues, filledAdditionalFields } from './additionalFields';
 import { CapsuleIcon } from './CapsuleIcon';
 import { DoctorIcon } from './DoctorIcon';
 
@@ -21,8 +23,10 @@ interface IndicatorProvider {
 interface ServiceLineIndicatorsProps {
   drug: IndicatorDrug | null;
   orderingProvider: IndicatorProvider | null;
+  additionalFields: AdditionalFieldValues;
   onDrugClick: () => void;
   onProviderClick: () => void;
+  onAdditionalFieldsClick: () => void;
 }
 
 const TooltipContent = ({
@@ -44,15 +48,19 @@ const TooltipContent = ({
 );
 
 /**
- * Medication (NDC) + ordering-provider indicators shown to the left of a service line number.
+ * Medication (NDC), ordering-provider and additional-fields indicators shown to the left of a service line number.
  * Blue when the detail exists, grey when it doesn't; hover shows the detail, click opens its dialog.
  */
 export function ServiceLineIndicators({
   drug,
   orderingProvider,
+  additionalFields,
   onDrugClick,
   onProviderClick,
+  onAdditionalFieldsClick,
 }: ServiceLineIndicatorsProps): ReactElement {
+  const filledFields = filledAdditionalFields(additionalFields);
+  const additionalFieldsColor = filledFields.length > 0 ? 'primary.main' : 'grey.500';
   return (
     <>
       <RichTooltip
@@ -115,6 +123,37 @@ export function ServiceLineIndicators({
           sx={{ p: 0.25, color: orderingProvider ? 'primary.main' : 'grey.500' }}
         >
           <DoctorIcon sx={{ fontSize: 24 }} />
+        </IconButton>
+      </RichTooltip>
+      <RichTooltip
+        placement="top-start"
+        customWidth={300}
+        title={
+          <TooltipContent
+            icon={<AddCircleOutlineIcon sx={{ fontSize: 18, color: additionalFieldsColor }} />}
+            title="Additional Fields"
+          >
+            {filledFields.length > 0 ? (
+              filledFields.map(({ key, label, value }) => (
+                <Typography key={key} variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                  {label}: {value}
+                </Typography>
+              ))
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                Add additional fields for this service line
+              </Typography>
+            )}
+          </TooltipContent>
+        }
+      >
+        <IconButton
+          size="small"
+          onClick={onAdditionalFieldsClick}
+          aria-label="Additional fields"
+          sx={{ p: 0.25, color: additionalFieldsColor }}
+        >
+          <AddCircleOutlineIcon sx={{ fontSize: 20 }} />
         </IconButton>
       </RichTooltip>
     </>
