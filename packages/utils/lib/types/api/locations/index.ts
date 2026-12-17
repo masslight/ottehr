@@ -68,7 +68,7 @@ export interface ListActiveLocationsInput {
  */
 export interface ListActiveLocationsOutput {
   /** `name` falls back to the id so an unnamed Location is still selectable rather than blank. */
-  locations: { id: string; name: string }[];
+  locations: { id: string; name: string; address?: Address }[];
 }
 
 export interface ToggleLocationActiveParams {

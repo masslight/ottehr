@@ -9,7 +9,8 @@
  *      _has:Encounter), the foreign patient's resources in the store never surface, each note type keeps
  *      its scope, and the request budget of the visit note is explicit.
  */
-import { Appointment, Condition, Encounter, FhirResource, Patient } from 'fhir/r4b';
+import { Appointment, Condition, Encounter, FhirResource, MedicationRequest, Patient } from 'fhir/r4b';
+import { PRESCRIPTION_ERX_PHARMACY_URL } from 'utils/lib/fhir/constants';
 import {
   progressNoteNoteTypes,
   telemedProgressNoteNoteTypes,
@@ -244,6 +245,48 @@ describe('chart sections — golden fixture', () => {
       ]);
       expect(history.conditions.map((c) => c.resourceId).sort()).toEqual(['cond-asthma', 'previous-eczema']);
       expect(encounterNotes.chiefComplaint?.resourceId).toBe('cond-chief-complaint');
+    });
+
+    it("lists this visit's prescriptions, and the pharmacies all the patient's prescriptions went to", async () => {
+      const goldenPrescription = fixture.resources.find(
+        (r): r is MedicationRequest => r.resourceType === 'MedicationRequest' && r.id === 'mr-erx'
+      )!;
+      const surescriptsPrescription = (
+        id: string,
+        prescriptionEncounterId: string,
+        ncpdpId: string,
+        authoredOn: string
+      ): MedicationRequest => ({
+        resourceType: 'MedicationRequest',
+        id,
+        status: 'active',
+        intent: 'order',
+        subject: { reference: `Patient/${patientId}` },
+        encounter: { reference: `Encounter/${prescriptionEncounterId}` },
+        authoredOn,
+        extension: [{ url: PRESCRIPTION_ERX_PHARMACY_URL, extension: [{ url: 'id', valueString: ncpdpId }] }],
+        meta: goldenPrescription.meta,
+      });
+      const withPrevious = createGoldenFhirServer([
+        ...fixture.resources,
+        fixture.patient,
+        {
+          resourceType: 'Encounter',
+          id: PREVIOUS_ENCOUNTER_ID,
+          status: 'finished',
+          class: { code: 'AMB' },
+          subject: { reference: `Patient/${patientId}` },
+        },
+        surescriptsPrescription('previous-rx-old', PREVIOUS_ENCOUNTER_ID, '1111111', '2025-12-01T12:00:00.000Z'),
+        surescriptsPrescription('previous-rx', PREVIOUS_ENCOUNTER_ID, '1111111', '2026-01-01T12:00:00.000Z'),
+        surescriptsPrescription('this-visit-rx', encounterId, '2222222', '2026-01-15T12:00:00.000Z'),
+        ...(foreignPatientGraph() as FhirResource[]),
+      ]);
+
+      const plan = await buildChartSection(client(withPrevious), encounterId, 'plan', undefined);
+
+      expect(plan.prescribedMedications.map((m) => m.resourceId).sort()).toEqual(['mr-erx', 'this-visit-rx']);
+      expect(plan.pharmaciesSentTo).toEqual(['2222222', '1111111']);
     });
 
     it('lets a section option change only what it names', async () => {

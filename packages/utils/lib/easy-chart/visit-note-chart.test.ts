@@ -24,6 +24,7 @@ const emptyNote = (): VisitNoteResponse => ({
     schoolWorkNotes: [],
     prescribedMedications: [],
     preferredPharmacies: [],
+    pharmaciesSentTo: [],
     prescribedMedicationsRequesterPractitioners: [],
   },
   notes: { notes: [] },

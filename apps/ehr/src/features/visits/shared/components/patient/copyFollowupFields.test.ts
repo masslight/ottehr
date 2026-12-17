@@ -171,6 +171,7 @@ describe('fetchCopySourceChartData', () => {
         schoolWorkNotes: [],
         prescribedMedications: [],
         preferredPharmacies: [],
+        pharmaciesSentTo: [],
         prescribedMedicationsRequesterPractitioners: [],
       },
       notes: { notes: [] },

@@ -12,7 +12,12 @@ const formCoding = (code: string): Location['extension'] => [
 ];
 
 const locations: Location[] = [
-  { resourceType: 'Location', id: 'legacy', name: 'Legacy Clinic' },
+  {
+    resourceType: 'Location',
+    id: 'legacy',
+    name: 'Legacy Clinic',
+    address: { line: ['1 Main St'], city: 'Austin', state: 'TX', postalCode: '78701' },
+  },
   {
     resourceType: 'Location',
     id: 'clinic',
@@ -35,14 +40,20 @@ describe('list-active-locations - performEffect', () => {
     vi.mocked(getAllFhirSearchPages).mockResolvedValue(locations);
   });
 
-  it('returns every active location as id + name by default, projecting only id and name', async () => {
+  it('returns every active location as id, name and address by default, projecting only those', async () => {
     const { locations: result } = await performEffect(oystehr, {});
 
     expect(result.map((l) => l.id)).toEqual(['legacy', 'clinic', 'virtual', 'both']);
     expect(result.find((l) => l.id === 'both')?.name).toBe('both');
+    expect(result.find((l) => l.id === 'legacy')?.address).toEqual({
+      line: ['1 Main St'],
+      city: 'Austin',
+      state: 'TX',
+      postalCode: '78701',
+    });
     const [{ params }] = vi.mocked(getAllFhirSearchPages).mock.calls[0];
     expect(params).toContainEqual({ name: 'status', value: 'active' });
-    expect(params).toContainEqual({ name: '_elements', value: 'id,name' });
+    expect(params).toContainEqual({ name: '_elements', value: 'id,name,address' });
   });
 
   it('keeps only in-person locations when inPersonOnly is set, fetching the extension it filters on', async () => {
@@ -50,6 +61,6 @@ describe('list-active-locations - performEffect', () => {
 
     expect(result.map((l) => l.id)).toEqual(['legacy', 'clinic', 'both']);
     const [{ params }] = vi.mocked(getAllFhirSearchPages).mock.calls[0];
-    expect(params).toContainEqual({ name: '_elements', value: 'id,name,extension' });
+    expect(params).toContainEqual({ name: '_elements', value: 'id,name,address,extension' });
   });
 });
