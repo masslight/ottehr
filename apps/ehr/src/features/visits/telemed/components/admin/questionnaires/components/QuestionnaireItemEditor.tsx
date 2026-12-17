@@ -94,6 +94,7 @@ const ItemFields: FC<{ item: PracticeManagedQuestionnaireItem; dispatch: React.D
   const isGroup = item.type === 'group';
   const showMaxLength = item.type === 'string' || item.type === 'text';
   const isDisplay = item.type === 'display';
+  const isBoolean = item.type === 'boolean';
   const availableDataTypes = DATA_TYPES_BY_ITEM_TYPE[item.type] || [];
 
   return (
@@ -162,6 +163,27 @@ const ItemFields: FC<{ item: PracticeManagedQuestionnaireItem; dispatch: React.D
                 }
                 label="Read Only"
               />
+              {isBoolean && (
+                <Tooltip title="Hide the heading above the checkbox; only the text beside the checkbox is shown">
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={item.hideControlLabel || false}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'UPDATE_ITEM',
+                            key: item._key,
+                            field: 'hideControlLabel',
+                            value: e.target.checked || undefined,
+                          })
+                        }
+                      />
+                    }
+                    label="Hide Label"
+                  />
+                </Tooltip>
+              )}
               {showMaxLength && (
                 <TextField
                   size="small"

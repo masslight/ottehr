@@ -31,6 +31,7 @@ import {
 
 const DATA_TYPE_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.dataType;
 const INPUT_WIDTH_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.inputWidth;
+const HIDE_CONTROL_LABEL_URL = OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS.hideControlLabel;
 
 const baseManagedQuestionnaire = (
   overrides: Partial<PracticeManagedQuestionnaire> = {}
@@ -81,6 +82,44 @@ describe('practiceManagedQuestionnaireToFhir', () => {
         { url: INPUT_WIDTH_URL, valueString: 's' },
       ])
     );
+  });
+
+  it('converts hideControlLabel on a boolean item to an extension and strips the field', () => {
+    const questionnaire = baseManagedQuestionnaire({
+      item: [managedItem({ type: 'boolean', hideControlLabel: true })],
+    });
+
+    const fhir = practiceManagedQuestionnaireToFhir(questionnaire);
+
+    expect(fhir.item?.[0]).not.toHaveProperty('hideControlLabel');
+    expect(fhir.item?.[0].extension).toEqual([{ url: HIDE_CONTROL_LABEL_URL, valueBoolean: true }]);
+  });
+
+  it('drops a hideControlLabel left on an item that is no longer a boolean', () => {
+    const questionnaire = baseManagedQuestionnaire({
+      item: [managedItem({ type: 'string', hideControlLabel: true })],
+    });
+
+    const fhir = practiceManagedQuestionnaireToFhir(questionnaire);
+
+    expect(fhir.item?.[0]).not.toHaveProperty('hideControlLabel');
+    expect(fhir.item?.[0].extension).toBeUndefined();
+  });
+
+  it('removes the hideControlLabel extension when the flag is turned off', () => {
+    const questionnaire = baseManagedQuestionnaire({
+      item: [
+        managedItem({
+          type: 'boolean',
+          hideControlLabel: undefined,
+          extension: [{ url: HIDE_CONTROL_LABEL_URL, valueBoolean: true }],
+        }),
+      ],
+    });
+
+    const fhir = practiceManagedQuestionnaireToFhir(questionnaire);
+
+    expect(fhir.item?.[0].extension).toBeUndefined();
   });
 
   it('preserves non-ottehr extensions already present on the item', () => {
@@ -411,6 +450,27 @@ describe('fhirQuestionnaireItemToManaged', () => {
     });
 
     expect(item.inputWidth).toBe('m');
+  });
+
+  it('extracts a hideControlLabel extension into the hideControlLabel field', () => {
+    const item = fhirQuestionnaireItemToManaged({
+      linkId: 'item-1',
+      type: 'boolean',
+      extension: [{ url: HIDE_CONTROL_LABEL_URL, valueBoolean: true }],
+    });
+
+    expect(item.hideControlLabel).toBe(true);
+    expect(item.extension).toBeUndefined();
+  });
+
+  it('leaves hideControlLabel undefined when the extension is false', () => {
+    const item = fhirQuestionnaireItemToManaged({
+      linkId: 'item-1',
+      type: 'boolean',
+      extension: [{ url: HIDE_CONTROL_LABEL_URL, valueBoolean: false }],
+    });
+
+    expect(item.hideControlLabel).toBeUndefined();
   });
 
   it('preserves non-ottehr extensions', () => {
