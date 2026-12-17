@@ -653,6 +653,28 @@ describe('vaccine stock - funding-source warnings when a dose goes back', () => 
     ]);
   });
 
+  it('records the funding source a shipment gave the lot while the dose was being taken, and undoing it warns of nothing', async () => {
+    const store = makeStore([TDAP, makeLot('lot-a', 'A1', { fundingSource: 'vfc', onHand: 0 })]);
+    await placeOrder(store);
+    const transaction = vi.mocked(store.oystehr.fhir.transaction);
+    transaction.mockImplementationOnce(transaction.getMockImplementation()!).mockImplementationOnce(async () => {
+      receiveInto(store, 'lot-a', 'private', 5);
+      throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+    });
+
+    await administer(store);
+
+    expect(administrationEntries(store).map((entry) => [entry.type, entry.fundingSource])).toEqual([
+      ['administered', 'private'],
+    ]);
+    expect(onHand(store, 'lot-a')).toBe(4);
+
+    const response = await cancel(store);
+
+    expect(response).not.toHaveProperty('fundingSourceWarnings');
+    expect(onHand(store, 'lot-a')).toBe(5);
+  });
+
   it('warns when the dose goes back to a lot that a shipment of another funding source has relabelled', async () => {
     const store = await givenFrom([VFC_LOT]);
     receiveInto(store, 'lot-a', 'private', 5);

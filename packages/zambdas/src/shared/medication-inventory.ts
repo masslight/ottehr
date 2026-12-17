@@ -132,7 +132,7 @@ export type StockEntryWrite = Omit<InventoryStockEntryInput, 'lotReference'>;
 type StockEntryWrites =
   | StockEntryWrite
   | StockEntryWrite[]
-  | ((onHand: number, lotEntries: Observation[]) => StockEntryWrite | undefined);
+  | ((onHand: number, lotEntries: Observation[], lot: Medication) => StockEntryWrite | undefined);
 
 interface StockEntryWriteOptions {
   reviseLot?: (lot: Medication) => Medication;
@@ -187,7 +187,11 @@ export async function writeInventoryStockEntryOnce(
   { reviseLot = (lot) => lot, guard, guardChange }: StockEntryWriteOptions = {}
 ): Promise<{ lot: Medication; entry: Observation | undefined }> {
   const entriesAt = (onHand: number, lotEntries: Observation[]): StockEntryWrite[] =>
-    typeof entry === 'function' ? [entry(onHand, lotEntries) ?? []].flat() : Array.isArray(entry) ? entry : [entry];
+    typeof entry === 'function'
+      ? [entry(onHand, lotEntries, lot) ?? []].flat()
+      : Array.isArray(entry)
+      ? entry
+      : [entry];
   const guardWrite = guard ? [putUnchangedIfMatch(guard)] : [];
   if (!lot.id) {
     const entries = entriesAt(0, []);
@@ -374,7 +378,7 @@ export async function writeAdministrationStockChanges(
         : await oystehr.fhir.get<Medication>({ resourceType: 'Medication', id: change.lotId });
     const parsedLot = parseInventoryLot(lot);
     if (!parsedLot) throw new Error(`Medication/${change.lotId} is not an inventory lot`);
-    const result = await writeInventoryStockEntry(oystehr, lot, (_onHand, lotEntries) => {
+    const result = await writeInventoryStockEntry(oystehr, lot, (_onHand, lotEntries, currentLot) => {
       const recorded = lotEntries
         .flatMap((entry) => parseInventoryStockEntry(entry) ?? [])
         .filter((entry) => entry.medicationAdministrationId === medicationAdministrationId);
@@ -382,6 +386,7 @@ export async function writeAdministrationStockChanges(
         (planned) => planned.lotId === change.lotId
       );
       if (!current) return undefined;
+      const fundingSource = parseInventoryLot(currentLot)?.fundingSource;
       return {
         locationId: parsedLot.locationId,
         type: current.type,
@@ -393,9 +398,7 @@ export async function writeAdministrationStockChanges(
         medicationAdministrationId,
         reversesEntryId: current.reversesEntryId,
         administrationDeleted: current.administrationDeleted,
-        ...(current.type === 'administered' && parsedLot.fundingSource
-          ? { fundingSource: parsedLot.fundingSource }
-          : {}),
+        ...(current.type === 'administered' && fundingSource ? { fundingSource } : {}),
         ...(current.waste
           ? { components: [{ code: 'waste-amount', value: current.waste.amount, unit: current.waste.unit }] }
           : {}),
