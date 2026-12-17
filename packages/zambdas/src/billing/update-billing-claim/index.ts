@@ -80,6 +80,8 @@ import {
   resolvePayersByRef,
   resourceDisplayName,
   setClaimItemOrderingProviders,
+  setClaimItemPriorAuthorizationNumbers,
+  setClaimPriorAuthorizationNumber,
   setClaimRenderingProviderCareTeam,
   setClia,
   setCoverageRelationship,
@@ -421,8 +423,10 @@ async function attachClaimResources(
   if (fields.serviceLines) {
     const diagnosisCount = claim.diagnosis?.length ?? 0;
     const hasRenderingProvider = (claim.careTeam ?? []).some((member) => member.sequence === 1);
+    const informationSequenceByLine = new Map(claim.item?.map((item) => [item.sequence, item.informationSequence]));
     claim.item = fields.serviceLines.map((line, i) => ({
       sequence: i + 1,
+      informationSequence: line.sequence ? informationSequenceByLine.get(line.sequence) : undefined,
       careTeamSequence: hasRenderingProvider ? [1] : undefined,
       diagnosisSequence: buildDiagnosisSequence(line.diagnosisPointers, diagnosisCount),
       productOrService: { coding: [{ system: CODE_SYSTEM_HL7_HCPCS, code: line.cptCode }] },
@@ -443,6 +447,10 @@ async function attachClaimResources(
     const orderingProviders = fields.serviceLines.map((line) => line.orderingProvider);
     await assertOrderingProvidersExist(oystehr, orderingProviders);
     setClaimItemOrderingProviders(claim, orderingProviders);
+    setClaimItemPriorAuthorizationNumbers(
+      claim,
+      fields.serviceLines.map((line) => line.priorAuthorizationNumber)
+    );
     claim.total = { value: fields.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   } else if (fields.diagnoses) {
     // Diagnoses changed without lines: re-point items whose pointers no longer exist.
@@ -596,6 +604,8 @@ async function attachClaimResources(
       );
     }
   }
+
+  if (fields.priorAuthorizationNumber != null) setClaimPriorAuthorizationNumber(claim, fields.priorAuthorizationNumber);
 
   try {
     return await commitClaimResourceChange(oystehr, {

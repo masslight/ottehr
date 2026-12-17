@@ -1,5 +1,5 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
-import { Claim, Coverage, FhirResource, Organization, ProvenanceAgent } from 'fhir/r4b';
+import { Claim, ClaimSupportingInfo, Coverage, FhirResource, Organization, ProvenanceAgent } from 'fhir/r4b';
 import { getClaimNonInsurancePayer } from 'utils/lib/fhir/billing';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
 import { UpdateBillingResourceInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
@@ -622,6 +622,58 @@ describe('update-billing-claim concurrent edits', () => {
     await expect(performEffect({ fhir: { transaction } } as unknown as Oystehr, update, agent)).rejects.toBe(
       CLAIM_VERSION_CONFLICT_ERROR
     );
+  });
+});
+
+describe('update-billing-claim service line references to supporting info', () => {
+  const NUMBER_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-item-info-type';
+  const entry = (sequence: number, valueString: string, code?: string): ClaimSupportingInfo => ({
+    sequence,
+    category: { coding: [{ code: 'info' }] },
+    ...(code ? { code: { coding: [{ system: NUMBER_SYSTEM, code }] } } : {}),
+    valueString,
+  });
+  const line = { cptCode: '99213', units: 1, charges: 100, serviceDate: '2026-01-01', placeOfService: '20' };
+
+  it('keeps them on surviving lines, and replaces only their prior authorization numbers', async () => {
+    const productOrService = { coding: [{ code: '99213' }] };
+    const stored: Claim = {
+      ...claim,
+      supportingInfo: [entry(1, 'OLD', 'prior-authorization'), entry(2, 'note A'), entry(3, 'note B')],
+      item: [
+        { sequence: 1, productOrService, informationSequence: [2] },
+        { sequence: 2, productOrService },
+        { sequence: 3, productOrService, informationSequence: [1, 3] },
+      ],
+    };
+    const transaction = vi.fn().mockResolvedValue({ entry: [] });
+
+    // Line 2 is removed and a new line is added at the end.
+    await performEffect(
+      { fhir: { transaction } } as unknown as Oystehr,
+      {
+        resourceType: 'Claim',
+        resourceId: CLAIM_ID,
+        claimId: CLAIM_ID,
+        fields: {
+          serviceLines: [{ ...line, sequence: 1, priorAuthorizationNumber: 'NEW' }, { ...line, sequence: 3 }, line],
+        },
+        claim: stored,
+        secrets: {},
+      },
+      agent
+    );
+
+    const written = writtenResources(transaction).find((r): r is Claim => r.resourceType === 'Claim');
+    expect(
+      written?.item?.map(
+        (item) =>
+          item.informationSequence?.map(
+            (sequence) => written.supportingInfo?.find((info) => info.sequence === sequence)?.valueString
+          )
+      )
+    ).toEqual([['note A', 'NEW'], ['note B'], undefined]);
+    expect(written?.supportingInfo?.map((info) => info.valueString)).toEqual(['note A', 'note B', 'NEW']);
   });
 });
 

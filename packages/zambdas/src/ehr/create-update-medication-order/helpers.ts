@@ -26,6 +26,7 @@ import {
   OrderPackage,
 } from 'utils/lib/types/api/medication-administration.types';
 import { CPTCodeOption } from 'utils/lib/types/common';
+import { isDashed542Ndc, NDC_FORMAT_ERROR_MESSAGE } from 'utils/lib/types/data/billing/billing.constants';
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { administrationStockChanged, reconcileAdministrationStock } from '../../shared/medication-inventory';
 import { createMedicationAdministrationResource } from './fhir-resources-creation';
@@ -82,6 +83,12 @@ export function createMedicationCopy(
     resourceCopy.code.coding.push({ system: CODE_SYSTEM_NDC, code: orderData.ndc });
   }
   return resourceCopy;
+}
+
+// The form resends the saved NDC with every edit, so one saved before NDCs were validated must not block other changes.
+export function validateNdcFormat(ndc: string | undefined, savedNdc?: string): void {
+  if (!ndc || ndc === savedNdc || isDashed542Ndc(ndc)) return;
+  throw INVALID_INPUT_ERROR(NDC_FORMAT_ERROR_MESSAGE);
 }
 
 export async function getMedicationByName(oystehr: Oystehr, medicationName: string): Promise<Medication> {
