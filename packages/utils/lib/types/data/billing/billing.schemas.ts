@@ -762,7 +762,13 @@ const updateBillingResourceUnion = z.discriminatedUnion('resourceType', [
           .optional(),
         nonInsurancePayer: z.object({ id: nonEmptyString.uuid() }).nullable().optional(),
         diagnoses: z.array(claimDiagnosisSchema).optional(),
-        serviceLines: z.array(claimServiceLineSchema).optional(),
+        serviceLines: z
+          .array(
+            claimServiceLineSchema.extend({
+              sequence: z.number().int().positive().optional(),
+            })
+          )
+          .optional(),
         medicareSecondaryReasonCode: nonEmptyString.optional().or(z.literal('')),
         billType: nonEmptyString.min(4).max(4).optional().or(z.literal('')),
         patientDischargeStatusCode: nonEmptyString.max(2).optional().or(z.literal('')),

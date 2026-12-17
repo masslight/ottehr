@@ -1727,8 +1727,8 @@ describe('ClaimDetail — prior authorization numbers', () => {
 
     await waitFor(() => expect(updateBillingResourceMock).toHaveBeenCalledTimes(1));
     expect(updateBillingResourceMock.mock.calls[0][1].fields.serviceLines).toEqual([
-      expect.objectContaining({ priorAuthorizationNumber: 'AUTH456' }),
-      expect.objectContaining({ priorAuthorizationNumber: 'AUTH789' }),
+      expect.objectContaining({ sequence: 1, priorAuthorizationNumber: 'AUTH456' }),
+      expect.objectContaining({ sequence: 2, priorAuthorizationNumber: 'AUTH789' }),
     ]);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

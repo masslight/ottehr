@@ -10,6 +10,7 @@ import { OrderingProviderDialog, ServiceLineOrderingProvider } from './OrderingP
 import { ServiceLineIndicators } from './ServiceLineIndicators';
 
 export interface ServiceLineRow {
+  sequence?: number;
   cptCode: string;
   modifiers: string;
   units: string;

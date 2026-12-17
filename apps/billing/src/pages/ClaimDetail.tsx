@@ -1811,6 +1811,7 @@ function ServiceLinesSection({
   const toRows = useCallback(
     (): ServiceLineRow[] =>
       claim.serviceLines.map((line) => ({
+        sequence: line.sequence,
         cptCode: line.cptCode,
         modifiers: line.modifiers.join(', '),
         units: String(line.units),
@@ -1860,6 +1861,7 @@ function ServiceLinesSection({
           .map((m) => m.trim())
           .filter(Boolean);
         return {
+          ...(row.sequence ? { sequence: row.sequence } : {}),
           cptCode: row.cptCode.trim(),
           units: Number(row.units),
           charges: Number(row.charges),
