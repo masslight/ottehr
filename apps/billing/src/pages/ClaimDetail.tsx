@@ -989,7 +989,7 @@ export function InsuranceSection({
         // Handle updating claim-level payer ID and plan type if editing primary insurance
         // safe to look at this since it's a claim-level field
         if (data.payerId && data.payerId !== claim.payorFhirId) {
-          const err = await updateResource('Claim', claim.id, { payerId: data.payerId });
+          const err = await updateResource('Claim', claim.id, { payerId: data.payerId }, false);
           if (err) return err;
         }
       }
@@ -1002,9 +1002,10 @@ export function InsuranceSection({
       });
       // Clear medicare secondary reason, which is a claim property
       if (!isMedicarePlanType(data.planType)) {
-        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' });
+        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' }, false);
         if (err) return err;
       }
+      await refetchClaim();
       resetFields();
       await refetchCoverage();
       return null;
