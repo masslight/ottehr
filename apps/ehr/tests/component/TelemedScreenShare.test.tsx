@@ -7,7 +7,7 @@ import { dataTestIds } from '../../src/constants/data-test-ids';
 import { ScreenShareBanner } from '../../src/features/visits/telemed/components/appointment/ScreenShareBanner';
 import { VideoMinimizedContext } from '../../src/features/visits/telemed/components/appointment/videoLayoutContext';
 import { VideoRoom } from '../../src/features/visits/telemed/components/appointment/VideoRoom';
-import { useScreenShare } from '../../src/features/visits/telemed/hooks/useScreenShare';
+import { cancelPendingScreenCapture, useScreenShare } from '../../src/features/visits/telemed/hooks/useScreenShare';
 import { useVideoCallStore } from '../../src/features/visits/telemed/state/video-call/video-call.store';
 
 const chime = vi.hoisted(() => ({
@@ -58,6 +58,7 @@ describe('Telemed screen share (provider)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    cancelPendingScreenCapture();
     chime.controls.isLocalUserSharing = false;
     chime.controls.isLocalShareLoading = false;
     chime.controls.toggleContentShare.mockResolvedValue(undefined);
@@ -181,6 +182,50 @@ describe('Telemed screen share (provider)', () => {
 
       await act(() => result.current.toggle());
 
+      expect(chime.controls.toggleContentShare).not.toHaveBeenCalled();
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+    });
+
+    test('ignores clicks while the screen picker is open', async () => {
+      let pick: (stream: MediaStream) => void = () => undefined;
+      const getDisplayMedia = vi.fn(() => new Promise<MediaStream>((resolve) => (pick = resolve)));
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia } });
+      const { result } = renderHook(() => useScreenShare());
+
+      let pendingToggle: Promise<void> = Promise.resolve();
+      await act(async () => {
+        pendingToggle = result.current.toggle();
+        await result.current.toggle();
+      });
+
+      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+
+      const stream = { getTracks: () => [] } as unknown as MediaStream;
+
+      await act(async () => {
+        pick(stream);
+        await pendingToggle;
+      });
+
+      expect(chime.controls.toggleContentShare).toHaveBeenCalledTimes(1);
+      expect(chime.controls.toggleContentShare).toHaveBeenCalledWith(stream);
+    });
+
+    test('stops a screen picked after the call was torn down instead of sharing it', async () => {
+      let pick: (stream: MediaStream) => void = () => undefined;
+      const getDisplayMedia = vi.fn(() => new Promise<MediaStream>((resolve) => (pick = resolve)));
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia } });
+      const { result, unmount } = renderHook(() => useScreenShare());
+
+      const pendingToggle = result.current.toggle();
+      unmount();
+      cancelPendingScreenCapture();
+
+      const stop = vi.fn();
+      pick({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+      await pendingToggle;
+
+      expect(stop).toHaveBeenCalledTimes(1);
       expect(chime.controls.toggleContentShare).not.toHaveBeenCalled();
       expect(enqueueSnackbar).not.toHaveBeenCalled();
     });

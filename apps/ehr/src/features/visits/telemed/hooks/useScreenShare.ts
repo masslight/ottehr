@@ -13,6 +13,15 @@ const DISPLAY_MEDIA_OPTIONS = {
 const isScreenCaptureSupported = (): boolean =>
   typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
+let openPicker: { isCancelled: boolean } | null = null;
+
+export const cancelPendingScreenCapture = (): void => {
+  if (openPicker) {
+    openPicker.isCancelled = true;
+    openPicker = null;
+  }
+};
+
 export const useScreenShare = (): {
   isSupported: boolean;
   isSharing: boolean;
@@ -37,12 +46,33 @@ export const useScreenShare = (): {
 
   const toggle = useCallback(async (): Promise<void> => {
     const isStarting = !isLocalUserSharing && !isLocalShareLoading;
+
+    if (isStarting && openPicker) {
+      return;
+    }
+
     isStartPending.current = isStarting;
 
     let stream: MediaStream | undefined;
     try {
       if (isStarting) {
-        stream = await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS);
+        const picker = { isCancelled: false };
+        openPicker = picker;
+
+        try {
+          stream = await navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_OPTIONS);
+        } finally {
+          if (openPicker === picker) {
+            openPicker = null;
+          }
+        }
+
+        if (picker.isCancelled) {
+          isStartPending.current = false;
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
         await toggleContentShare(stream);
       } else {
         await toggleContentShare();
