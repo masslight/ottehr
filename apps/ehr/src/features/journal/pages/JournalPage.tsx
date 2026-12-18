@@ -464,7 +464,13 @@ export const JournalPage = (): ReactElement => {
           >
             <Paper
               elevation={0}
-              sx={{ borderRadius: '8px', boxShadow: `0 0 0 1px ${JOURNAL_COLORS.line}`, overflow: 'hidden' }}
+              sx={{
+                // The rows lay themselves out by the list's width.
+                containerType: 'inline-size',
+                borderRadius: '8px',
+                boxShadow: `0 0 0 1px ${JOURNAL_COLORS.line}`,
+                overflow: 'hidden',
+              }}
             >
               <Box
                 sx={{
