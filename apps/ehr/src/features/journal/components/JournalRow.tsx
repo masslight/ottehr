@@ -18,6 +18,8 @@ import {
   JournalRowRef,
   lookaheadLabel,
   ROW_ACTIONS_CLASS,
+  ROW_ICON_GAP,
+  ROW_ICON_SIZE,
   rowRole,
 } from '../helpers/journalHelpers';
 import { DotColor, JournalDot } from './JournalDot';
@@ -165,8 +167,13 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
           rowGap: '2px',
           py: '6px',
           '& .journal-todo': { gridColumn: 2, gridRow: 2 },
-          // Beside both lines: icons that wrap would otherwise make the name's line as tall as they are.
-          [`& .${ROW_ACTIONS_CLASS}`]: { gridColumn: 3, gridRow: '1 / span 2' },
+          // Beside both lines: icons that wrap would otherwise make the name's line as tall as they are. At most five
+          // to a line, for two even lines that leave the to-dos room; 1ch is for the separator, which is narrower.
+          [`& .${ROW_ACTIONS_CLASS}`]: {
+            gridColumn: 3,
+            gridRow: '1 / span 2',
+            maxWidth: `calc(${5 * (ROW_ICON_SIZE + ROW_ICON_GAP)}px + 1ch)`,
+          },
         },
       })}
     >

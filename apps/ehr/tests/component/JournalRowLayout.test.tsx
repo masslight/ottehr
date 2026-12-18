@@ -83,7 +83,8 @@ describe('journal row layout', () => {
     const cell = (selector: string): string => narrow.match(new RegExp(`\\.${selector}\\{([^}]*)\\}`))?.[1] ?? '';
     expect(row.querySelector('.journal-todo')).toBeInTheDocument();
     expect(cell('journal-todo')).toBe('grid-column:2;grid-row:2;');
-    expect(cell(ROW_ACTIONS_CLASS)).toBe('grid-column:3;grid-row:1/span 2;');
+    // At most five 34px icons, their 6px gaps and the separator on a line, so the icons take two even lines.
+    expect(cell(ROW_ACTIONS_CLASS)).toBe('grid-column:3;grid-row:1/span 2;max-width:calc(200px + 1ch);');
   });
 
   it('wraps the icons when they don’t fit next to the name, so they never cover it', () => {
