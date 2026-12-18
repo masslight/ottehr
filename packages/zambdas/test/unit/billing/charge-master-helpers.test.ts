@@ -8,6 +8,7 @@ import {
   chargeItemDefinitionTypeSearchParam,
   getChargeMasterPrice,
   selectBestChargeMaster,
+  selectBestChargeMasterEntry,
 } from '../../../src/billing/charge-master.helpers';
 import { CHARGE_ITEM_DEFINITION_DEFAULT_SYSTEM, CHARGE_ITEM_DEFINITION_TYPE_SYSTEM } from '../../../src/billing/shared';
 
@@ -99,6 +100,36 @@ describe('getChargeMasterPrice', () => {
       ],
     });
     expect(getChargeMasterPrice(duplicated, '99213', [])).toBe(111);
+  });
+});
+
+describe('selectBestChargeMasterEntry', () => {
+  const chargeMaster = makeChargeMaster({
+    prices: [
+      { code: '99213', amount: 150 },
+      { code: '99214', amount: 250, modifier: '25' },
+      { code: '99214', amount: 200 },
+      { code: '99215', amount: 300, modifier: '25' },
+    ],
+  });
+
+  it('prefers the entry matching one of the modifiers', () => {
+    expect(selectBestChargeMasterEntry(chargeMaster, '99214', ['59', '25'])?.price).toBe(250);
+  });
+
+  it("falls back to the code's modifier-less entry when no modifier entry matches", () => {
+    expect(selectBestChargeMasterEntry(chargeMaster, '99213', ['25'])?.price).toBe(150);
+    expect(selectBestChargeMasterEntry(chargeMaster, '99214', ['59'])?.price).toBe(200);
+  });
+
+  it('uses only the modifier-less entry for a line without modifiers', () => {
+    expect(selectBestChargeMasterEntry(chargeMaster, '99214', [])?.price).toBe(200);
+    expect(selectBestChargeMasterEntry(chargeMaster, '99215', [])).toBeUndefined();
+  });
+
+  it('returns undefined when neither entry exists', () => {
+    expect(selectBestChargeMasterEntry(chargeMaster, '99215', ['59'])).toBeUndefined();
+    expect(selectBestChargeMasterEntry(chargeMaster, '00000', ['25'])).toBeUndefined();
   });
 });
 

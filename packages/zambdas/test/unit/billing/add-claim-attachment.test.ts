@@ -438,4 +438,29 @@ describe('add-claim-attachment', () => {
       },
     ]);
   });
+
+  it('numbers the attachment above the highest sequence when the existing ones have gaps', async () => {
+    (fetchById as Mock<typeof fetchById>).mockResolvedValueOnce({
+      resourceType: 'Claim',
+      id: 'claim-id',
+      status: 'active',
+      type: { coding: [] },
+      created: DateTime.now().toISO(),
+      insurance: [],
+      patient: { reference: 'patient-id' },
+      priority: { coding: [] },
+      provider: { reference: 'organization-id' },
+      use: 'claim',
+      supportingInfo: [1, 3].map((sequence) => ({ sequence, category: { coding: [] } })),
+    });
+    const oystehr = makeClient();
+    await attach(oystehr, {
+      claimId: 'claim-id',
+      name: 'My Title',
+      fileName: 'File.new.pdf',
+      secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
+    });
+    const [{ requests }] = (oystehr.fhir.transaction as Mock).mock.calls[0];
+    expect(requests[1].operations[0].value.sequence).toBe(4);
+  });
 });

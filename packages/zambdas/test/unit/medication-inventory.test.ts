@@ -22,6 +22,7 @@ import { CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
 import {
   InHouseMedicationInventory,
   InventoryStockWriteResponse,
+  ReceiveMedicationShipmentInputSchema,
   ReceiveMedicationShipmentResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
 import {
@@ -30,6 +31,7 @@ import {
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { NDC_FORMAT_ERROR_MESSAGE } from 'utils/lib/types/data/billing/billing.constants';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { performEffect as receivePerformEffect } from '../../src/ehr/configuration/in-house-medications/receive-medication-shipment/index';
@@ -347,6 +349,36 @@ const receiveBody = {
   manufacturer: 'Civica',
   vendor: 'McKesson',
 };
+
+describe('receive-medication-shipment - NDC format', () => {
+  const parse = (ndc: string): ReturnType<typeof ReceiveMedicationShipmentInputSchema.safeParse> =>
+    ReceiveMedicationShipmentInputSchema.safeParse({
+      ...receiveBody,
+      medicationId: '6f1c2a4e-1111-4b2a-9c3d-000000000001',
+      locationId: '6f1c2a4e-2222-4b2a-9c3d-000000000002',
+      ndc,
+    });
+
+  it.each(['72572-0160-25', '72572016025', '0409-4888-02', '72572-160-25', '12345-6789-1'])(
+    'accepts %s and keeps it as entered',
+    (ndc) => {
+      expect(parse(ndc).data?.ndc).toBe(ndc);
+    }
+  );
+
+  it.each(['7257216025', '5555', '72572-160', '72572-0160-255', '7257-20160-25', 'ABCDE-0160-25'])(
+    'rejects %s',
+    (ndc) => {
+      expect(parse(ndc).error?.issues).toEqual([
+        expect.objectContaining({ path: ['ndc'], message: NDC_FORMAT_ERROR_MESSAGE }),
+      ]);
+    }
+  );
+
+  it('reports a blank NDC as missing, not as badly formatted', () => {
+    expect(parse('  ').error?.issues).toEqual([expect.objectContaining({ path: ['ndc'], code: 'too_small' })]);
+  });
+});
 
 describe('receive-medication-shipment - performEffect', () => {
   const performer = 'Practitioner/nurse-1';
