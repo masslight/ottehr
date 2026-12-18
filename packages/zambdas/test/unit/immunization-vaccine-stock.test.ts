@@ -296,8 +296,19 @@ const administer = async (
   });
 };
 
-const cancel = (store: Store, practitionerId = 'pr-1'): Promise<CancelImmunizationOrderResponse> =>
-  cancelImmunizationOrder(store.oystehr, {} as Oystehr, { orderId: 'order-1' }, practitionerId);
+const cancel = async (store: Store, practitionerId = 'pr-1'): Promise<CancelImmunizationOrderResponse> =>
+  cancelImmunizationOrder(
+    store.oystehr,
+    {} as Oystehr,
+    { orderId: 'order-1' },
+    {
+      userPractitionerId: practitionerId,
+      medicationAdministration: await store.oystehr.fhir.get<MedicationAdministration>({
+        resourceType: 'MedicationAdministration',
+        id: 'order-1',
+      }),
+    }
+  );
 
 const administrationEntries = (store: Store): InventoryStockEntry[] =>
   store.ledger
