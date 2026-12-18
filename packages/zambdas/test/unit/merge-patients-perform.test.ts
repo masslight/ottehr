@@ -41,9 +41,13 @@ const tokenMatches = (codings: Coding[] | undefined, value: string): boolean =>
     return (codings ?? []).some((c) => (system === undefined || c.system === system) && (!code || c.code === code));
   });
 
-/** In-memory FHIR server for the searches, reads and transactions performMerge issues; unknown params throw. */
+/**
+ * In-memory FHIR server for the searches, reads and transactions performMerge issues; unknown params throw.
+ * `alongsideMatches` is added to every searchset a batch answers with, as a server may add an OperationOutcome.
+ */
 const createFakeFhir = (
-  seed: FhirResource[]
+  seed: FhirResource[],
+  alongsideMatches: FhirResource[] = []
 ): { oystehr: Oystehr; store: Map<string, AnyResource>; transactions: BatchInputRequest<FhirResource>[][] } => {
   const store = new Map<string, AnyResource>(seed.map((r) => [`${r.resourceType}/${r.id}`, structuredClone(r)]));
   const transactions: BatchInputRequest<FhirResource>[][] = [];
@@ -105,7 +109,7 @@ const createFakeFhir = (
             resource: {
               resourceType: 'Bundle',
               type: 'searchset',
-              entry: search(resourceType, params).map((resource) => ({ resource })),
+              entry: [...search(resourceType, params), ...alongsideMatches].map((resource) => ({ resource })),
             },
           };
         }),
@@ -188,9 +192,8 @@ const seed = (): FhirResource[] => {
   ];
 };
 
-const runMerge = async (extraSeed: FhirResource[] = []): Promise<ReturnType<typeof createFakeFhir>> => {
-  const fake = createFakeFhir([...seed(), ...extraSeed]);
-  await performMerge(
+const mergeInto = (fake: ReturnType<typeof createFakeFhir>): Promise<void> =>
+  performMerge(
     {
       mainPatientId: MAIN_ID,
       otherPatientId: OTHER_ID,
@@ -201,6 +204,10 @@ const runMerge = async (extraSeed: FhirResource[] = []): Promise<ReturnType<type
     fake.oystehr,
     'token'
   );
+
+const runMerge = async (extraSeed: FhirResource[] = []): Promise<ReturnType<typeof createFakeFhir>> => {
+  const fake = createFakeFhir([...seed(), ...extraSeed]);
+  await mergeInto(fake);
   return fake;
 };
 
@@ -289,5 +296,21 @@ describe('performMerge — related persons', () => {
 
     expect(mainRelatedPersonIds(store)).toEqual(['other-attorney', 'other-contact', 'other-emergency-contact']);
     expect(store.get('RelatedPerson/other-emergency-contact-2')?.patient.reference).toBe(OTHER_REF);
+  });
+});
+
+describe('performMerge — chart resources', () => {
+  it('passes over an OperationOutcome a chart search returns alongside its matches', async () => {
+    const fake = createFakeFhir(seed(), [{ resourceType: 'OperationOutcome', issue: [] }]);
+    await mergeInto(fake);
+
+    expect((fake.store.get('DeviceRequest/visit-order') as DeviceRequest).subject.reference).toBe(MAIN_REF);
+  });
+
+  it('moves nothing when a chart search returns a type the merge does not know to move', async () => {
+    const fake = createFakeFhir(seed(), [{ resourceType: 'Patient', id: 'stray' }]);
+
+    await expect(mergeInto(fake)).rejects.toThrow('returned Patient, which is not in MOVED_RESOURCE_TYPES');
+    expect(fake.transactions).toEqual([]);
   });
 });
