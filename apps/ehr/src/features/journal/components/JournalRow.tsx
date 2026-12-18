@@ -1,6 +1,6 @@
 import { Box, Tooltip, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
-import { Fragment, memo, ReactElement, ReactNode, useMemo } from 'react';
+import { memo, ReactElement, ReactNode, useMemo } from 'react';
 import { FlaggedReasonIcon } from 'src/components/FlaggedReasonIcon';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
@@ -70,8 +70,9 @@ const dotColor = (ref: JournalRowRef, kind: JournalKind): DotColor => {
   }
 };
 
+/** Goes inside the piece before it, right after its text, so it never wraps onto a line of its own. */
 export const ItemSeparator = (): ReactElement => (
-  <Box component="span" sx={{ color: JOURNAL_COLORS.line, flexShrink: 0 }}>
+  <Box component="span" sx={{ color: JOURNAL_COLORS.line, ml: '6px' }}>
     |
   </Box>
 );
@@ -81,10 +82,10 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
   const { row, section } = rowRef;
   const actions = useMemo(() => buildJournalActions(rowRef), [rowRef]);
   const items = row.items.map((item, index) => (
-    <Fragment key={item.id}>
-      {index > 0 && <ItemSeparator />}
+    <Box component="span" key={item.id}>
       <JournalItemLink item={item} now={now} />
-    </Fragment>
+      {index < row.items.length - 1 && <ItemSeparator />}
+    </Box>
   ));
 
   let todo: ReactNode;
@@ -105,8 +106,8 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
               {row.room ? ` in room ${row.room}` : ''}
             </>
           )}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
-        {items.length > 0 && <ItemSeparator />}
         {items}
       </>
     );
@@ -131,8 +132,8 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
             {formatAge(row.waitingSince, now)}
           </Box>
           {row.room ? ` in room ${row.room}` : ''}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
-        {items.length > 0 && <ItemSeparator />}
         {items}
       </>
     );
@@ -141,8 +142,8 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
       <>
         <Box component="span" sx={QUIET_SX}>
           {inProgressLabel(rowRole(row, kind))}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
-        {items.length > 0 && <ItemSeparator />}
         {items}
       </>
     );
