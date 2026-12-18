@@ -16,7 +16,7 @@ import {
   TaggedFormPlacement,
 } from 'utils/lib/types/data/practice-managed-questionnaires/practice-managed-questionnaire.types';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
-import { sendErrors } from './errors';
+import { sendWarning } from './errors';
 
 /** Fetches each canonical Questionnaire once per request; a patient's visits mostly share form versions. */
 export const makeQuestionnaireLoader = (oystehr: Oystehr): ((canonical: string) => Promise<Questionnaire>) => {
@@ -63,10 +63,16 @@ export const getIntakePaperworkFlowForms = async (
     questionnaire = await loadQuestionnaire(qr.questionnaire ?? '');
   } catch (e) {
     console.log(`Error getting Questionnaire for QuestionnaireResponse/${qr.id}`, e);
-    const errorMessage = `Error getting Questionnaire for QuestionnaireResponse/${qr.id}`;
     const ENVIRONMENT = getSecret(SecretsKeys.ENVIRONMENT, secrets);
-    // no need to error and fail the call but this would be odd so alerting
-    await sendErrors(errorMessage, ENVIRONMENT);
+    // A QuestionnaireResponse pointing at a Questionnaire we can't resolve is a data problem, not a code
+    // defect: we don't fail get-visit-details over it, but we alert so whoever owns the data can fix it.
+    // Warning level (static message, specifics in extra) keeps it out of the bug-triage error stream and
+    // groups every occurrence into one Sentry issue.
+    sendWarning('Could not load the Questionnaire for an intake paperwork QuestionnaireResponse', ENVIRONMENT, {
+      questionnaireResponseId: qr.id,
+      questionnaire: qr.questionnaire,
+      reason: e instanceof Error ? e.message : String(e),
+    });
   }
 
   if (!questionnaire || !questionnaire.derivedFrom) return;
