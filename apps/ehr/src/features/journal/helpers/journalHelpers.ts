@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
+import { patientReferralsPath, visitPlanPath } from 'src/features/referrals/referralPaths';
 import {
   getManualTaskLink,
   OPEN_DOSESPOT,
@@ -20,6 +21,7 @@ import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
@@ -204,6 +206,7 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
       return { label: OPEN_DOSESPOT, dosespot: true };
     case 'task': {
       if (item.category === DME_TASK.category) return button('Go to Order');
+      if (item.category === REFERRAL_TASK.category) return button('Go to task');
       // The Tasks page builds Go to task only for tasks made with New Task; a result, a Support Chat request or the
       // eRX task gets its own button from its own ticket.
       if (!item.category?.startsWith('manual')) return undefined;
@@ -274,6 +277,11 @@ export const journalItemLink = (item: JournalItem): string => {
       // The Tasks page's Go to Order for a DME "Dispense" task (useTasks fhirTaskToTask).
       if (item.category === DME_TASK.category && item.orderId && appointmentId) {
         return chart(getDmeOrderDetailsUrl(appointmentId, item.orderId));
+      }
+      // The Tasks page's Go to task for a referral task: the visit's Plan, else the patient's Referrals tab.
+      if (item.category === REFERRAL_TASK.category) {
+        if (appointmentId) return chart(visitPlanPath(appointmentId, item.orderId));
+        return patientId ? patientReferralsPath(patientId, item.orderId) : TASKS_URL;
       }
       const taskLink = getManualTaskLink({
         category: item.category ?? '',
