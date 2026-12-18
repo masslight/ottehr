@@ -22,8 +22,6 @@ export const CLAIM_SELECTION_FILTER_FIELDS = [
   'modifier',
   'orderingProvider',
   'ndcCode',
-  // Not in the filter catalog; V1 filters by it.
-  'placeOfService',
 ] as const;
 
 export const CLAIM_AMOUNT_FILTER_FIELDS = [

@@ -235,7 +235,6 @@ const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
   modifier: 'Modifier',
   orderingProvider: 'Ordering Provider',
   ndcCode: 'NDC Code',
-  placeOfService: 'Place of Service',
 };
 
 const conditionCodes = (condition: ClaimSelectionCondition, normalize: (code: string) => string): string[] => [
@@ -591,7 +590,6 @@ const SELECTION_FILTERS: Record<ClaimSelectionFilterField, ConditionCompiler<Cla
   diagnosisCode: diagnosisCodeFilter,
   cptCode: serviceLineFilter((line) => codesOf(line.productOrService), lineCodes()),
   modifier: serviceLineFilter((line) => (line.modifier ?? []).flatMap((modifier) => codesOf(modifier)), lineCodes()),
-  placeOfService: serviceLineFilter((line) => codesOf(line.locationCodeableConcept), lineCodes()),
   ndcCode: serviceLineFilter((line) => {
     const ndc = readClaimItemDrug(line)?.ndc;
     return ndc ? [normalizeNdc(ndc)] : [];
