@@ -305,6 +305,38 @@ export const journalItemLink = (item: JournalItem): string => {
   }
 };
 
+/** Lower case without accents ("García" → "garcia"), as Oystehr's name search ignores accents. */
+const fold = (text: string): string => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const APOSTROPHES = /['’]/g;
+
+/**
+ * Search: every typed word starts a word of the patient's name, e.g. "gus pen". Ignores case and accents;
+ * hyphens split words ("lopez" finds García-López) and apostrophes are optional ("obrien", "brien": O'Brien).
+ */
+export const matchesSearch = (name: string | undefined, query: string): boolean => {
+  const typed = fold(query)
+    .replace(APOSTROPHES, '')
+    .split(/[\s-]+/)
+    .filter(Boolean);
+  if (!typed.length) return true;
+  if (!name) return false;
+  const words = fold(name)
+    .split(/[\s-]+/)
+    .flatMap((word) => [word.replace(APOSTROPHES, ''), ...word.split(APOSTROPHES)]);
+  return typed.every((t) => words.some((word) => word.startsWith(t)));
+};
+
+export const rowMatchesSearch = (row: JournalRow, query: string): boolean => matchesSearch(row.patient?.name, query);
+
+/** The Patients page prefilled from the search text. */
+export const patientsSearchUrl = (query: string): string => {
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  const params = new URLSearchParams();
+  if (words.length > 1) params.set('givenNames', words.slice(0, -1).join(' '));
+  params.set('lastName', words[words.length - 1] ?? '');
+  return `/patients?${params.toString()}`;
+};
+
 const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string; many: string }[] = [
   { matches: (i) => i.kind === 'unsigned-note', one: 'unsigned note', many: 'unsigned notes' },
   {
