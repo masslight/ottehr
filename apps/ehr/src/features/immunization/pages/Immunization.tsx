@@ -167,7 +167,12 @@ export const Immunization: React.FC<ImmunizationProps> = ({ tab, onTabChange, on
             onSwitch={() => setIsImmunizationHistoryCollapsed((prev) => !prev)}
             withBorder={false}
           >
-            <OrderHistoryTable showActions={false} administeredOnly immunizationInput={{ patientId: patient?.id }} />
+            <OrderHistoryTable
+              showActions={false}
+              administeredOnly
+              immunizationInput={{ patientId: patient?.id }}
+              canDeleteExternal={!isReadOnly}
+            />
           </AccordionCard>
           {content.mar}
           <ImmunizationNotes />

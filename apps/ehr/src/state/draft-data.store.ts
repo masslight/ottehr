@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { DmeOrderFormValues } from 'src/features/dme/components/dmeQuickPick';
+import type { ExternalImmunizationLineDraft } from 'src/features/immunization/components/externalImmunizationLine';
 import { LateralityValue } from 'utils/lib/fhir/radiology';
 import {
   CPTCodeDTO,
@@ -78,7 +79,11 @@ type CreateProcedureDraft = Partial<ProcedurePageState & GenericStateDraft>;
 type CreateNursingOrderDraft = Partial<CreateNursingOrderInput & GenericStateDraft>;
 type CreateImmunizationOrderDraft = Partial<
   InputImmunizationOrderDetails &
-    GenericStateDraft & { administrationDetails: InputImmunizationOrderAdministrationDetails }
+    GenericStateDraft & {
+      administrationDetails: InputImmunizationOrderAdministrationDetails;
+      /** The doses administered externally that the order page will record with the order. */
+      externalLines: ExternalImmunizationLineDraft[];
+    }
 >;
 type CreateInHouseMedicationOrderDraft = Partial<MedicationData & GenericStateDraft>;
 export type CreateDmeOrderDraft = Partial<DmeOrderFormValues & GenericStateDraft>;
