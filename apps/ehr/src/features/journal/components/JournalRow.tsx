@@ -166,7 +166,8 @@ export const JournalRow = memo(function JournalRow({
       }}
       sx={(theme) => ({
         display: 'grid',
-        gridTemplateColumns: '10px 150px minmax(0, 1fr) auto',
+        // 170px fits the widest name-column line, the date of birth ("DOB: 08/28/2024 (23 m)" is 162px in 14px Rubik).
+        gridTemplateColumns: '10px 170px minmax(0, 1fr) auto',
         columnGap: '12px',
         alignItems: 'center',
         minHeight: 40,
