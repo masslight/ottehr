@@ -1,7 +1,8 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { Claim, ClaimItem, Coverage, FhirResource, Resource } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
-import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { escapeFhirSearchValue, escapeFhirTokenSearchValue } from 'utils/lib/fhir/searchValue';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
@@ -60,6 +61,9 @@ import {
   subscriberMatches,
 } from './coverage-subscribers';
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
+import { toCents } from './manual-era';
+import { humanNameWords, NameMatcher, nameWords, noNameMatches, personNameMatcher } from './name-match';
+import { readReferencedResources } from './read-references';
 import {
   ClaimSearchParam,
   EXTENSION_CLAIM_ITEM_ORDERING_PROVIDER,
@@ -206,15 +210,13 @@ export function compareNumber(actual: number, op: ClaimComparisonFilterOp, expec
   }
 }
 
-const toCents = (amount: number): number => Math.round(amount * 100);
 const compareAmount = (actual: number, op: ClaimComparisonFilterOp, expected: number): boolean =>
   compareNumber(toCents(actual), op, toCents(expected));
 const compareQuantity = (actual: number, op: ClaimComparisonFilterOp, expected: number): boolean =>
   compareNumber(Math.round(actual * 1000), op, Math.round(expected * 1000));
 
 const trimCode = (code: string): string => code.trim();
-const referenceId = (reference: string | undefined): string | undefined =>
-  reference ? reference.slice(reference.lastIndexOf('/') + 1) : undefined;
+const bareId = (idOrReference: string): string => getIdFromReference(idOrReference) ?? idOrReference;
 
 const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
   payer: 'Payer',
@@ -255,7 +257,7 @@ const conditionIds = (condition: ClaimSelectionCondition): string[] => {
       `${FIELD_LABELS[condition.field]} must be chosen from the list, not typed ("${typed.label}")`
     );
   }
-  return [...new Set(condition.values.map((value) => referenceId(value.id) as string))];
+  return [...new Set(condition.values.map((value) => bareId(value.id as string)))];
 };
 
 const namedReferenceOf: Record<ClaimNamedReferenceField, (claim: Claim) => string | undefined> = {
@@ -283,10 +285,8 @@ const IMPOSSIBLE_TAG_CODE = 'ottehr-no-claim-matches';
 
 const param = (name: string, value: string): ClaimSearchParam => ({ name, value });
 
-const escapeTagCode = (code: string): string => code.replace(/[,$|]/g, (char) => `\\${char}`);
-
 function tagParams(systems: string[], op: ClaimSelectionFilterOp, codes: string[]): ClaimSearchParam[] {
-  const tagValue = (system: string, code: string): string => `${system}|${escapeTagCode(code)}`;
+  const tagValue = (system: string, code: string): string => `${system}|${escapeFhirTokenSearchValue(code)}`;
   const tagValues = (values: string[]): string =>
     systems.flatMap((system) => values.map((code) => tagValue(system, code))).join(',');
   if (op === 'anyOf') return [param('_tag', tagValues(codes))];
@@ -324,27 +324,9 @@ const tagFilter =
     searchParams: tagParams(systems, condition.op, conditionCodes(condition, trimCode)),
   });
 
-const escapeSearchValue = (value: string): string => value.replace(/[\\,$|]/g, (char) => `\\${char}`);
-
 const conditionNames = (condition: ClaimSelectionCondition): string[] => [
   ...new Set(condition.values.map((value) => value.label.trim()).filter(Boolean)),
 ];
-
-type NameMatcher = (typed: string) => boolean;
-
-const nameWords = (text: string): string[] =>
-  text
-    .toLowerCase()
-    .split(/[\s,]+/)
-    .filter(Boolean);
-
-const personNameMatcher =
-  (parts: string[]): NameMatcher =>
-  (typed) => {
-    const stored = parts.flatMap(nameWords);
-    const words = nameWords(typed);
-    return words.length > 0 && words.every((word) => stored.some((part) => part.startsWith(word)));
-  };
 
 const wholeNameMatcher =
   (names: string[]): NameMatcher =>
@@ -353,26 +335,11 @@ const wholeNameMatcher =
     return !!wanted && names.some((name) => name.toLowerCase().startsWith(wanted));
   };
 
-const noNameMatches: NameMatcher = () => false;
-
 function referenceNameMatcher(resource: FhirResource): NameMatcher {
-  const present = (values: (string | undefined)[]): string[] =>
-    values.flatMap((value) => (value?.trim() ? [value.trim()] : []));
-  if (resource.resourceType === 'Practitioner') {
-    return personNameMatcher(
-      present(
-        (resource.name ?? []).flatMap((name) => [
-          name.text,
-          name.family,
-          ...(name.given ?? []),
-          ...(name.prefix ?? []),
-          ...(name.suffix ?? []),
-        ])
-      )
-    );
-  }
+  if (resource.resourceType === 'Practitioner') return personNameMatcher(humanNameWords(resource.name));
   if (resource.resourceType === 'Organization' || resource.resourceType === 'Location') {
-    return wholeNameMatcher(present([resource.name, ...(resource.alias ?? [])]));
+    const names = [resource.name, ...(resource.alias ?? [])];
+    return wholeNameMatcher(names.flatMap((name) => (name?.trim() ? [name.trim()] : [])));
   }
   return noNameMatches;
 }
@@ -386,7 +353,7 @@ function namedReferenceSearch(
   NAMED_REFERENCE_TYPES[field].forEach((resourceType) => {
     const chain = `${NAMED_REFERENCE_SEARCH_PARAMS[field]}:${resourceType}.name`;
     if (resourceType !== 'Practitioner') {
-      byType[resourceType] = [param(chain, names.map(escapeSearchValue).join(','))];
+      byType[resourceType] = [param(chain, names.map(escapeFhirSearchValue).join(','))];
       return;
     }
     const wordsOfNames = names.map(nameWords).filter((words) => words.length > 0);
@@ -395,8 +362,8 @@ function namedReferenceSearch(
     const longest = (words: string[]): string => words.reduce((a, b) => (b.length > a.length ? b : a));
     byType[resourceType] =
       wordsOfNames.length === 1
-        ? wordsOfNames[0].map((word) => param(`${chain}:contains`, escapeSearchValue(word)))
-        : [param(`${chain}:contains`, [...new Set(wordsOfNames.map(longest))].map(escapeSearchValue).join(','))];
+        ? wordsOfNames[0].map((word) => param(`${chain}:contains`, escapeFhirSearchValue(word)))
+        : [param(`${chain}:contains`, [...new Set(wordsOfNames.map(longest))].map(escapeFhirSearchValue).join(','))];
   });
   return { byType, exact };
 }
@@ -419,7 +386,7 @@ const payerFilter: ConditionCompiler<ClaimSelectionCondition> = async (condition
 
 const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (condition, oystehr) => {
   const { op } = condition;
-  const ids = [...new Set(condition.values.flatMap((v) => (v.id ? [referenceId(v.id) as string] : [])))];
+  const ids = [...new Set(condition.values.flatMap((v) => (v.id ? [bareId(v.id)] : [])))];
   const names = [...new Set(condition.values.flatMap((v) => (v.id ? [] : [v.label])))];
   if (names.length && op === 'noneOf') {
     throw INVALID_INPUT_ERROR(
@@ -438,7 +405,7 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
     return {
       searchParams: [
         ...(ids.length ? [patientSearchParam([...linked])] : []),
-        ...(names.length ? [param('patient.name', names.map(escapeSearchValue).join(','))] : []),
+        ...(names.length ? [param('patient.name', names.map(escapeFhirSearchValue).join(','))] : []),
       ],
     };
   }
@@ -446,7 +413,7 @@ const patientFilter: ConditionCompiler<ClaimSelectionCondition> = async (conditi
     inMemory: {
       kind: 'claim',
       elements: ['patient'],
-      matches: (claim) => !linked.has(referenceId(claim.patient?.reference) ?? ''),
+      matches: (claim) => !linked.has(getIdFromReference(claim.patient?.reference) ?? ''),
     },
   };
 };
@@ -816,44 +783,16 @@ async function runLookup<L extends ClaimLookupName, T extends Claim>(
   return { claims: checked.filter((claim) => filters.every((filter) => filter.matches(claim, data))), incomplete };
 }
 
-const REFERENCE_READ_CHUNK_SIZE = 100;
-const REFERENCE_READ_CONCURRENCY = 4;
-
 export async function resolveReferenceNames(oystehr: Oystehr, references: string[]): Promise<Map<string, NameMatcher>> {
-  const idsByType = new Map<string, Set<string>>();
-  references.forEach((reference) => {
-    const [type, id] = reference.split('/');
-    if (!type || !id || reference.split('/').length !== 2) return;
-    idsByType.set(type, (idsByType.get(type) ?? new Set()).add(id));
+  const resources = await readReferencedResources<FhirResource>(oystehr, references, {
+    elementsOf: (type) => (type === 'Practitioner' ? ['name'] : ['name', 'alias']),
   });
-
-  const chunks: { type: string; ids: string[] }[] = [];
-  idsByType.forEach((ids, type) => {
-    const list = [...ids];
-    for (let start = 0; start < list.length; start += REFERENCE_READ_CHUNK_SIZE) {
-      chunks.push({ type, ids: list.slice(start, start + REFERENCE_READ_CHUNK_SIZE) });
-    }
-  });
-  const resources = (
-    await mapWithConcurrency(chunks, REFERENCE_READ_CONCURRENCY, ({ type, ids }) =>
-      getAllFhirSearchPages<FhirResource>(
-        {
-          resourceType: type as FhirResource['resourceType'],
-          params: [
-            { name: '_id', value: ids.join(',') },
-            { name: '_elements', value: type === 'Practitioner' ? 'id,name' : 'id,name,alias' },
-          ],
-        },
-        oystehr,
-        ids.length
-      )
-    )
-  ).flat();
-
-  const matcherByReference = new Map(
-    resources.map((resource) => [`${resource.resourceType}/${resource.id}`, referenceNameMatcher(resource)])
+  return new Map(
+    references.map((reference) => {
+      const resource = resources.get(reference);
+      return [reference, resource ? referenceNameMatcher(resource) : noNameMatches];
+    })
   );
-  return new Map(references.map((reference) => [reference, matcherByReference.get(reference) ?? noNameMatches]));
 }
 
 async function fetchClaimPaymentAmounts(oystehr: Oystehr, claims: Claim[]): Promise<Map<string, PaymentAmounts>> {
