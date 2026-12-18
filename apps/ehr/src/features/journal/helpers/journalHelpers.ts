@@ -139,7 +139,7 @@ const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-1
 
 /** The side column's phones: the one that booked the row's visit, else the account phones (staff booked it, or no visit). */
 export const sideColumnPhones = (ref: JournalRowRef): string[] => {
-  const accountPhones = ref.row.patient.phones.map((phone) => phone.number);
+  const accountPhones = ref.row.patient?.phones.map((phone) => phone.number) ?? [];
   const booking = getRowVisit(ref)?.bookingPhone;
   // Written as Ottehr shows phone numbers elsewhere, "(410) 555-0199", whatever form they were saved in.
   if (!booking) return accountPhones.map(formatPhoneNumberDisplay);
