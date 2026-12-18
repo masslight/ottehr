@@ -25,6 +25,9 @@ export const JournalRowActions = ({ actions }: { actions: JournalAction[] }): Re
   if (!ordered.length) return null;
   const stop = (e: MouseEvent): void => e.stopPropagation();
   const point = (e: MouseEvent | FocusEvent): void => {
+    // Keyboard focus only, as for showing the icons: the browser hands focus back to a clicked icon when the user
+    // returns from the tab it opened, or when the dialog it opened closes.
+    if (e.type === 'focus' && !(e.target as HTMLElement).matches(':focus-visible')) return;
     const icon = (e.target as HTMLElement).closest<HTMLElement>('[data-action-key]') ?? undefined;
     setPointed((current) => (current === icon ? current : icon));
   };

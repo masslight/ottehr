@@ -70,4 +70,18 @@ describe('journal row keys', () => {
     await userEvent.keyboard(' ');
     expect(row).toHaveAttribute('aria-pressed', 'false');
   });
+
+  it('an icon that gets focus without the keyboard opens no hover popup, as when coming back from the tab it opened', async () => {
+    const row = renderRow();
+    const record = within(row).getByRole('link', { name: 'Patient Record' });
+    // jsdom takes every focus for keyboard focus; a browser doesn't when it hands focus back to the clicked link.
+    const matches = vi.spyOn(record, 'matches').mockReturnValue(false);
+    await act(async () => record.focus());
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    matches.mockRestore();
+    await act(async () => record.blur());
+    await act(async () => record.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Patient Record');
+  });
 });
