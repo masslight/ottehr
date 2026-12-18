@@ -16,6 +16,7 @@ import {
   SERVICE_CATEGORY_SYSTEM,
   TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
 } from 'utils/lib/fhir/constants';
+import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { getCoding } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFirstName, getFullestAvailableName, getLastName, getSMSNumberForIndividual } from 'utils/lib/fhir/patient';
@@ -426,6 +427,8 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   // visit's "In:" does its intake too, so their journal covers that step as a clinician's would (decision 11-22).
   const windowStart = now.minus({ days: JOURNAL_WINDOW_DAYS }).startOf('day');
   const visits: Visit[] = sources.encounters.flatMap((encounter) => {
+    // A follow-up annotation shares its visit's appointment without being a visit; the tracking board skips it too.
+    if (isAnnotationFollowupEncounter(encounter)) return [];
     const appointmentId = getIdFromReference(encounter.appointment?.[0]?.reference, 'Appointment');
     const appointment = appointmentId ? appointmentsById.get(appointmentId) : undefined;
     const patientId = getIdFromReference(encounter.subject?.reference, 'Patient');
