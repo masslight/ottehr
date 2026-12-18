@@ -83,4 +83,18 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
     const reason = screen.getByText('Breathing problem');
     expect(within(reason).getByTestId('PriorityHighRoundedIcon')).toBeInTheDocument();
   });
+  it('shows the icon and the reason in the side column on a Past row too', () => {
+    render(
+      <JournalSideColumn
+        selected={rowRef('pa', comingUp('Breathing problem'))}
+        kind="provider"
+        now={NOW}
+        actions={[]}
+        onOpenChat={() => {}}
+        onAddendum={() => {}}
+      />
+    );
+    const reason = screen.getByText('Breathing problem');
+    expect(within(reason).getByTestId('PriorityHighRoundedIcon')).toBeInTheDocument();
+  });
 });

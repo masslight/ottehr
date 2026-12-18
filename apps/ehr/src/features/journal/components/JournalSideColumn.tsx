@@ -273,6 +273,9 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     );
   }
 
+  // A flagged reason reads as the tracking board shows it, in every section.
+  const reasonText = (reason: string): ReactNode =>
+    isFlaggedReason(reason) ? <FlaggedReason reason={reason} /> : reason;
   const visitLine = (visit: JournalVisit): ReactElement => (
     <Box sx={{ ...LINE_SX, display: 'flex', alignItems: 'baseline', gap: 1 }}>
       <span>{visitHeading(visit, now)}</span>
@@ -300,7 +303,6 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     body = ownItems.map(todo);
   } else if (section === 'cu' && row.visit) {
     const reason = row.visit.reasonForVisit;
-    const flagged = isFlaggedReason(reason);
     body = (
       <>
         {visitLine(row.visit)}
@@ -319,7 +321,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
           {reason && (
             <>
               <Dot />
-              {flagged ? <FlaggedReason reason={reason} /> : reason}
+              {reasonText(reason)}
             </>
           )}
         </Box>
@@ -335,7 +337,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     body = (
       <>
         {visit && visitLine(visit)}
-        {visit?.reasonForVisit && <Box sx={LINE_SX}>{visit.reasonForVisit}</Box>}
+        {visit?.reasonForVisit && <Box sx={LINE_SX}>{reasonText(visit.reasonForVisit)}</Box>}
         <Box sx={LINE_SX}>
           {section !== 'td' ? (
             'Nothing to do'
@@ -363,7 +365,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat, on
     body = (
       <>
         {visit && visitLine(visit)}
-        {visit?.reasonForVisit && <Box sx={LINE_SX}>{visit.reasonForVisit}</Box>}
+        {visit?.reasonForVisit && <Box sx={LINE_SX}>{reasonText(visit.reasonForVisit)}</Box>}
         {ownItems.map(todo)}
       </>
     );
