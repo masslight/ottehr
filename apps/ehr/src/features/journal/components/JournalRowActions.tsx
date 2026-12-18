@@ -43,7 +43,7 @@ export const JournalRowActions = ({ actions }: { actions: JournalAction[] }): Re
     >
       <Box
         className={ROW_ACTIONS_CLASS}
-        sx={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+        sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: '6px' }}
         onClick={stop}
         onMouseOver={point}
         onMouseLeave={clear}

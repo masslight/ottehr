@@ -6,7 +6,7 @@ import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { FLAGGED_REASON_FOR_VISIT_TOOLTIP } from 'src/constants';
 import { JournalKind } from 'utils/lib/types/api/provider-journal.types';
-import { buildJournalActions } from '../helpers/journalActions';
+import { buildJournalActions, ROW_ICON_ORDER } from '../helpers/journalActions';
 import {
   formatAge,
   formatVisitDay,
@@ -30,6 +30,14 @@ interface Props {
   selected: boolean;
   onSelect: (key: string) => void;
 }
+
+/*
+ * Lists too narrow for the name, 160px of to-dos and every icon on one line put the to-dos under the name. The list's
+ * width, not the window's: next to the side column the list is far narrower than the window. An icon takes 40px, its
+ * 34px and the gap. 266px is the rest of the line: the section's and the row's padding and border, the dot, the name
+ * and the gaps.
+ */
+const NARROW_LIST_QUERY = `@container (max-width: ${266 + 160 + ROW_ICON_ORDER.length * 40}px)`;
 
 export const QUIET_SX = { color: JOURNAL_COLORS.text2, fontSize: '13.5px' };
 export const FLAG_SX = { color: JOURNAL_COLORS.red, fontSize: '13px', fontWeight: 500, whiteSpace: 'nowrap' };
@@ -152,8 +160,8 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
           boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}`,
           '&:hover': { bgcolor: JOURNAL_COLORS.selected },
         }),
-        [theme.breakpoints.down('md')]: {
-          gridTemplateColumns: '10px minmax(0, 1fr) auto',
+        [NARROW_LIST_QUERY]: {
+          gridTemplateColumns: '10px minmax(170px, 1fr) auto',
           rowGap: '2px',
           py: '6px',
           '& .journal-todo': { gridColumn: '2 / -1', gridRow: 2 },
