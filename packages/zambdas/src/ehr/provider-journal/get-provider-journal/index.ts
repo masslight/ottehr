@@ -27,6 +27,7 @@ import {
 import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import {
   checkOrCreateM2MClientToken,
@@ -280,7 +281,7 @@ async function addVisitLocations(
     journalRows(journal).flatMap((row): [JournalRow, string][] => {
       if (!row.patient || row.visit || row.visits.length) return [];
       const locationId = [...row.items]
-        .sort((a, b) => b.since.localeCompare(a.since))
+        .sort((a, b) => compareDates(a.since, b.since))
         .map((item) => tasks.find((t) => item.taskId && t.id === item.taskId))
         .map((task) => task && getTaskLocation(task)?.id)
         .find(Boolean);

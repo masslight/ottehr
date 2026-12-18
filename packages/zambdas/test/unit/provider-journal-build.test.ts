@@ -1674,3 +1674,25 @@ describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3
     });
   });
 });
+
+describe('buildJournal: times with different UTC offsets', () => {
+  it('orders Past by the real time, not by the text of the timestamp', () => {
+    const seen = {
+      appointmentStatus: 'fulfilled' as const,
+      encounterStatus: 'finished' as const,
+      attender: { id: ME },
+    };
+    const journal = buildJournal(
+      withVisits(
+        [
+          // 2:39 PM Eastern, written in UTC.
+          { ...seen, id: 'utc', patientId: 'pat-utc', start: '2026-11-05T19:39:03Z' },
+          // 3:02 PM Eastern, written with its -05:00 offset: later, though its text sorts earlier.
+          { ...seen, id: 'offset', patientId: 'pat-offset', start: '2026-11-05T15:02:18-05:00' },
+        ],
+        { patients: [patient('pat-utc', 'Uma', 'Utc'), patient('pat-offset', 'Otto', 'Offset')] }
+      )
+    );
+    expect(journal.past.map((row) => row.patient?.name)).toEqual(['Otto Offset', 'Uma Utc']);
+  });
+});

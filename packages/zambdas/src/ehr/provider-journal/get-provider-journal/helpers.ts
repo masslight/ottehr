@@ -50,6 +50,7 @@ import {
   RADIOLOGY_TASK,
   TaskAlertCode,
 } from 'utils/lib/types/data/tasks/types';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { getTrackingBoardVisitStatus } from '../../../shared/queueingUtils';
 
@@ -229,13 +230,13 @@ export const toJournalPatient = (patient: Patient, relatedPersons: RelatedPerson
     .filter((phone, index, phones) => phones.findIndex((p) => p.number === phone.number) === index),
 });
 
-const bySinceDesc = (a: JournalItem, b: JournalItem): number => b.since.localeCompare(a.since);
+const bySinceDesc = (a: JournalItem, b: JournalItem): number => compareDates(a.since, b.since);
 /** The provider's own items before ones held by someone else; then flagged (abnormal) items, as the provider should open them first; then newest first. */
 const byOwnThenAlertThenSinceDesc = (a: JournalItem, b: JournalItem): number =>
   Number(Boolean(a.assignedTo)) - Number(Boolean(b.assignedTo)) ||
   Number(Boolean(b.alert)) - Number(Boolean(a.alert)) ||
   bySinceDesc(a, b);
-const byStartDesc = (a: Visit, b: Visit): number => b.journal.start.localeCompare(a.journal.start);
+const byStartDesc = (a: Visit, b: Visit): number => compareDates(a.journal.start, b.journal.start);
 
 /**
  * One open item per task. The label is the action ("Review CBC"), `when` says what the age counts
@@ -615,12 +616,11 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     if (seenPastWeek) past.push({ ...rowBase, visit: seenPastWeek.journal });
   });
 
-  const byVisitStart = (a: JournalRow, b: JournalRow): number =>
-    (b.visit?.start ?? '').localeCompare(a.visit?.start ?? '');
+  const byVisitStart = (a: JournalRow, b: JournalRow): number => compareDates(a.visit?.start, b.visit?.start);
   comingUp.sort((a, b) => Number(Boolean(a.lookahead)) - Number(Boolean(b.lookahead)) || -byVisitStart(a, b));
   today.sort(byVisitStart);
   todayDone.sort(byVisitStart);
-  recent.sort((a, b) => (b.lastSeen ?? '').localeCompare(a.lastSeen ?? ''));
+  recent.sort((a, b) => compareDates(a.lastSeen, b.lastSeen));
   past.sort(byVisitStart);
   notTied.sort((a, b) => bySinceDesc(a.items[0], b.items[0]));
 
@@ -648,7 +648,7 @@ export function phonesByBookingAppointment(
   patients: JournalPatient[],
   appointments: Appointment[]
 ): Map<string, JournalPhone[]> {
-  const newestFirst = [...appointments].sort((a, b) => (b.start ?? '').localeCompare(a.start ?? ''));
+  const newestFirst = [...appointments].sort((a, b) => compareDates(a.start, b.start));
   const result = new Map<string, JournalPhone[]>();
   patients.forEach((patient) =>
     patient.phones.forEach((phone) => {

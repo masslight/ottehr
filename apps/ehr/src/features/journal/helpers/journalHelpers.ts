@@ -18,6 +18,7 @@ import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/ty
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 
 /** Colors from the Provider Journal panel mockup (v15). */
 export const JOURNAL_COLORS = {
@@ -123,7 +124,7 @@ export const itemVisit = (item: JournalItem, row: JournalRow): JournalVisit | un
 export const oldestItemVisit = (row: JournalRow): JournalVisit | undefined =>
   [...row.items]
     .filter((item) => itemVisit(item, row)?.hasProgressNote)
-    .sort((a, b) => a.since.localeCompare(b.since))
+    .sort((a, b) => compareDates(b.since, a.since))
     .map((item) => itemVisit(item, row))[0];
 
 /**
@@ -153,7 +154,7 @@ export const itemVisits = (row: JournalRow): JournalVisit[] => {
       visits.push(visit);
     }
   });
-  return visits.sort((a, b) => b.start.localeCompare(a.start));
+  return visits.sort((a, b) => compareDates(a.start, b.start));
 };
 
 const chartUrl = (appointmentId: string, path: string): string => `/in-person/${appointmentId}/${path}`;
