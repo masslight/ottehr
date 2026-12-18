@@ -164,7 +164,9 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
           gridTemplateColumns: '10px minmax(170px, 1fr) auto',
           rowGap: '2px',
           py: '6px',
-          '& .journal-todo': { gridColumn: '2 / -1', gridRow: 2 },
+          '& .journal-todo': { gridColumn: 2, gridRow: 2 },
+          // Beside both lines: icons that wrap would otherwise make the name's line as tall as they are.
+          [`& .${ROW_ACTIONS_CLASS}`]: { gridColumn: 3, gridRow: '1 / span 2' },
         },
       })}
     >
