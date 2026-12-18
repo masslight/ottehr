@@ -23,6 +23,7 @@ import { enqueueSnackbar } from 'notistack';
 import React, { useCallback, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { ScreeningExternalImmunizations } from 'src/features/immunization/components/ScreeningExternalImmunizations';
 import { useChartData } from 'src/features/visits/shared/hooks/useChartData';
 import { useGetAppointmentAccessibility } from 'src/features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
@@ -131,6 +132,9 @@ const ScreeningDateRangeField = ({
     </>
   );
 };
+
+// External doses are recorded under this question, as on the order page.
+const VACCINATIONS_FIELD_ID = 'vaccinations';
 
 const AskThePatient = (): React.ReactElement => {
   const { control, setValue, watch } = useForm();
@@ -877,7 +881,16 @@ const AskThePatient = (): React.ReactElement => {
           </Typography>
         </Grid>
 
-        {fieldsToRender.map((field) => renderField(field))}
+        {fieldsToRender.map((field) => (
+          <React.Fragment key={field.id}>
+            {renderField(field)}
+            {field.id === VACCINATIONS_FIELD_ID && (
+              <Grid item xs={12}>
+                <ScreeningExternalImmunizations />
+              </Grid>
+            )}
+          </React.Fragment>
+        ))}
       </Grid>
     </Paper>
   );

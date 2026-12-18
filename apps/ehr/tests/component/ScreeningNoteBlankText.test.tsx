@@ -40,6 +40,9 @@ vi.mock('src/shared/hooks/useDebounce', () => ({
 }));
 
 vi.mock('notistack', () => ({ enqueueSnackbar: vi.fn() }));
+vi.mock('src/features/immunization/components/ScreeningExternalImmunizations', () => ({
+  ScreeningExternalImmunizations: () => null,
+}));
 
 const existingHistory = {
   field: HISTORY_OBTAINED_FROM_FIELD,
