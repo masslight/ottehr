@@ -1,22 +1,30 @@
 import Oystehr from '@oystehr/sdk';
-import { Claim, Location, Organization, Patient, Practitioner, Resource } from 'fhir/r4b';
+import { ChargeItemDefinition, Claim, Location, Organization, Patient, Practitioner, Resource } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { getClaimNonInsurancePayer } from 'utils/lib/fhir/billing';
 import { BuildBillingInvoiceInput, getBillingInvoiceClaims, isSameInvoiceIssuer } from 'utils/lib/fhir/billing-invoice';
+import { getPatientFriendlyId } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
-import { AR_STAGE, formatAntCaseString, getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
+import { AR_STAGE, getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
 import {
   BILLING_INVOICE_CONFLICT_ERROR,
   FHIR_RESOURCE_NOT_FOUND_CUSTOM,
   INVALID_INPUT_ERROR,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { readInvoicingConfig } from '../rcm/invoice-config/helpers';
-import { NioInvoicePdfData } from '../shared/pdf/nio-invoice-pdf';
+import { NioInvoicePdfData, NioInvoicePdfServiceLine } from '../shared/pdf/nio-invoice-pdf';
+import {
+  activeDefaultChargeMasterSearchParams,
+  selectBestChargeMaster,
+  selectBestChargeMasterEntry,
+} from './charge-master.helpers';
 import { buildClaimLookups, getClaimServiceDay, mapClaimToItem } from './claim-search';
 import { INVOICE_ISSUER_CLAIM_INCLUDES, resolveClaimInvoiceIssuer } from './invoice-issuer';
 import { fetchActiveClaimInvoices } from './invoices';
-import { copySourceId, fetchById, fhirName, findRef } from './shared';
+import { readServiceLineProperty } from './rules-engine/claim-model';
+import { clinicalFriendlyIdOfCopy, copySourceId, fetchById, fhirName, findRef } from './shared';
 
 export interface NioInvoiceDraft {
   nioId: string;
@@ -29,6 +37,32 @@ const ISSUER_SOURCE_LABELS = {
   'billing-provider': 'billing provider',
 } as const;
 
+// Service lines for the invoice. Amounts come from the claim line itself — a biller may have
+// overridden the charge-master price, and the claim's balance was computed from these amounts — so
+// the line total is the claim line's net, or unit price × quantity when the line has no net (as the
+// CMS-1500 does), and the unit price is that total divided by quantity.
+// The charge master supplies only the CPT description when it has an entry for the line's CPT code
+// and modifiers; otherwise the claim line's own display is used.
+const serviceLinesFor = (claim: Claim, chargeMaster: ChargeItemDefinition | undefined): NioInvoicePdfServiceLine[] =>
+  (claim.item ?? []).map((line) => {
+    const cptValue = readServiceLineProperty(line, 'cptCode');
+    const cptCode = typeof cptValue === 'string' ? cptValue : undefined;
+    const modifiers = readServiceLineProperty(line, 'modifiers');
+    const modifierList = Array.isArray(modifiers) ? modifiers : [];
+    const entry =
+      cptCode && chargeMaster ? selectBestChargeMasterEntry(chargeMaster, cptCode, modifierList) : undefined;
+    const claimDisplay = line.productOrService?.coding?.[0]?.display ?? line.productOrService?.coding?.[0]?.code;
+    const quantity = line.quantity?.value && line.quantity.value > 0 ? line.quantity.value : 1;
+    const total = line.net?.value ?? (line.unitPrice?.value != null ? line.unitPrice.value * quantity : 0);
+    const totalCents = Math.round(total * 100);
+    return {
+      description: entry?.description || claimDisplay || '',
+      unitPriceCents: Math.round(totalCents / quantity),
+      quantity,
+      totalCents,
+    };
+  });
+
 // Names match the claims list rows. Off by default: thrown errors get logged, so names leak PHI.
 const describeClaims = (claims: Claim[], resources: Resource[], nameClaims: boolean): string => {
   if (!nameClaims) return `${claims.length} ${claims.length === 1 ? 'claim' : 'claims'}`;
@@ -40,22 +74,19 @@ const describeClaims = (claims: Claim[], resources: Resource[], nameClaims: bool
     .join('; ');
 };
 
-// Checks the claims can go on one NIO invoice together and builds what the invoice and its PDF
-// need. Nothing is saved, so preview and create both start here. A create that resumes passes the
-// invoice it already saved, so the claims aren't refused for being on it.
-export async function assembleNioInvoice({
-  oystehr,
-  claimIds,
-  resumedInvoiceId,
-  nameClaims = false,
-  now = DateTime.now(),
-}: {
-  oystehr: Oystehr;
-  claimIds: string[];
-  resumedInvoiceId?: string;
-  nameClaims?: boolean;
-  now?: DateTime;
-}): Promise<NioInvoiceDraft> {
+interface NioInvoiceClaims {
+  resources: Resource[];
+  claims: Claim[];
+  lookups: Awaited<ReturnType<typeof buildClaimLookups>>;
+  nioId: string;
+  nio: Organization;
+}
+
+async function loadNioInvoiceClaims(
+  oystehr: Oystehr,
+  claimIds: string[],
+  nameClaims: boolean
+): Promise<NioInvoiceClaims> {
   const resources = (
     await oystehr.fhir.search<Claim | Patient | Location | Organization | Practitioner>({
       resourceType: 'Claim',
@@ -99,16 +130,51 @@ export async function assembleNioInvoice({
     throw INVALID_INPUT_ERROR('All claims must have the same non-insurance payer');
   }
 
-  const [{ invoiceIssuerSource, dueDaysFromGeneration }, lookups, activeInvoices, nio] = await Promise.all([
-    readInvoicingConfig(oystehr),
+  const [lookups, nio] = await Promise.all([
     buildClaimLookups({
       oystehr,
       claims,
       includedResources: resources,
     }),
-    fetchActiveClaimInvoices(oystehr, claimIds),
     fetchById<Organization>(oystehr, 'Organization', nioId),
   ]);
+
+  return { resources, claims, lookups, nioId, nio };
+}
+
+// Checks the claims can go on one NIO invoice together and builds what the invoice and its PDF
+// need. Nothing is saved, so preview and create both start here. A create that resumes passes the
+// invoice it already saved, so the claims aren't refused for being on it.
+export async function assembleNioInvoice({
+  oystehr,
+  claimIds,
+  resumedInvoiceId,
+  nameClaims = false,
+  now = DateTime.now(),
+}: {
+  oystehr: Oystehr;
+  claimIds: string[];
+  resumedInvoiceId?: string;
+  nameClaims?: boolean;
+  now?: DateTime;
+}): Promise<NioInvoiceDraft> {
+  const [claimsResult, configResult, activeInvoicesResult, chargeMastersResult] = await Promise.allSettled([
+    loadNioInvoiceClaims(oystehr, claimIds, nameClaims),
+    readInvoicingConfig(oystehr),
+    fetchActiveClaimInvoices(oystehr, claimIds),
+    // A failed search fails the request rather than falling back to the claim's own line
+    // descriptions, so the same claims always produce the same invoice.
+    oystehr.fhir
+      .search<ChargeItemDefinition>({
+        resourceType: 'ChargeItemDefinition',
+        params: activeDefaultChargeMasterSearchParams(['non-insurance']),
+      })
+      .then((result) => result.unbundle()),
+  ]);
+  const { resources, claims, lookups, nioId, nio } = settledValueOrThrow(claimsResult);
+  const { invoiceIssuerSource, dueDaysFromGeneration } = settledValueOrThrow(configResult);
+  const activeInvoices = settledValueOrThrow(activeInvoicesResult);
+  const chargeMasters = settledValueOrThrow(chargeMastersResult);
 
   const issuers = claims.map((claim) => resolveClaimInvoiceIssuer(claim, resources, invoiceIssuerSource));
   const facilityIds = new Set(
@@ -142,13 +208,29 @@ export async function assembleNioInvoice({
   const [facilityId] = facilityIds;
   const issueDate = now.toISODate()!;
   const dueDate = now.plus({ days: dueDaysFromGeneration }).toISODate()!;
-  const lines = items.map((item) => ({
-    claimId: item.id,
-    patientName: item.patientName,
-    serviceDate: item.serviceDate,
-    service: formatAntCaseString(item.service),
-    amountCents: Math.round(item.claimBalance * 100),
-  }));
+  const lines = items.map((item, index) => {
+    const serviceLines = serviceLinesFor(
+      claims[index],
+      selectBestChargeMaster(chargeMasters, 'non-insurance', getClaimServiceDay(claims[index]))
+    );
+    const patient = findRef<Patient>(resources, claims[index].patient?.reference);
+    return {
+      claimId: item.id,
+      patientName: item.patientName,
+      // Billing patient copies carry the clinical friendly ID in an extension, not in identifier.
+      patientFriendlyId: patient
+        ? clinicalFriendlyIdOfCopy(patient) || getPatientFriendlyId(patient) || patient.id || ''
+        : '',
+      serviceDate: item.serviceDate,
+      facilityName: item.facility,
+      serviceLines,
+      // The claim total is the sum of its service lines, which carry the claim's own amounts.
+      billedCents: serviceLines.length
+        ? serviceLines.reduce((sum, serviceLine) => sum + serviceLine.totalCents, 0)
+        : Math.round(item.billed * 100),
+      amountCents: Math.round(item.claimBalance * 100),
+    };
+  });
 
   return {
     nioId,

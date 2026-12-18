@@ -1,0 +1,80 @@
+{
+  "id": "features-b/CreateTaskDialog",
+  "status": "ok",
+  "title": "New task",
+  "source": "apps/ehr/src/features/tasks/components/CreateTaskDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Tasks board → \"New Task\" (also from the chart header and patient page)",
+  "notes": "Shown as opened from the Tasks board: empty form, no visit context.",
+  "route": "/tasks",
+  "shot": "features-b__CreateTaskDialog.png",
+  "full": "features-b__CreateTaskDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 600,
+      "height": 536,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "New task",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Create New Task"
+      ]
+    },
+    "variant": "form",
+    "size": "s",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Create New Task",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 433
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/zambda/zambda/get-employees/execute",
+    "POST https://mock.invalid/fhir/Location/_search",
+    "POST https://mock.invalid/zambda/zambda/get-immunization-orders/execute"
+  ]
+}

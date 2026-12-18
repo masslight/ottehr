@@ -1,0 +1,75 @@
+{
+  "id": "visits-a/ProcedureQuickPickDialogs.overwrite",
+  "status": "ok",
+  "title": "Update existing procedure quick pick?",
+  "source": "apps/ehr/src/features/visits/shared/components/QuickPickSaveDialogs.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "In-person visit → Procedure form → Add to Quick Picks → Save with a name that already exists",
+  "notes": "Stacked on top of the still-open \"Add to quick picks\" dialog, as in the product.",
+  "shot": "visits-a__ProcedureQuickPickDialogs.overwrite.png",
+  "full": "visits-a__ProcedureQuickPickDialogs.overwrite.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Update existing quick pick?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Replace"
+      ]
+    },
+    "variant": "confirm",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Replace",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 334
+      }
+    ]
+  },
+  "unmatched": []
+}

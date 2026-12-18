@@ -24,6 +24,7 @@ vi.mock('../../src/api/api', () => ({
         description: 'Revenue by month',
         datasetId: 'encounters',
         criteria: { dateRange: 'last-30-days' },
+        roles: [RoleType.Administrator],
       },
     ],
   })),

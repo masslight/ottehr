@@ -359,7 +359,7 @@ export class VitalsPage {
 
   async editVitalsNote(originalNote: string, editedNote: string): Promise<void> {
     const editDialog = await this.#clickEditNoteButton(originalNote);
-    await editDialog.verifyTitle('Edit Vitals Note');
+    await editDialog.verifyTitle('Edit vitals note');
     await editDialog.clearNote();
     await editDialog.enterNote(editedNote);
     await editDialog.clickProceedButton();

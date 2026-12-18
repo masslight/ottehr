@@ -22,6 +22,7 @@ async function fetchAdHocBilling({
   queryClient,
   dateRange,
   options,
+  savedReportId,
 }: FetchContext): Promise<AdHocRow[]> {
   const opts = options ?? {};
 
@@ -32,6 +33,7 @@ async function fetchAdHocBilling({
         datasetId: 'billing',
         dateRange,
         options: opts,
+        savedReportId,
       }),
     staleTime: ADHOC_QUERY_STALE_MS,
   });

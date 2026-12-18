@@ -1,0 +1,15 @@
+{
+  "id": "telemed-admin/QuestionnaireAdminPage.confirmDelete",
+  "status": "error",
+  "title": "Delete questionnaire",
+  "source": "apps/ehr/src/features/visits/telemed/components/admin/questionnaires/QuestionnaireAdminPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Questionnaires → delete icon on a row",
+  "notes": "Replaces a native window.confirm(), so there is no \"before\" screenshot.",
+  "error": "Unable to find role=\"dialog\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiPaper-root MuiPaper-elevation MuiPaper-rounded MuiPaper-elevation1 css-m0iuhc-MuiPaper-root\"\n      style=\"--Paper-shadow: 0px 2px 1px -1px rgba(0,0,0,0.2),0px 1px 1px 0px rgba(0,0,0,0.14),0px 1px 3px 0px rgba(0,0,0,0.12);\"\n    >\n      <div\n        class=\"MuiTableContainer-root css-70zvr5-MuiTableContainer-root\"\n      >\n        <table\n          class=\"MuiTable-root css-d7zmti-MuiTable-root\"\n        >\n          <thead\n            class=\"MuiTableHead-root css-1a7iywq-MuiTableHead-root\"\n          >\n            <tr\n              class=\"MuiTableRow-root MuiTableRow-head css-1kd2yuo-MuiTableRow-root\"\n            >\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeMedium css-1pr20l3-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Title\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-sizeMedium css-1pr20l3-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Where answers appear\n              </th>\n              <th\n                class=\"MuiTableCell-root MuiTableCell-head MuiTableCell-alignRight MuiTableCell-sizeMedium css-hfb6nz-MuiTableCell-root\"\n                scope=\"col\"\n              >\n                Actions\n              </th>\n            </tr>\n          </thead>\n          <tbody\n   ",
+  "logs": [
+    "[gallery] unmatched request GET https://mock.invalid/project/user/me",
+    "[gallery] story failed TestingLibraryElementError: Unable to find role=\"dialog\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      class=\"MuiPaper-root MuiPaper-elevation MuiPaper-rounded MuiPaper-elevation1 css-m0iuhc-MuiPaper-root\"\n      style=\"--Paper-shadow: 0px 2px 1px -1px rgba(0,0,0,0.2),0px 1px 1px 0px rgba(0,0,0,0.14),0px 1px 3px 0px rgba(0,0,0,"
+  ]
+}

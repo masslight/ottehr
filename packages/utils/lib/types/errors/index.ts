@@ -30,6 +30,7 @@ export enum APIErrorCode {
   CONCURRENT_UPDATE = 4024,
   RESOURCE_HAS_DEPENDENTS = 4025,
   SERVICE_MODE_NOT_AVAILABLE = 4026,
+  BILLING_PROVIDER_NO_DISABLE_DEFAULT = 4027,
   // 41xx
   QUESTIONNAIRE_RESPONSE_INVALID = 4100,
   QUESTIONNAIRE_NOT_FOUND_FOR_QR = 4101,
@@ -82,6 +83,7 @@ export enum APIErrorCode {
   FORM_TEMPLATE_CERTIFIED = 4414,
   FORM_TEMPLATE_DYNAMIC_XFA = 4415,
   FORM_TEMPLATE_UNREADABLE = 4416,
+  OCR_SOURCE_IMAGE_UNAVAILABLE = 4417,
 
   // 45xx
   STRIPE_PAYMENT_ERROR_GENERIC = 4500,
@@ -95,6 +97,7 @@ export enum APIErrorCode {
   EHR_PAYMENT_RESERVATION_NOT_FOUND = 4508,
   BILLING_INVOICE_CONFLICT = 4509,
   TERMINAL_READER_BUSY = 4510,
+  CLAIM_VERSION_CONFLICT = 4511,
 
   // 50xx
   MISCONFIGURED_ENVIRONMENT = 5000,
@@ -282,6 +285,16 @@ export const BILLING_PROVIDER_RESOURCE_NOT_FOUND = {
 export const BILLING_PROVIDER_RESOURCE_INCOMPLETE = {
   code: APIErrorCode.MISSING_BILLING_PROVIDER_DETAILS,
   message: 'The specified billing provider resource does not include all required data',
+};
+
+export const BILLING_PROVIDER_NO_DISABLE_DEFAULT = {
+  code: APIErrorCode.BILLING_PROVIDER_NO_DISABLE_DEFAULT,
+  message: 'There must be a default billing provider. Make another provider the default instead',
+};
+
+export const BILLING_PROVIDER_NO_WORKING_COPY_DEFAULT = {
+  code: APIErrorCode.BILLING_PROVIDER_NO_DISABLE_DEFAULT,
+  message: 'Claim-level copies cannot be the default billing provider',
 };
 
 export const PATIENT_TOO_OLD_ERROR = (maxAge: number): APIError => ({
@@ -527,6 +540,12 @@ export const MANUAL_ERA_VERSION_CONFLICT_ERROR: APIError = {
   statusCode: 409,
   message: 'This remit was changed by someone else since you opened it. Reload the page to see the latest version.',
 };
+// Raised when a claim is saved while someone else changed it after this request read it.
+export const CLAIM_VERSION_CONFLICT_ERROR: APIError = {
+  code: APIErrorCode.CLAIM_VERSION_CONFLICT,
+  statusCode: 409,
+  message: 'This claim was changed by someone else while saving. Reload the page and try again.',
+};
 // Raised when an ERA changes while it is being voided.
 export const ERA_VOID_CONFLICT_ERROR: APIError = {
   code: APIErrorCode.ERA_VOID_CONFLICT,
@@ -754,6 +773,17 @@ export const MANAGED_QUESTIONNAIRE_ERROR = (message: string): APIError => {
 };
 
 /** Insurance-card image processing failure (download / rotate / re-store) — a server-side 500, not bad input. */
+/**
+ * The image an OCR endpoint was asked to read can't be used: storage refused or no longer has the
+ * object (4xx), or it is empty. A permanent condition of the input, so it is a 422 the caller can act
+ * on rather than a 500 that reads as a server fault and pages on-call.
+ */
+export const OCR_SOURCE_IMAGE_UNAVAILABLE_ERROR = (reason: string): APIError => ({
+  code: APIErrorCode.OCR_SOURCE_IMAGE_UNAVAILABLE,
+  message: `The image could not be read for text extraction: ${reason}`,
+  statusCode: 422,
+});
+
 export const INSURANCE_CARD_IMAGE_ERROR = (message: string): APIError => {
   return {
     code: APIErrorCode.INSURANCE_CARD_IMAGE_GENERAL,

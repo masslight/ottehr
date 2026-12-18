@@ -37,10 +37,15 @@ describe('AAP overrides', () => {
       expect(hpvForTenYearOld(getSourceRulesData()).status).toBe('notyet');
     });
 
-    it("a child's note says 9 to 12 years; an adult's keeps the ACIP text, as the CDC data does", () => {
-      expect(hpvForTenYearOld().next?.note).toBe(HPV_GUIDANCE);
-      expect(hpvForTenYearOld(getSourceRulesData()).next?.note).toMatch(/ACIP recommends routine HPV vaccination/);
-      expect(groupFor('hpv', '2006-06-01', '2026-11-11').next?.note).toMatch(/ACIP recommends routine HPV vaccination/);
+    it("a child's guidance says 9 to 12 years; an adult's keeps the ACIP text, as the CDC data does", () => {
+      expect(hpvForTenYearOld().next?.guidance[0]).toBe(HPV_GUIDANCE);
+      expect(hpvForTenYearOld().next?.guidance.join(' ')).not.toMatch(/11 or 12/);
+      expect(hpvForTenYearOld(getSourceRulesData()).next?.guidance[0]).toMatch(
+        /ACIP recommends routine HPV vaccination/
+      );
+      expect(groupFor('hpv', '2006-06-01', '2026-11-11').next?.guidance[0]).toMatch(
+        /ACIP recommends routine HPV vaccination/
+      );
       const children = laneOf(view.children.lanes, 'hpv');
       expect(children?.guidance[0]).toBe(HPV_GUIDANCE);
       expect(children?.guidance.join(' ')).not.toMatch(/11 or 12/);
@@ -68,11 +73,11 @@ describe('AAP overrides', () => {
       expect(groupFor('var', '2025-11-11', '2026-11-11').next?.cvx).toEqual([]);
     });
 
-    it("the AAP preference text is a child's MMR and varicella note, before the CDC guidance; adults never get it", () => {
-      expect(groupFor('mmr', '2025-11-11', '2026-11-11').next?.note).toBe(MMRV_GUIDANCE);
-      expect(groupFor('var', '2025-11-11', '2026-11-11').next?.note).toBe(MMRV_GUIDANCE);
+    it("the AAP preference text comes first in a child's MMR and varicella guidance; adults never get it", () => {
+      expect(groupFor('mmr', '2025-11-11', '2026-11-11').next?.guidance[0]).toBe(MMRV_GUIDANCE);
+      expect(groupFor('var', '2025-11-11', '2026-11-11').next?.guidance[0]).toBe(MMRV_GUIDANCE);
       for (const group of ['mmr', 'var'] as const)
-        expect(groupFor(group, '2000-01-01', '2026-11-11').next?.note, group).not.toBe(MMRV_GUIDANCE);
+        expect(groupFor(group, '2000-01-01', '2026-11-11').next?.guidance, group).not.toContain(MMRV_GUIDANCE);
       const varicella = laneOf(view.children.lanes, 'var');
       expect(varicella?.guidance[0]).toBe(MMRV_GUIDANCE);
       expect(varicella?.guidance[1]).toMatch(/HIV-infected/);
@@ -130,13 +135,13 @@ describe('children follow the AAP schedule, adults the CDC one', () => {
   const onBirthday = (years: number, daysBefore = 0): string =>
     addDuration(asOf, { years: -years, months: 0, days: daysBefore });
 
-  it('HPV for an unvaccinated patient: recommended at 9 with the AAP note until 19, then at 11 with the ACIP note', () => {
+  it('HPV for an unvaccinated patient: recommended at 9 with the AAP guidance until 19, then at 11 with the ACIP one', () => {
     const child = groupFor('hpv', onBirthday(19, 1), asOf);
     const adult = groupFor('hpv', onBirthday(19), asOf);
     expect(child.next?.recommended).toBe(addDuration(onBirthday(19, 1), '9 years'));
     expect(adult.next?.recommended).toBe(addDuration(onBirthday(19), '11 years'));
-    expect(child.next?.note).toBe(HPV_GUIDANCE);
-    expect(adult.next?.note).toMatch(/ACIP recommends routine HPV vaccination/);
+    expect(child.next?.guidance[0]).toBe(HPV_GUIDANCE);
+    expect(adult.next?.guidance[0]).toMatch(/ACIP recommends routine HPV vaccination/);
     expect([child.status, adult.status]).toEqual(['pastdue', 'pastdue']);
     expect(adult.next?.earliest).toBe(addDuration(onBirthday(19), '9 years'));
     expect(adult.next?.pastDue).toBe(addDuration(child.next!.pastDue!, '-1 day'));

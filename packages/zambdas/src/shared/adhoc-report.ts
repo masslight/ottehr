@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { User } from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { randomUUID } from 'crypto';
 import {
@@ -29,9 +29,16 @@ import {
   StartAdHocReportInput,
   StartAdHocReportInputSchema,
 } from 'utils/lib/types/adhoc/generation/report-task';
-import { FHIR_RESOURCE_NOT_FOUND_CUSTOM, MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { AD_HOC_REPORT_VIEW_ROLES } from 'utils/lib/types/api/adhoc-report-access';
+import {
+  FHIR_RESOURCE_NOT_FOUND_CUSTOM,
+  MISSING_REQUEST_BODY,
+  MISSING_REQUEST_SECRETS,
+  NOT_AUTHORIZED,
+} from 'utils/lib/types/errors';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { gzipSync } from 'zlib';
+import { userHasRole } from './auth';
 import { ZambdaInput } from './types/common';
 import { safeJsonParse, safeValidate } from './validation';
 import { createPresignedUrl } from './z3Utils';
@@ -59,12 +66,14 @@ export function validateAdHocReportRequest(input: ZambdaInput): AdHocReportReque
 export async function createAdHocReportTask(
   oystehr: Oystehr,
   code: string,
-  params: StartAdHocReportInput
+  params: StartAdHocReportInput,
+  requester: User
 ): Promise<Task> {
   const task = await oystehr.fhir.create<Task>({
     resourceType: 'Task',
     status: 'requested',
     intent: 'order',
+    requester: { reference: requester.profile },
     code: { coding: [{ system: ADHOC_REPORT_TASK_SYSTEM, code }] },
     input: [
       {
@@ -86,12 +95,15 @@ export async function createAdHocReportTask(
 export async function adHocReportTaskStatus(
   task: Task,
   expectedCode: string,
-  token: string
+  token: string,
+  user: User
 ): Promise<AdHocReportStatus> {
   const isExpectedTask =
     task.code?.coding?.some((c) => c.system === ADHOC_REPORT_TASK_SYSTEM && c.code === expectedCode) ?? false;
 
   if (!isExpectedTask) throw FHIR_RESOURCE_NOT_FOUND_CUSTOM(`Task/${task.id} is not an ad-hoc report`);
+
+  if (!userHasRole(user, AD_HOC_REPORT_VIEW_ROLES) && task.requester?.reference !== user.profile) throw NOT_AUTHORIZED;
 
   if (task.status === 'completed') {
     const outputUrl = task.output?.find((o) => o.type?.coding?.some((c) => c.code === ADHOC_REPORT_OUTPUT_URL_CODE))

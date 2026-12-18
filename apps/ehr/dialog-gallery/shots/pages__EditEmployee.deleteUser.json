@@ -1,0 +1,77 @@
+{
+  "id": "pages/EditEmployee.deleteUser",
+  "status": "ok",
+  "title": "Delete user (never set up as employee)",
+  "source": "apps/ehr/src/pages/EditEmployee.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Employees → a \"needs review\" user → Delete user card → Delete",
+  "route": "/employee/user-2",
+  "routePath": "/employee/:id",
+  "notes": "get-user zambda mocked with a user that has no Practitioner profile (the \"needs review\" state).",
+  "shot": "pages__EditEmployee.deleteUser.png",
+  "full": "pages__EditEmployee.deleteUser.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete user?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete User"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete User",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 310
+      }
+    ]
+  },
+  "unmatched": []
+}

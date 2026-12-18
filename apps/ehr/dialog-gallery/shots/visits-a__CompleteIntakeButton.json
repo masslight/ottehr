@@ -1,0 +1,77 @@
+{
+  "id": "visits-a/CompleteIntakeButton",
+  "status": "ok",
+  "title": "Abnormal vital value (before completing intake)",
+  "source": "apps/ehr/src/features/visits/in-person/components/CompleteIntakeButton.tsx",
+  "base": "AppDialog",
+  "kind": "confirm",
+  "where": "In-person visit sidebar → \"Complete Intake\" while the visit has abnormal vitals",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Not in the original file list (InPersonModal via useReactNavigationBlocker). Abnormal vitals come from a mocked get-vitals response.",
+  "shot": "visits-a__CompleteIntakeButton.png",
+  "full": "visits-a__CompleteIntakeButton.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 414,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Abnormal vital value",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Back",
+        "Continue"
+      ]
+    },
+    "variant": "alert",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Back",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Continue",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 326
+      }
+    ]
+  },
+  "unmatched": []
+}

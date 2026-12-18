@@ -1,0 +1,15 @@
+{
+  "id": "pages/ServiceCategoriesAdminPage.deactivate",
+  "status": "error",
+  "title": "Deactivate service (service category)",
+  "source": "apps/ehr/src/pages/ServiceCategoriesAdminPage.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Admin → Services → deactivate (trash) icon on an active, admin-managed row",
+  "route": "/admin/services",
+  "notes": "Raised with confirmDestructive(); it replaced a native window.confirm, so there is no \"before\" screenshot. One admin-managed service returned by a mocked list zambda.",
+  "error": "Unable to find an element with the text: Deactivate service category?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      style=\"display: flex; justify-content: flex-end; padding: 16px;\"\n    >\n      <button\n        class=\"MuiButtonBase-root MuiButton-root MuiButton-contained MuiButton-containedPrimary MuiButton-sizeMedium MuiButton-containedSizeMedium MuiButton-colorPrimary css-1h31st3-MuiButtonBase-root-MuiButton-root\"\n        tabindex=\"0\"\n        type=\"button\"\n      >\n        <span\n          class=\"MuiButton-icon MuiButton-startIcon MuiButton-iconSizeMedium css-1v1j2p3-MuiButton-startIcon\"\n        >\n          <svg\n            aria-hidden=\"true\"\n            class=\"MuiSvgIcon-root MuiSvgIcon-fontSizeMedium css-1umw9bq-MuiSvgIcon-root\"\n            data-testid=\"AddIcon\"\n            focusable=\"false\"\n            viewBox=\"0 0 24 24\"\n          >\n            <path\n              d=\"M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z\"\n            />\n          </svg>\n        </span>\n        New Service\n      </button>\n    </div>\n    <div\n      class=\"MuiBox-root css-0\"\n    >\n      <p\n        class=\"MuiTypography-root MuiTypography-body2 css-10mhh71-MuiTypography-root\"\n      >\n        Services are the appointment types patients can book. Add a service here, then attach it to a provider's schedule f",
+  "logs": [
+    "[gallery] story failed TestingLibraryElementError: Unable to find an element with the text: Deactivate service category?. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    id=\"root\"\n  >\n    <div\n      style=\"display: fl"
+  ]
+}

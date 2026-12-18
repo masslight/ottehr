@@ -103,7 +103,7 @@ export interface NextDose {
   latest: string | null;
   seasonEnd?: string;
   cvx: string[];
-  note?: string;
+  guidance: string[];
 }
 
 export interface ImmunizationGroupForecast {

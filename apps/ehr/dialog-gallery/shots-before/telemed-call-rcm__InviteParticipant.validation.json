@@ -1,0 +1,16 @@
+{
+  "id": "telemed-call-rcm/InviteParticipant.validation",
+  "status": "error",
+  "title": "Invite participant to video call — validation",
+  "source": "apps/ehr/src/features/visits/telemed/components/appointment/InviteParticipant.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Virtual visit → footer → \"Invite participant\"",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "route": "/in-person/appt-1",
+  "routePath": "/in-person/:id",
+  "error": "Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Send Invite)\nError: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Send Invite)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost.move (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2735:65)\n    at pointerAction (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3152:33)\n    at Object.pointer$1 [as pointer] (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:3120:9)",
+  "logs": [
+    "[gallery] story failed Error: Unable to perform pointer interaction as the element has `pointer-events: none`:\n\nBUTTON(label=Send Invite)\n    at assertPointerEvents (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2548:110)\n    at Object.enter (http://127.0.0.1:4556/node_modules/.vite/deps/@testing-library_user-event.js?v=d47a554a:2635:5)\n    at PointerHost."
+  ]
+}

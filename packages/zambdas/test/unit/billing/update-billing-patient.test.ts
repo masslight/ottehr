@@ -2,10 +2,21 @@ import Oystehr from '@oystehr/sdk';
 import { Patient, Provenance, ProvenanceAgent } from 'fhir/r4b';
 import { CLAIM_PROVENANCE_DIFF_EXTENSION_URL, ClaimFieldChange } from 'utils/lib/types/data/billing/claim-history';
 import { describe, expect, it, vi } from 'vitest';
-import { performEffect } from '../../../src/billing/update-billing-patient';
+import { humanClaimActor } from '../../../src/billing/provenance';
+import { complexValidation, performEffect } from '../../../src/billing/update-billing-patient';
 
 const CLAIM_ID = '11111111-1111-4111-8111-111111111111';
-const agent: ProvenanceAgent = { who: { reference: 'Practitioner/test-user' } };
+const agent: ProvenanceAgent = humanClaimActor({ reference: 'Practitioner/test-user' });
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/test-user' })),
+}));
+
+const updatePatient = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof performEffect>[1]
+): Promise<Awaited<ReturnType<typeof performEffect>>> =>
+  performEffect(oystehr, params, await complexValidation(oystehr, params, 'Bearer test-token'));
 
 const patient: Patient = {
   resourceType: 'Patient',
@@ -30,11 +41,14 @@ describe('update-billing-patient', () => {
   it('writes the update and its claim-history Provenance in one transaction when claim-scoped', async () => {
     const { oystehr, update, transaction } = makeOystehr();
 
-    const result = await performEffect(
-      oystehr,
-      { patientId: 'pat-1', claimId: CLAIM_ID, firstName: 'Jane', lastName: 'Smith', phone: '555-0199', secrets: {} },
-      agent
-    );
+    const result = await updatePatient(oystehr, {
+      patientId: 'pat-1',
+      claimId: CLAIM_ID,
+      firstName: 'Jane',
+      lastName: 'Smith',
+      phone: '555-0199',
+      secrets: {},
+    });
 
     expect(result).toEqual({ id: 'pat-1' });
     expect(update).not.toHaveBeenCalled();
@@ -60,11 +74,12 @@ describe('update-billing-patient', () => {
   it('keeps the plain update (no Provenance) when no claimId is given', async () => {
     const { oystehr, update, transaction } = makeOystehr();
 
-    const result = await performEffect(
-      oystehr,
-      { patientId: 'pat-1', firstName: 'Jane', lastName: 'Smith', secrets: {} },
-      undefined
-    );
+    const result = await updatePatient(oystehr, {
+      patientId: 'pat-1',
+      firstName: 'Jane',
+      lastName: 'Smith',
+      secrets: {},
+    });
 
     expect(result).toEqual({ id: 'pat-1' });
     expect(update).toHaveBeenCalledTimes(1);

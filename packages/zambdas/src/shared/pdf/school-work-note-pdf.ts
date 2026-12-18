@@ -8,7 +8,14 @@ import { PdfBulletPointItem, SchoolWorkNoteExcuseDocDTO } from 'utils/lib/types/
 import { SCHOOL_WORK_NOTE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { makeZ3Url } from '../presigned-file-urls/helpers';
 import { createPresignedUrl } from '../z3Utils';
-import { getPdfLogo, handleBadSpaces, PdfInfo, rgbNormalized, splitLongStringToPageSize } from './pdf-utils';
+import {
+  getPdfLogo,
+  getPdfLogoDimensions,
+  handleBadSpaces,
+  PdfInfo,
+  rgbNormalized,
+  splitLongStringToPageSize,
+} from './pdf-utils';
 
 export async function createSchoolWorkNotePdfBytes(
   data: SchoolWorkNoteExcuseDocDTO,
@@ -25,10 +32,6 @@ export async function createSchoolWorkNotePdfBytes(
   const RubikFont = await pdfDoc.embedFont(new Uint8Array(fs.readFileSync('./assets/Rubik-Regular.otf')));
   const RubikFontBold = await pdfDoc.embedFont(new Uint8Array(fs.readFileSync('./assets/Rubik-Bold.otf')));
   const styles = {
-    image: {
-      width: 110,
-      height: 28,
-    },
     header: {
       font: RubikFontBold,
       fontSize: 20,
@@ -114,16 +117,16 @@ export async function createSchoolWorkNotePdfBytes(
     currYPos -= styles.margin.y;
     if (logoBuffer) {
       const img = await pdfDoc.embedPng(new Uint8Array(logoBuffer));
-      const logoScale = Math.min(styles.image.width / img.width, styles.image.height / img.height);
-      const drawWidth = img.width * logoScale;
-      const drawHeight = img.height * logoScale;
+      const { width, height } = getPdfLogoDimensions(img);
+
       page.drawImage(img, {
         x: styles.margin.x,
-        y: currYPos + (styles.image.height - drawHeight) / 2,
-        width: drawWidth,
-        height: drawHeight,
+        y: currYPos,
+        width,
+        height,
       });
-      currYPos -= styles.image.height;
+
+      currYPos -= height;
     }
     if (clinicAddress) {
       currYPos -= styles.spacing.clinicAddress; // space between the logo and the address

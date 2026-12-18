@@ -133,7 +133,7 @@ describe('New Task location', () => {
     expect(screen.getByTestId('location-required')).toHaveTextContent('false');
     await choose(/^Category/, 'Other');
     await userEvent.type(screen.getByRole('textbox', { name: /^Title/ }), 'Call the lab');
-    await userEvent.click(screen.getByRole('button', { name: 'Create new task' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create New Task' }));
 
     expect(createManualTask).toHaveBeenCalledTimes(1);
     expect(createManualTask.mock.calls[0][0].location).toBeNull();
@@ -194,14 +194,14 @@ describe('New Task location', () => {
     expect(locationValue()).toBe('');
   });
 
-  it('keeps Create new task disabled until the selected visit has loaded', async () => {
+  it('keeps Create New Task disabled until the selected visit has loaded', async () => {
     pendingVisits.add('appt-north');
     renderDialog('/tasks');
     await choose(/^Category/, 'Other');
     await userEvent.type(screen.getByRole('textbox', { name: /^Title/ }), 'Call');
     await choose(/^Visit/, /11\/11\/2026/);
 
-    expect(screen.getByRole('button', { name: 'Create new task' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create New Task' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'clear location' })).toBeDisabled();
     expect(locationValue()).toBe('');
 
@@ -209,7 +209,7 @@ describe('New Task location', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /^Title/ }), ' back');
 
     expect(locationValue()).toBe('North Clinic');
-    expect(screen.getByRole('button', { name: 'Create new task' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create New Task' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'clear location' })).toBeEnabled();
   });
 
@@ -243,7 +243,7 @@ describe('New Task location', () => {
     await userEvent.click(screen.getByRole('button', { name: 'clear location' }));
     await choose(/^Category/, 'Other');
     await userEvent.type(screen.getByRole('textbox', { name: /^Title/ }), 'Call back');
-    await userEvent.click(screen.getByRole('button', { name: 'Create new task' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create New Task' }));
 
     expect(createManualTask).toHaveBeenCalledTimes(1);
     expect(createManualTask.mock.calls[0][0]).toMatchObject({ appointmentId: 'appt-north', location: null });

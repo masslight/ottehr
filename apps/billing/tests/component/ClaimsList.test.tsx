@@ -5,8 +5,11 @@ import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
 import { AR_STAGE, emptyClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
+import { CLAIMS_LIST_COLUMNS_BY_ID, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
+import { shownClaimsListColumnIds } from 'utils/lib/types/data/billing/claims-list-view.schemas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ClaimsList from '../../src/pages/ClaimsList';
+import { findRowCheckboxFor, rowCheckboxFor, sortButton } from './dataTableQueries';
 
 const {
   searchBillingClaimsMock,
@@ -70,11 +73,6 @@ vi.mock('notistack', () => ({
   SnackbarProvider: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
 
-vi.mock('../../src/components/BillingDataGrid', () => ({
-  dataGridSlots: (props?: { onExportCsv?: () => void; exporting?: boolean }) => ({ exportSlot: props }),
-  dataGridSx: {},
-}));
-
 const { useInvoicingInBillingAppMock } = vi.hoisted(() => ({
   useInvoicingInBillingAppMock: vi.fn(() => true),
 }));
@@ -111,69 +109,6 @@ vi.mock('../../src/utils/pollExportTask', () => ({
 
 vi.mock('../../src/utils/downloadFile', () => ({
   downloadTextFile: downloadTextFileMock,
-}));
-
-// DataGridPro doesn't render rows under jsdom (no layout/ResizeObserver). Replace it with a minimal
-// stand-in that renders one checkbox per row honoring isRowSelectable — enough to exercise the page's
-// selection → submit wiring without depending on MUI's virtualization.
-vi.mock('@mui/x-data-grid-pro', () => ({
-  useGridApiRef: () => ({ current: null }),
-  DataGridPro: ({
-    rows,
-    isRowSelectable,
-    rowSelectionModel = [],
-    onRowSelectionModelChange,
-    paginationModel,
-    onPaginationModelChange,
-    onSortModelChange,
-    slots,
-  }: {
-    rows: BillingClaimItem[];
-    isRowSelectable?: (params: { row: BillingClaimItem }) => boolean;
-    rowSelectionModel?: (string | number)[];
-    onRowSelectionModelChange?: (model: (string | number)[]) => void;
-    paginationModel?: { page: number; pageSize: number };
-    onPaginationModelChange?: (model: { page: number; pageSize: number }) => void;
-    onSortModelChange?: (model: { field: string; sort: 'asc' | 'desc' }[]) => void;
-    slots?: { exportSlot?: { onExportCsv?: () => void; exporting?: boolean } };
-  }) => (
-    <div>
-      {slots?.exportSlot?.onExportCsv && (
-        <button type="button" onClick={slots.exportSlot.onExportCsv} disabled={slots.exportSlot.exporting}>
-          Export
-        </button>
-      )}
-      {rows.map((row) => (
-        <input
-          key={row.id}
-          type="checkbox"
-          aria-label={`select ${row.patientName}`}
-          disabled={isRowSelectable ? !isRowSelectable({ row }) : false}
-          checked={rowSelectionModel.includes(row.id)}
-          onChange={(e) =>
-            onRowSelectionModelChange?.(
-              e.target.checked ? [...rowSelectionModel, row.id] : rowSelectionModel.filter((id) => id !== row.id)
-            )
-          }
-        />
-      ))}
-      <button
-        type="button"
-        aria-label="next page"
-        onClick={() =>
-          onPaginationModelChange?.({
-            page: (paginationModel?.page ?? 0) + 1,
-            pageSize: paginationModel?.pageSize ?? 25,
-          })
-        }
-      >
-        next page
-      </button>
-      <button type="button" onClick={() => onSortModelChange?.([{ field: 'billed', sort: 'desc' }])}>
-        sort by billed
-      </button>
-    </div>
-  ),
 }));
 
 const makeRow = (
@@ -264,14 +199,14 @@ describe('ClaimsList — submit claims', () => {
     });
     renderList();
 
-    const insurable = await screen.findByLabelText('select Insurable Patient');
-    const selfPay = screen.getByLabelText('select Self-Pay Patient');
-    const adjudicated = screen.getByLabelText('select Adjudicated');
+    const insurable = await findRowCheckboxFor('Insurable Patient');
+    const selfPay = rowCheckboxFor('Self-Pay Patient');
+    const adjudicated = rowCheckboxFor('Adjudicated');
     expect(insurable).toBeEnabled();
     expect(selfPay).toBeEnabled();
     expect(adjudicated).toBeEnabled();
     // A row no engine applies to (Patient AR with coverage) stays unselectable.
-    expect(screen.getByLabelText('select Covered Patient AR')).toBeDisabled();
+    expect(rowCheckboxFor('Covered Patient AR')).toBeDisabled();
 
     fireEvent.click(insurable);
     fireEvent.click(selfPay);
@@ -301,7 +236,7 @@ describe('ClaimsList — submit claims', () => {
     runBillingRulesEngineMock.mockRejectedValue(new Error('kickoff failed'));
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select Insurable Patient'));
+    fireEvent.click(await findRowCheckboxFor('Insurable Patient'));
     fireEvent.click(await screen.findByRole('button', { name: 'Run Rules (1)' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Run Rules' }));
 
@@ -319,10 +254,10 @@ describe('ClaimsList — submit claims', () => {
     });
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select Insurable Patient'));
+    fireEvent.click(await findRowCheckboxFor('Insurable Patient'));
     expect(await screen.findByRole('button', { name: 'Run Rules (1)' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Run Rules \(/ })).not.toBeInTheDocument());
   });
@@ -343,13 +278,13 @@ describe('ClaimsList — send invoice', () => {
     });
     renderList();
 
-    fireEvent.click(await screen.findByLabelText('select New Patient'));
+    fireEvent.click(await findRowCheckboxFor('New Patient'));
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }));
     const sendInvoice = screen.getByRole('menuitem', { name: 'Send Patient Invoice' });
     expect(sendInvoice).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByLabelText('select Ready Patient'));
+    fireEvent.click(rowCheckboxFor('Ready Patient'));
     expect(sendInvoice).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByLabelText('select New Patient'));
+    fireEvent.click(rowCheckboxFor('New Patient'));
     fireEvent.click(sendInvoice);
 
     const dialog = await screen.findByRole('dialog', { name: 'Send Invoice' });
@@ -387,9 +322,9 @@ describe('ClaimsList — create NIO invoice', () => {
     });
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
-    const second = screen.getByLabelText('select Second Patient');
+    const second = rowCheckboxFor('Second Patient');
     fireEvent.click(second);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -417,7 +352,7 @@ describe('ClaimsList — create NIO invoice', () => {
     );
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -442,9 +377,9 @@ describe('ClaimsList — create NIO invoice', () => {
     });
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
-    const second = screen.getByLabelText('select Second Patient');
+    const second = rowCheckboxFor('Second Patient');
     fireEvent.click(second);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -470,7 +405,7 @@ describe('ClaimsList — create NIO invoice', () => {
     });
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -491,7 +426,7 @@ describe('ClaimsList — create NIO invoice', () => {
     });
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -512,7 +447,7 @@ describe('ClaimsList — create NIO invoice', () => {
     });
     renderList();
 
-    const first = await screen.findByLabelText('select First Patient');
+    const first = await findRowCheckboxFor('First Patient');
     fireEvent.click(first);
     const actions = screen.getByRole('button', { name: 'Actions' });
     fireEvent.click(actions);
@@ -573,7 +508,13 @@ describe('ClaimsList — export', () => {
 
     await clickExport();
 
-    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalledWith({}, { searchText: 'Smith' }));
+    // It writes the columns on screen: here, the default ones.
+    await waitFor(() =>
+      expect(exportBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        { searchText: 'Smith', columns: shownClaimsListColumnIds({}) }
+      )
+    );
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('offset');
     expect(exportBillingClaimsMock.mock.calls[0][1]).not.toHaveProperty('pageSize');
 
@@ -726,7 +667,7 @@ describe('ClaimsList — incomplete results', () => {
 
     expect(await screen.findByText(INCOMPLETE_WARNING)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'next page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
 
     await waitFor(() => expect(screen.queryByText(INCOMPLETE_WARNING)).not.toBeInTheDocument());
   });
@@ -887,6 +828,158 @@ describe('ClaimsList — persisted filters', () => {
   });
 });
 
+describe('ClaimsList — columns', () => {
+  const storedView = (layout: object): string =>
+    JSON.stringify({
+      searchText: '',
+      arStageFilter: [],
+      statusFilter: [],
+      tagFilter: [],
+      createdFrom: '',
+      createdTo: '',
+      serviceDateFrom: '',
+      serviceDateTo: '',
+      selectedPayers: [],
+      selectedPatients: [],
+      typeFilter: [],
+      selectedServices: [],
+      paginationModel: { page: 0, pageSize: 25 },
+      layout,
+    });
+
+  // the column headers' labels, left to right, without the row-selection column's empty header
+  const headers = (): string[] =>
+    screen
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent ?? '')
+      .filter(Boolean);
+
+  const openColumns = async (): Promise<HTMLElement> => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Columns' }));
+    return screen.findByRole('dialog', { name: 'Columns' });
+  };
+
+  const storedLayout = (): unknown => JSON.parse(sessionStorage.getItem(FILTERS_STORAGE_KEY) ?? '{}').layout;
+
+  beforeEach(() => {
+    searchBillingClaimsMock.mockReset();
+    searchBillingClaimsMock.mockResolvedValue({ claims: [], total: 0 });
+    exportBillingClaimsMock.mockReset();
+    pollExportTaskMock.mockReset();
+    enqueueSnackbarMock.mockReset();
+  });
+
+  it('shows the columns chosen in the dialog, and keeps the choice for the session', async () => {
+    renderList();
+    expect(await screen.findByRole('columnheader', { name: 'Payer ID' })).toBeInTheDocument();
+    expect(headers()).not.toContain('Claim ID');
+
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Claim ID' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Claim ID');
+    expect(headers()).not.toContain('Payer ID');
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { claimId: true, payerId: false } }));
+  });
+
+  it('leaves the columns alone when the dialog is cancelled, and starts over the next time', async () => {
+    renderList();
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+    expect(headers()).toContain('Payer ID');
+    dialog = await openColumns();
+    expect(within(dialog).getByRole('checkbox', { name: 'Payer ID' })).toBeChecked();
+  });
+
+  it('restores the columns chosen earlier in the session, and exports exactly the columns on screen', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnOrder: ['billed', 'patientName'], columnVisibility: { claimId: true, payerId: false } })
+    );
+    exportBillingClaimsMock.mockResolvedValue({ taskId: 'task-1' });
+    pollExportTaskMock.mockResolvedValue({ status: 'failed', error: 'Export failed' });
+    renderList();
+
+    await waitFor(() => expect(headers().slice(0, 3)).toEqual(['Billed', 'Patient Name', 'Claim ID']));
+    expect(headers()).not.toContain('Payer ID');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+
+    await waitFor(() => expect(exportBillingClaimsMock).toHaveBeenCalled());
+    const columns: ClaimsListColumnId[] = exportBillingClaimsMock.mock.calls[0][1].columns;
+    expect(columns.map((id) => CLAIMS_LIST_COLUMNS_BY_ID[id].label)).toEqual(headers());
+  });
+
+  it('stops sorting by a column once the list no longer shows it', async () => {
+    sessionStorage.setItem(FILTERS_STORAGE_KEY, storedView({ sort: { field: 'billed', direction: 'desc' } }));
+    renderList();
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith(
+        {},
+        expect.objectContaining({ sort: { field: 'billed', direction: 'desc' } })
+      )
+    );
+    const searches = searchBillingClaimsMock.mock.calls.length;
+
+    let dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Payer ID' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    // Hiding a column the list isn't sorted by keeps the sort, and doesn't search again.
+    await waitFor(() => expect(storedLayout()).toEqual(expect.objectContaining({ sort: expect.anything() })));
+    expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches);
+
+    dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Billed' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalledTimes(searches + 1));
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).toMatchObject({ offset: 0 });
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { payerId: false, billed: false } }));
+  });
+
+  it('starts unsorted when the kept layout sorts by a column it hides', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      storedView({ columnVisibility: { billed: false }, sort: { field: 'billed', direction: 'desc' } })
+    );
+    renderList();
+
+    await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
+    expect(searchBillingClaimsMock.mock.calls.every((call) => !('sort' in call[1]))).toBe(true);
+    await waitFor(() => expect(storedLayout()).toEqual({ columnVisibility: { billed: false } }));
+  });
+
+  it('falls back to the default layout when the kept one does not read back, keeping the filters', async () => {
+    sessionStorage.setItem(
+      FILTERS_STORAGE_KEY,
+      JSON.stringify({
+        ...JSON.parse(storedView({ columnVisibility: { claimId: 'yes' }, sort: { field: 'patientName' } })),
+        searchText: 'Smith',
+      })
+    );
+    renderList();
+
+    await waitFor(() =>
+      expect(searchBillingClaimsMock).toHaveBeenCalledWith({}, expect.objectContaining({ searchText: 'Smith' }))
+    );
+    expect(headers()).not.toContain('Claim ID');
+    expect(searchBillingClaimsMock.mock.lastCall?.[1]).not.toHaveProperty('sort');
+
+    // Applying the columns with no usable sort doesn't break the list.
+    const dialog = await openColumns();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Columns' })).not.toBeInTheDocument());
+  });
+});
+
 describe('ClaimsList — service filter', () => {
   beforeEach(() => {
     searchBillingClaimsMock.mockReset();
@@ -1002,7 +1095,9 @@ describe('ClaimsList — sorting', () => {
     renderList();
     await waitFor(() => expect(searchBillingClaimsMock).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole('button', { name: 'sort by billed' }));
+    // the first click sorts ascending, the second descending
+    fireEvent.click(sortButton('Billed'));
+    fireEvent.click(sortButton('Billed'));
 
     await waitFor(() =>
       expect(searchBillingClaimsMock).toHaveBeenLastCalledWith(

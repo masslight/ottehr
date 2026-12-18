@@ -156,11 +156,12 @@ import {
 } from 'utils/lib/types/data/paperwork/prepareQuestionnaireItemsForHarvest';
 import { PHARMACY_COLLECTION_LINK_IDS } from 'utils/lib/types/data/search-places';
 import { PATIENT_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isoStringFromDateComponents } from 'utils/lib/utils/date';
 import { uploadPDF } from 'utils/lib/utils/pdf';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { createOrUpdateFlags } from '../../../patient/paperwork/sharedHelpers';
-import { getInsuranceOverrideList, ListName } from '../../../rcm/get-insurance-override-list/handler';
+import { findInsuranceOverrideList, ListName } from '../../../rcm/get-insurance-override-list/handler';
 import { resolveCustomInsuranceOrgReference } from '../../../shared/custom-insurance-org-directory';
 import { createPdfBytes } from '../../../shared/pdf';
 
@@ -861,6 +862,13 @@ export function createMasterRecordPatchOperations(
 
     const isAnswerEmpty = value === undefined || value === '';
 
+    if (item.linkId === 'pcp-none') {
+      if (item.answer?.[0]?.valueBoolean === true) {
+        pcpItems.push({ linkId: 'pcp-active', answer: [{ valueBoolean: false }] });
+      }
+      return;
+    }
+
     if (PCP_FIELDS.includes(item.linkId)) {
       pcpItems.push(item);
       return;
@@ -1280,16 +1288,7 @@ export const getPCPPatchOps = (
   const pcpActiveFieldExists = flattenedItems.some((field) => field.linkId === 'pcp-active');
   const shouldDeactivate = isActive === false || (pcpActiveFieldExists && isActive === undefined);
 
-  const hasSomeValue = (firstName && lastName) || practiceName || pcpAddress || phone || fax;
-
-  const hasAnyPCPFields = flattenedItems.some((field) => PCP_FIELDS.includes(field.linkId));
-  const shouldClearAllData = hasAnyPCPFields && !hasSomeValue;
-
-  if (!shouldDeactivate && !hasSomeValue) {
-    return [];
-  }
-
-  const operations: Operation[] = [];
+  const hasSomeValue = firstName || lastName || practiceName || pcpAddress || phone || fax;
 
   const currentPCPRef = patient.generalPractitioner?.[0];
   const currentContainedPCP = currentPCPRef?.reference
@@ -1298,6 +1297,16 @@ export const getPCPPatchOps = (
           `#${resource.id}` === currentPCPRef?.reference && resource.resourceType === 'Practitioner'
       )
     : undefined;
+
+  const isNoPcpConfirmed = currentContainedPCP?.active === false;
+  const shouldClearAllData =
+    isActive === true && !hasSomeValue && (flattenedItems.some(isFieldExplicitlyCleared) || isNoPcpConfirmed);
+
+  if (!shouldDeactivate && !hasSomeValue && !shouldClearAllData) {
+    return [];
+  }
+
+  const operations: Operation[] = [];
 
   if (shouldClearAllData) {
     if (currentPCPRef) {
@@ -1339,8 +1348,11 @@ export const getPCPPatchOps = (
     const pcpPhone = isInForm('pcp-number') ? formatPhoneNumber(phone) : stored.phone;
     const pcpFax = isInForm('pcp-fax') ? formatPhoneNumber(fax) : stored.fax;
 
-    if (pcpLastName) {
-      name = [{ family: pcpLastName }];
+    if (pcpLastName || pcpFirstName) {
+      name = [{}];
+      if (pcpLastName) {
+        name[0].family = pcpLastName;
+      }
       if (pcpFirstName) {
         name[0].given = [pcpFirstName];
       }
@@ -1364,15 +1376,17 @@ export const getPCPPatchOps = (
       ];
     }
 
-    const newPCP: Practitioner = {
-      resourceType: 'Practitioner',
-      id: 'primary-care-physician',
-      name,
-      telecom,
-      address,
-      extension,
-      active: !shouldDeactivate,
-    };
+    const newPCP: Practitioner = hasSomeValue
+      ? {
+          resourceType: 'Practitioner',
+          id: 'primary-care-physician',
+          name,
+          telecom,
+          address,
+          extension,
+          active: !shouldDeactivate,
+        }
+      : { resourceType: 'Practitioner', id: 'primary-care-physician', active: false };
 
     if (_.isEqual(newPCP, currentContainedPCP)) {
       return operations;
@@ -4259,17 +4273,18 @@ export const getAccountAndCoverageResourcesForPatient = async (
     throw PATIENT_NOT_FOUND_ERROR;
   }
 
-  // Get payer info for coverages
-  const insuranceOrgs = await searchInsuranceInformation(
-    oystehr,
-    getCoveragePayorReferences(accountAndCoverageResources),
-    accountAndCoverageResources.filter(isInsuranceOrganization)
-  );
-
-  // Get EHR-facing payer notes
-  const ehrPayerList = await getInsuranceOverrideList(oystehr, ListName.EHR);
+  const [insuranceOrgsResult, ehrPayerListResult] = await Promise.allSettled([
+    searchInsuranceInformation(
+      oystehr,
+      getCoveragePayorReferences(accountAndCoverageResources),
+      accountAndCoverageResources.filter(isInsuranceOrganization)
+    ),
+    findInsuranceOverrideList(oystehr, ListName.EHR),
+  ]);
+  const insuranceOrgs = settledValueOrThrow(insuranceOrgsResult);
+  const ehrPayerList = settledValueOrThrow(ehrPayerListResult);
   for (const org of insuranceOrgs) {
-    const override = ehrPayerList.entry?.find((override) => override.item.reference === getPayerUrl(org.id!));
+    const override = ehrPayerList?.entry?.find((override) => override.item.reference === getPayerUrl(org.id!));
     if (override) {
       const extensions = [...(org.extension ?? []), ...(override.extension ?? [])];
       org.extension = extensions;

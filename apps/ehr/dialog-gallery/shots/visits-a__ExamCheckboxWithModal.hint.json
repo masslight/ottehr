@@ -1,0 +1,47 @@
+{
+  "id": "visits-a/ExamCheckboxWithModal.hint",
+  "status": "ok",
+  "title": "Exam finding details — Common skin findings, options with descriptions (shows the italic hint line)",
+  "source": "apps/ehr/src/features/visits/shared/components/exam-tab/ExamCheckboxWithModal.tsx",
+  "base": "MUI Dialog",
+  "kind": "picker",
+  "where": "Visit chart → Exam → pencil icon next to an abnormal finding that has detail options",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "Uses the real default exam config for \"common-skin-findings\"; nothing selected yet.",
+  "shot": "visits-a__ExamCheckboxWithModal.hint.png",
+  "full": "visits-a__ExamCheckboxWithModal.hint.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 362,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Common skin findings",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "12px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

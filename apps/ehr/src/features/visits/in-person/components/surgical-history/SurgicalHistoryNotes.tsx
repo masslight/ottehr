@@ -11,7 +11,7 @@ const surgicalHistoryNotesConfig: GenericNotesConfig = {
   locales: {
     ...defaultNoteLocales,
     entityLabel: 'surgical history note',
-    editModalTitle: 'Edit Surgical History Note',
+    editModalTitle: 'Edit surgical history note',
     editModalPlaceholder: 'Surgical History Note',
   },
 };

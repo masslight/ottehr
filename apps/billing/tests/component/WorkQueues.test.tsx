@@ -71,6 +71,30 @@ vi.mock('../../src/pages/ClaimsList', () => ({
         >
           change view
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onStateChange?.({
+              filters: { arStage: ['insurance-payer'] },
+              layout: { columnVisibility: { claimId: true, payerId: false } },
+              paginationModel: { page: 0, pageSize: 25 },
+            })
+          }
+        >
+          choose columns
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onStateChange?.({
+              filters: { arStage: ['insurance-payer'] },
+              layout: { columnVisibility: { payerId: true } },
+              paginationModel: { page: 0, pageSize: 25 },
+            })
+          }
+        >
+          choose default columns
+        </button>
       </div>
     );
   },
@@ -286,6 +310,33 @@ describe('WorkQueueDetail', () => {
     );
     await waitFor(() => expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument());
     expect(enqueueSnackbarMock).toHaveBeenCalledWith('Work queue saved.', { variant: 'success' });
+  });
+
+  it('counts a column choice as an unsaved change, and saves it with the queue', async () => {
+    saveBillingWorkQueueMock.mockImplementation(async (_client, { queueId, ...input }) => ({
+      queue: { ...input, id: queueId },
+    }));
+
+    renderAt('/work-queues/q-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'choose columns' }));
+
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(saveBillingWorkQueueMock).toHaveBeenCalledWith(
+        mockOystehrZambda,
+        expect.objectContaining({ layout: { columnVisibility: { claimId: true, payerId: false } } })
+      )
+    );
+  });
+
+  it("doesn't count choosing the columns a queue already shows as a change", async () => {
+    renderAt('/work-queues/q-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'choose default columns' }));
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('can clear the owner', async () => {

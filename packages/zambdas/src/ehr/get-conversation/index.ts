@@ -1,8 +1,7 @@
-import Oystehr, { BatchInputGetRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Bundle, Communication, Device, Patient, Practitioner, RelatedPerson } from 'fhir/r4b';
+import { Communication, Device, Patient, Practitioner, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { chunkThings, getMessageFromComm, getMessageHasBeenRead } from 'utils/lib/fhir/chat';
+import { getMessageFromComm, getMessageHasBeenRead } from 'utils/lib/fhir/chat';
 import { getFirstName, getFullestAvailableName, getLastName } from 'utils/lib/fhir/patient';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { Secrets } from 'utils/lib/secrets';
@@ -10,6 +9,7 @@ import { GetConversationInput } from 'utils/lib/types/api/get-conversation.types
 import { getAuth0Token } from '../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
+import { getSmsCommunications } from '../../shared/sms-conversation';
 import { ZambdaInput } from '../../shared/types/common';
 
 export interface GetConversationInputValidated extends GetConversationInput {
@@ -36,8 +36,6 @@ interface ConversationItem {
 }
 
 let oystehrToken: string;
-const CHUNK_SIZE = 100;
-const MAX_MESSAGE_COUNT = '1000';
 
 export const index = wrapHandler('get-conversation', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   console.group('validateRequestParameters');
@@ -53,60 +51,30 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
 
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
 
-  const relatedResults = (
-    await oystehr.fhir.search<RelatedPerson>({
-      resourceType: 'RelatedPerson',
-      params: [{ name: 'patient', value: `Patient/${patientId}` }],
-    })
-  ).unbundle();
-
-  const relatedPersonRefs = relatedResults.filter((r) => r.id).map((r) => `RelatedPerson/${r.id}`);
-
-  if (relatedPersonRefs.length === 0) {
-    return {
-      statusCode: 200,
-      body: JSON.stringify([]),
-    };
-  }
-
-  const [sentMessages, receivedMessages] = await Promise.all([
-    getSentMessages(relatedPersonRefs, oystehr),
-    getReceivedMessages(relatedPersonRefs, oystehr),
-  ]);
+  const { sentMessages, receivedMessages, senders } = await getSmsCommunications(patientId, oystehr);
 
   console.time('structure_conversation_data');
   const rpMap: Record<string, RelatedPerson> = {};
   const senderMap: Record<string, Device | Practitioner> = {};
   const patientMap: Record<string, Patient> = {};
-  const sentCommunications: Communication[] = [];
-  const receivedCommunications: Communication[] = [];
 
-  sentMessages.forEach((resource) => {
-    if (resource.resourceType === 'Communication') {
-      sentCommunications.push(resource as Communication);
-    } else if (resource.resourceType === 'Device' && resource.id) {
-      senderMap[`Device/${resource.id}`] = resource as Device;
-    } else if (resource.resourceType === 'Practitioner' && resource.id) {
-      senderMap[`Practitioner/${resource.id}`] = resource as Practitioner;
+  senders.forEach((resource) => {
+    if (!resource.id) {
+      return;
+    }
+    if (resource.resourceType === 'RelatedPerson') {
+      rpMap[`RelatedPerson/${resource.id}`] = resource;
+    } else if (resource.resourceType === 'Patient') {
+      patientMap[`Patient/${resource.id}`] = resource;
+    } else {
+      senderMap[`${resource.resourceType}/${resource.id}`] = resource;
     }
   });
 
-  receivedMessages.forEach((resource) => {
-    if (resource.resourceType === 'Communication') {
-      receivedCommunications.push(resource as Communication);
-    } else if (resource.resourceType === 'RelatedPerson' && resource.id) {
-      rpMap[`RelatedPerson/${resource.id}`] = resource as RelatedPerson;
-    } else if (resource.resourceType === 'Patient' && resource.id) {
-      patientMap[`Patient/${resource.id}`] = resource as Patient;
-    }
-  });
+  console.log('sent messages found: ', sentMessages.length);
+  console.log('received messages found: ', receivedMessages.length);
 
-  const dedupedSentMessages = dedupeCommunications(sentCommunications);
-
-  console.log('sent messages found: ', dedupedSentMessages.length);
-  console.log('received messages found: ', receivedCommunications.length);
-
-  const sentItems: ProtoConversationItem[] = dedupedSentMessages.map((comm) => ({
+  const sentItems: ProtoConversationItem[] = sentMessages.map((comm) => ({
     id: comm.id ?? '',
     content: getMessageFromComm(comm),
     isRead: true,
@@ -115,7 +83,7 @@ export const index = wrapHandler('get-conversation', async (input: ZambdaInput):
     isFromPatient: false,
   }));
 
-  const receivedItems: ProtoConversationItem[] = receivedCommunications.map((comm) => ({
+  const receivedItems: ProtoConversationItem[] = receivedMessages.map((comm) => ({
     id: comm.id ?? '',
     content: getMessageFromComm(comm),
     isRead: getMessageHasBeenRead(comm),
@@ -194,39 +162,6 @@ function validateRequestParameters(input: ZambdaInput): GetConversationInputVali
   };
 }
 
-function dedupeCommunications(comms: Communication[], gapMs = 500): Communication[] {
-  const sorted = [...comms].sort((a, b) => {
-    const t1 = new Date(a.sent ?? 0).getTime();
-    const t2 = new Date(b.sent ?? 0).getTime();
-    return t1 - t2;
-  });
-
-  const groups = new Map<string, Communication[]>();
-
-  for (const c of sorted) {
-    const content = c.payload?.[0]?.contentString ?? '';
-    const sender = c.sender?.reference ?? 'unknown';
-    const key = `${content}_${sender}`;
-
-    const currentTime = new Date(c.sent ?? 0).getTime();
-
-    if (!groups.has(key)) {
-      groups.set(key, [c]);
-      continue;
-    }
-
-    const group = groups.get(key)!;
-    const last = group[group.length - 1];
-    const lastTime = new Date(last.sent ?? 0).getTime();
-
-    if (Math.abs(currentTime - lastTime) > gapMs) {
-      group.push(c);
-    }
-  }
-
-  return Array.from(groups.values()).flat();
-}
-
 const getPatientSenderNameFromComm = (
   communication: Communication,
   rpMap: Record<string, RelatedPerson>,
@@ -275,139 +210,4 @@ const getSenderNameFromComm = (communication: Communication, map: Record<string,
     }
   }
   return `${BRANDING_CONFIG.projectName} Team`;
-};
-
-const getReceivedMessages = async (
-  relatedPersonRefs: string[],
-  oystehr: Oystehr
-): Promise<(Communication | RelatedPerson | Patient)[]> => {
-  if (relatedPersonRefs.length <= CHUNK_SIZE) {
-    return (
-      await oystehr.fhir.search<Communication | RelatedPerson | Patient>({
-        resourceType: 'Communication',
-        params: [
-          { name: 'sender', value: relatedPersonRefs.join(',') },
-          { name: '_sort', value: '-sent' },
-          { name: '_count', value: MAX_MESSAGE_COUNT },
-          { name: 'sent:missing', value: 'false' },
-          { name: '_include', value: 'Communication:sender:RelatedPerson' },
-          { name: '_include:iterate', value: 'RelatedPerson:patient' },
-          { name: 'medium', value: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT' },
-        ],
-      })
-    ).unbundle();
-  }
-  const batchGroups = chunkThings(relatedPersonRefs, CHUNK_SIZE);
-  const searchRequests: BatchInputGetRequest[] = batchGroups.map((ids) => {
-    return {
-      url: `Communication?sender=${ids.join(
-        ','
-      )}&medium=http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:RelatedPerson&_include:iterate=RelatedPerson:patient`,
-      method: 'GET',
-    };
-  });
-  const batchResults = await oystehr.fhir.batch({
-    requests: searchRequests,
-  });
-  const entries = (batchResults.entry ?? []).flatMap((be) => {
-    if (
-      be.response?.outcome?.id === 'ok' &&
-      be.resource &&
-      be.resource.resourceType === 'Bundle' &&
-      be.resource.type === 'searchset'
-    ) {
-      const innerBundle = be.resource as Bundle;
-      const innerEntry = innerBundle.entry;
-      if (!innerEntry) {
-        return [];
-      } else {
-        return (innerBundle.entry ?? []).map((ibe) => ibe.resource as Communication | RelatedPerson | Patient);
-      }
-    } else {
-      return [];
-    }
-  });
-  const idSet = new Set<string>();
-
-  return entries.filter((entry) => {
-    const { id, resourceType } = entry;
-    if (!id) {
-      return false;
-    }
-    if (idSet.has(`${resourceType}/${id}`)) {
-      return false;
-    } else {
-      idSet.add(`${resourceType}/${id}`);
-      return true;
-    }
-  });
-};
-
-const getSentMessages = async (
-  relatedPersonRefs: string[],
-  oystehr: Oystehr
-): Promise<(Communication | Device | Practitioner)[]> => {
-  console.time('get_sent_messages');
-  if (relatedPersonRefs.length <= CHUNK_SIZE) {
-    const results = (
-      await oystehr.fhir.search<Communication | Device | Practitioner>({
-        resourceType: 'Communication',
-        params: [
-          { name: 'recipient', value: relatedPersonRefs.join(',') },
-          { name: '_sort', value: '-sent' },
-          { name: '_count', value: MAX_MESSAGE_COUNT },
-          { name: 'sent:missing', value: 'false' },
-          { name: '_include', value: 'Communication:sender:Practitioner' },
-          { name: '_include', value: 'Communication:sender:Device' },
-          { name: 'medium', value: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT' },
-        ],
-      })
-    ).unbundle();
-    console.timeEnd('get_sent_messages');
-    return results;
-  }
-  const batchGroups = chunkThings(relatedPersonRefs, CHUNK_SIZE);
-  const searchRequests: BatchInputGetRequest[] = batchGroups.map((ids) => {
-    return {
-      url: `Communication?recipient=${ids.join(
-        ','
-      )}&medium=http://terminology.hl7.org/CodeSystem/v3-ParticipationMode|SMSWRIT&_sort=-sent&_count=${MAX_MESSAGE_COUNT}&sent:missing=false&_include=Communication:sender:Practitioner&_include=Communication:sender:Device`,
-      method: 'GET',
-    };
-  });
-  const batchResults = await oystehr.fhir.batch({
-    requests: searchRequests,
-  });
-  const entries = (batchResults.entry ?? []).flatMap((be) => {
-    if (
-      be.response?.outcome?.id === 'ok' &&
-      be.resource &&
-      be.resource.resourceType === 'Bundle' &&
-      be.resource.type === 'searchset'
-    ) {
-      const innerBundle = be.resource as Bundle;
-      const innerEntry = innerBundle.entry;
-      if (!innerEntry) {
-        return [];
-      } else {
-        return (innerBundle.entry ?? []).map((ibe) => ibe.resource as Communication | Device | Practitioner);
-      }
-    } else {
-      return [];
-    }
-  });
-  const idSet = new Set<string>();
-  console.timeEnd('get_sent_messages');
-  return entries.filter((entry) => {
-    const { id, resourceType } = entry;
-    if (!id) {
-      return false;
-    }
-    if (idSet.has(`${resourceType}/${id}`)) {
-      return false;
-    } else {
-      idSet.add(`${resourceType}/${id}`);
-      return true;
-    }
-  });
 };

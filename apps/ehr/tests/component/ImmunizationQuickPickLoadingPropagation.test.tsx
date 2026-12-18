@@ -99,8 +99,19 @@ vi.mock('src/hooks/usePendingQuickPick', () => ({
   usePendingQuickPick: vi.fn(),
 }));
 
-vi.mock('../../src/components/dialogs/CustomDialog', () => ({
-  CustomDialog: () => <div />,
+// A bare stand-in: title, body and primary button of an open dialog.
+vi.mock('../../src/components/dialogs/AppDialog', () => ({
+  AppDialog: ({ open, title, children, primary }: any) =>
+    open ? (
+      <div role="dialog" aria-label={title}>
+        {children}
+        {primary && (
+          <button type="button" onClick={primary.onClick}>
+            {primary.label}
+          </button>
+        )}
+      </div>
+    ) : null,
 }));
 
 vi.mock('../../src/features/visits/in-person/components/RoundedButton', () => ({

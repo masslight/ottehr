@@ -1726,7 +1726,7 @@ export function buildDrugIdentification(
   if (!ndc) return undefined;
 
   const dosage = getDosageFromMA(ma);
-  const doseValue = dosage?.dose ?? ma.dosage?.dose?.value;
+  const doseValue = dosage?.units === 'mcg' ? dosage.dose / 1000 : dosage?.dose ?? ma.dosage?.dose?.value;
   return {
     serviceIdQualifier: ServiceIdQualifier.Ndc542Format,
     nationalDrugCode: ndc,
@@ -1762,6 +1762,7 @@ export function getBillableUnitsForProcedure(
 export function mapMedicationUnitToCandid(unit: MedicationUnitOptions): MeasurementUnitCode {
   switch (unit) {
     case 'mg':
+    case 'mcg':
       return MeasurementUnitCode.Milligram;
     case 'ml':
       return MeasurementUnitCode.Milliliters;
