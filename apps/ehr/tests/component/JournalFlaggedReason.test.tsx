@@ -11,6 +11,7 @@ import { rowRef } from '../../src/features/journal/helpers/journalHelpers';
 const NOW = DateTime.fromISO('2026-11-21T15:00:00.000Z');
 const handlers: JournalActionHandlers = {
   onSelect: () => {},
+  onStart: () => {},
   onText: () => {},
 };
 const comingUp = (reasonForVisit: string): JournalRowData => {

@@ -2,11 +2,22 @@ import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import DescriptionIcon from '@mui/icons-material/Description';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PersonIcon from '@mui/icons-material/Person';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+import VideocamIcon from '@mui/icons-material/Videocam';
 import { ReactNode } from 'react';
-import { JournalKind, JournalRow } from 'utils/lib/types/api/provider-journal.types';
-import { getChartVisit, JournalRowRef, patientRecordUrl, reviewAndSignUrl, visitDetailsUrl } from './journalHelpers';
+import { getChiefComplaintUrl } from 'src/features/visits/in-person/routing/helpers';
+import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import {
+  getChartVisit,
+  isReadyInToday,
+  JournalRowRef,
+  patientRecordUrl,
+  reviewAndSignUrl,
+  rowRole,
+  visitDetailsUrl,
+} from './journalHelpers';
 
-export type JournalActionKey = 'record' | 'progress' | 'details' | 'text';
+export type JournalActionKey = 'record' | 'progress' | 'details' | 'start' | 'join' | 'text';
 
 export interface JournalAction {
   key: JournalActionKey;
@@ -20,24 +31,36 @@ export interface JournalAction {
   onClick?: () => void;
   /** Set when the control is disabled; shown as its hover text. */
   disabledReason?: string;
+  /** Side column only: the button's ▾ menu; an item with a disabledReason shows it as its hover text. */
+  menu?: { label: string; onClick: () => void; disabledReason?: string }[];
 }
 
 export interface JournalActionHandlers {
+  onStart: (row: JournalRow) => void;
   onText: (row: JournalRow) => void;
   onSelect: (key: string) => void;
+  /** Set only when the signed-in user is looking at a colleague's journal. */
+  onMakeMeProvider?: (visit: JournalVisit) => void;
+  /** Assign Chart to Me is disabled for someone who can't be a provider, as in the command palette. */
+  iAmProvider?: boolean;
+  /** The signed-in user: Assign Chart to Me is disabled on visits they already hold. */
+  myPractitionerId?: string;
 }
 
 /** Row icon order: the first three, a separator, then the rest. */
-export const ROW_ICON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'text'];
+export const ROW_ICON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'start', 'join', 'text'];
 export const ROW_ICON_SEPARATOR_AFTER: JournalActionKey = 'details';
-export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'text'];
+export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['start', 'join', 'record', 'progress', 'details', 'text'];
+
+export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
+export const ALREADY_PROVIDER_REASON = 'You are already the provider for this chart.';
 
 export const buildJournalActions = (
   ref: JournalRowRef,
   kind: JournalKind,
   handlers: JournalActionHandlers
 ): JournalAction[] => {
-  const { row } = ref;
+  const { row, section } = ref;
   const patient = row.patient;
   if (!patient) return [];
   const chartVisit = getChartVisit(ref);
@@ -58,6 +81,20 @@ export const buildJournalActions = (
         tooltip: 'Progress Note',
         icon: <DescriptionIcon />,
         href: reviewAndSignUrl(chartVisit),
+        menu:
+          kind === 'provider' && handlers.onMakeMeProvider
+            ? [
+                {
+                  label: 'Assign Chart to Me and open note',
+                  onClick: () => handlers.onMakeMeProvider?.(chartVisit),
+                  disabledReason: !handlers.iAmProvider
+                    ? NOT_A_PROVIDER_REASON
+                    : handlers.myPractitionerId && chartVisit.attenderId === handlers.myPractitionerId
+                    ? ALREADY_PROVIDER_REASON
+                    : undefined,
+                },
+              ]
+            : undefined,
       },
       {
         key: 'details',
@@ -67,6 +104,28 @@ export const buildJournalActions = (
         href: visitDetailsUrl(chartVisit),
       }
     );
+  }
+  if (row.visit && ((section === 'cu' && !row.lookahead) || isReadyInToday(ref))) {
+    const role = rowRole(row, kind);
+    // The tracking board's actions: on a virtual visit ready for the provider, Start Provider only opens the chart.
+    if (row.visit.isTelemed && role === 'provider') {
+      actions.push({
+        key: 'join',
+        label: 'Start Provider',
+        tooltip: 'Start Provider (opens the chart in a new tab)',
+        icon: <VideocamIcon />,
+        href: getChiefComplaintUrl(row.visit.appointmentId),
+      });
+    } else {
+      const label = role === 'provider' ? 'Start Provider' : 'Start Intake';
+      actions.push({
+        key: 'start',
+        label,
+        tooltip: `${label} (opens the chart in a new tab)`,
+        icon: <PlayCircleIcon />,
+        onClick: () => handlers.onStart(row),
+      });
+    }
   }
   actions.push({
     key: 'text',
