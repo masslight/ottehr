@@ -371,7 +371,12 @@ describe('visit-details-to-pdf integration', () => {
       extension: [{ url: SERVICE_CATEGORY_CONFIG_EXTENSION_URL, valueString: JSON.stringify({ abbreviation }) }],
     });
     try {
-      await waitUntilSearchable(serviceCategory, [{ name: '_tag', value: SERVICE_CATEGORY_TAG.code }]);
+      // Pin the search to this resource: the tag alone matches every service category in the project, so the
+      // new one can fall past the first page of results.
+      await waitUntilSearchable(serviceCategory, [
+        { name: '_tag', value: SERVICE_CATEGORY_TAG.code },
+        { name: '_id', value: serviceCategory.id! },
+      ]);
       await oystehr.fhir.patch({
         resourceType: 'Appointment',
         id: base.appointment.id!,
