@@ -10,6 +10,7 @@ const visit = (isTelemed: boolean): JournalVisit => ({
   isTelemed,
   isFollowUp: false,
   status: 'provider',
+  hasProgressNote: false,
 });
 
 describe('journal labels use Ottehr names', () => {
@@ -18,6 +19,7 @@ describe('journal labels use Ottehr names', () => {
       patient: { patientId: 'pat-1', name: 'Ida Notied', phones: [] },
       visit: visit(false),
       visits: [],
+      items: [],
     };
     const actions = buildJournalActions(rowRef('td', row));
     const byKey = (key: string): { label: string; tooltip: string; disabledReason?: string } | undefined =>

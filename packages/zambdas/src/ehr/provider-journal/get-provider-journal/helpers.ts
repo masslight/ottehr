@@ -11,6 +11,7 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   GetProviderJournalResponse,
+  JournalItem,
   JournalKind,
   JournalPatient,
   JournalRow,
@@ -21,9 +22,21 @@ import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { getTrackingBoardVisitStatus } from '../../../shared/queueingUtils';
 
+/** Visits older than this fall off the journal, except unfinished ones; owned tasks stay until done. */
+export const JOURNAL_WINDOW_DAYS = 90;
 export const PAST_WINDOW_DAYS = 7;
 /** Past starts this many days back, and the visits fetched in full start there too. */
 export const pastWeekStart = (now: DateTime): DateTime => now.minus({ days: PAST_WINDOW_DAYS }).startOf('day');
+
+/** The chart (and so the progress note) exists once intake has started. */
+const STATUSES_WITHOUT_PROGRESS_NOTE: VisitStatusLabel[] = [
+  'pending',
+  'arrived',
+  'ready',
+  'cancelled',
+  'no show',
+  'unknown',
+];
 
 const JOURNAL_RULES: Record<
   JournalKind,
@@ -82,6 +95,7 @@ interface Visit {
 interface PatientBucket {
   patient: JournalPatient;
   visits: Visit[];
+  items: JournalItem[];
 }
 
 const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: VisitStatusLabel): JournalVisit => {
@@ -97,6 +111,7 @@ const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: 
     status,
     serviceCategory: category?.display ?? category?.code,
     reasonForVisit: getReasonForVisitAndAdditionalDetailsFromAppointment(appointment).reasonForVisit,
+    hasProgressNote: !STATUSES_WITHOUT_PROGRESS_NOTE.includes(status),
     bookingPhone: bookingPhoneOf(appointment),
   };
 };
@@ -120,6 +135,7 @@ export const toJournalPatient = (patient: Patient, relatedPersons: RelatedPerson
     .filter((phone, index, phones) => phones.findIndex((p) => p.number === phone.number) === index),
 });
 
+const bySinceDesc = (a: JournalItem, b: JournalItem): number => compareDates(a.since, b.since);
 const byStartDesc = (a: Visit, b: Visit): number => compareDates(a.journal.start, b.journal.start);
 
 export function buildJournal(sources: JournalSources): GetProviderJournalResponse {
@@ -129,6 +145,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
 
   // This journal's visits: a provider's where they are the "Pr:", a clinician's where they are the "In:". A provider who is also the
   // visit's "In:" does its intake too, so their journal covers that step as a clinician's would (decision 11-22).
+  const windowStart = now.minus({ days: JOURNAL_WINDOW_DAYS }).startOf('day');
   const visits: Visit[] = sources.encounters.flatMap((encounter) => {
     // A follow-up annotation shares its visit's appointment without being a visit; the tracking board skips it too.
     if (isAnnotationFollowupEncounter(encounter)) return [];
@@ -138,6 +155,8 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     const isAttender = kind === 'provider' && getAttendingPractitionerId(encounter) === practitionerId;
     const isAdmitter = getAdmitterPractitionerId(encounter) === practitionerId;
     if (!appointment?.start || !patientId || !(isAttender || isAdmitter)) return [];
+    // The any-age searches (unfinished visits, task-linked visits) are for the "Pr:"; an "In:" only visit keeps the 90-day window.
+    if (!isAttender && DateTime.fromISO(appointment.start).setZone(now.zone) < windowStart) return [];
     // The tracking board's status: an on-demand virtual visit stays booked while the patient waits, shown as arrived.
     const status = getTrackingBoardVisitStatus(appointment, encounter);
     return [
@@ -151,6 +170,8 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
       },
     ];
   });
+  // Notes to sign belong to the "Pr:", not the "In:".
+  const providerVisits = kind === 'provider' ? visits.filter((visit) => visit.isAttender) : [];
   const { provider, clinician } = JOURNAL_RULES;
   const isSeen = (visit: Visit): boolean =>
     (visit.isAttender && provider.seen.includes(visit.journal.status)) ||
@@ -162,7 +183,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     if (existing) return existing;
     const patient = patientsById.get(patientId);
     if (!patient) return undefined;
-    const bucket = { patient: toJournalPatient(patient, sources.relatedPersons), visits: [] };
+    const bucket = { patient: toJournalPatient(patient, sources.relatedPersons), visits: [], items: [] };
     buckets.set(patientId, bucket);
     return bucket;
   };
@@ -172,6 +193,37 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   const isToday = (visit: Visit): boolean =>
     DateTime.fromISO(visit.journal.start).setZone(now.zone).hasSame(now, 'day');
 
+  // Unsigned notes: the Incomplete Encounters report's rule (not completed, cancelled or no show) for
+  // visits with a progress note, any age; today's only once discharged (the rest are still in progress).
+  if (kind === 'provider') {
+    providerVisits
+      .filter(
+        (visit) =>
+          visit.journal.hasProgressNote &&
+          visit.journal.status !== 'completed' &&
+          (visit.journal.status === 'discharged' || !isToday(visit))
+      )
+      .forEach((visit) => {
+        const attender = visit.encounter.participant?.find(
+          (p) => p.type?.some((t) => t.coding?.some((coding) => coding.code === 'ATND'))
+        );
+        bucketFor(visit.patientId)?.items.push({
+          id: `note:${visit.encounter.id}`,
+          kind: 'unsigned-note',
+          label: 'Review & Sign',
+          ...(visit.journal.status === 'discharged'
+            ? { when: 'discharged' as const, since: attender?.period?.end ?? visit.journal.start }
+            : { when: isSeen(visit) ? 'seen' : 'visit', since: visit.journal.start }),
+          patientId: visit.patientId,
+          appointmentId: visit.journal.appointmentId,
+          encounterId: visit.journal.encounterId,
+          isFollowUpVisit: visit.journal.isFollowUp || undefined,
+        });
+      });
+  }
+
+  buckets.forEach((bucket) => bucket.items.sort(bySinceDesc));
+
   const pastStart = pastWeekStart(now);
   const isPastWeek = (visit: Visit): boolean =>
     !isToday(visit) && DateTime.fromISO(visit.journal.start).setZone(now.zone) >= pastStart;
@@ -179,10 +231,11 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   const comingUp: JournalRow[] = [];
   const today: JournalRow[] = [];
   const todayDone: JournalRow[] = [];
+  const recent: JournalRow[] = [];
   const past: JournalRow[] = [];
 
   buckets.forEach((bucket) => {
-    const rowBase = { patient: bucket.patient, visits: bucket.visits.map((v) => v.journal) };
+    const rowBase = { patient: bucket.patient, visits: bucket.visits.map((v) => v.journal), items: bucket.items };
     const todays = bucket.visits.filter(isToday);
     const statusIs = (v: Visit, status: VisitStatusLabel): boolean => v.journal.status === status;
     const waitingSince = (v: Visit): string =>
@@ -231,7 +284,13 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
         row.room = getAppointmentRoom(seenToday.appointment);
         row.waitingSince = waitingSince(seenToday);
       }
-      (inRoom(seenToday) ? today : todayDone).push(row);
+      (bucket.items.length || inRoom(seenToday) ? today : todayDone).push(row);
+      return;
+    }
+    if (bucket.items.length) {
+      // "Seen" counts from the newest visit the patient was seen at; a booking doesn't count.
+      const lastSeen = bucket.visits.find(isSeen)?.journal.start;
+      recent.push({ ...rowBase, lastSeen });
       return;
     }
     const seenPastWeek = bucket.visits.filter((v) => isPastWeek(v) && isSeen(v)).sort(byStartDesc)[0];
@@ -242,6 +301,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   comingUp.sort((a, b) => Number(Boolean(a.lookahead)) - Number(Boolean(b.lookahead)) || -byVisitStart(a, b));
   today.sort(byVisitStart);
   todayDone.sort(byVisitStart);
+  recent.sort((a, b) => compareDates(a.lastSeen, b.lastSeen));
   past.sort(byVisitStart);
 
   return {
@@ -250,6 +310,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     today,
     todayDone,
     seenTodayCount: today.length + todayDone.length,
+    recent,
     past,
   };
 }

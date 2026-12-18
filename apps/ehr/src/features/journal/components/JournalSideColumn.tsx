@@ -4,11 +4,13 @@ import { DateTime } from 'luxon';
 import { ReactElement, ReactNode } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
-import { JournalKind, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
   formatAge,
+  formatSeenAgo,
+  getChartVisit,
   inProgressLabel,
   isFlaggedReason,
   isInProgress,
@@ -20,6 +22,7 @@ import {
   sideColumnPhones,
   visitHeading,
 } from '../helpers/journalHelpers';
+import { JournalItemLink } from './JournalItemLink';
 import { FlaggedReason } from './JournalRow';
 
 interface Props {
@@ -41,6 +44,14 @@ const PANEL_SX = {
 };
 const LINE_SX = { fontSize: '13.5px', lineHeight: 1.45 };
 const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
+const TODO_SX = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '1px',
+  padding: '6px 8px',
+  border: `1px solid ${JOURNAL_COLORS.line}`,
+  borderRadius: '6px',
+};
 const SECTION_HEADING_SX = {
   fontSize: '12px',
   fontWeight: 500,
@@ -155,9 +166,14 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
       <span>{visitHeading(visit, now)}</span>
     </Box>
   );
+  const todo = (item: JournalRow['items'][number]): ReactElement => (
+    <Box key={item.id} sx={TODO_SX}>
+      <JournalItemLink item={item} now={now} inPanel />
+    </Box>
+  );
   // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
   const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;
-  const meta = todayVisits > 1 ? `${todayVisits} visits today` : undefined;
+  let meta: string | undefined = todayVisits > 1 ? `${todayVisits} visits today` : undefined;
   let body: ReactNode;
   if (section === 'cu' && row.visit) {
     const reason = row.visit.reasonForVisit;
@@ -183,6 +199,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             </>
           )}
         </Box>
+        {row.items.map(todo)}
       </>
     );
   } else if (
@@ -210,6 +227,20 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             inProgressLabel(rowRole(row, kind))
           )}
         </Box>
+        {row.items.map(todo)}
+      </>
+    );
+  } else {
+    // The visit Progress Note opens (on Today, today's visit), then every to-do, as on the row.
+    const visit = getChartVisit(selected);
+    if (section !== 'td' && row.lastSeen) {
+      meta = `Seen ${formatSeenAgo(row.lastSeen, now)} ago`;
+    }
+    body = (
+      <>
+        {visit && visitLine(visit)}
+        {visit?.reasonForVisit && <Box sx={LINE_SX}>{reasonText(visit.reasonForVisit)}</Box>}
+        {row.items.map(todo)}
       </>
     );
   }

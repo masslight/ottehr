@@ -3,7 +3,8 @@ import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { getInPersonVisitDetailsUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
-import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 
 /** Colors from the Provider Journal panel mockup (v15). */
 export const JOURNAL_COLORS = {
@@ -34,7 +35,7 @@ export const ROW_ACTIONS_CLASS = 'journal-row-actions';
 export const ROW_ICON_SIZE = 34;
 export const ROW_ICON_GAP = 6;
 
-export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'pa';
+export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'rc' | 'pa';
 
 export interface JournalRowRef {
   section: JournalSectionKey;
@@ -48,6 +49,8 @@ export const rowRef = (section: JournalSectionKey, row: JournalRow): JournalRowR
   row,
   key: `${section}:${row.patient.patientId}`,
 });
+
+export const TASKS_URL = '/tasks';
 
 export const inProgressStatus = (kind: JournalKind): VisitStatusWithoutUnknown =>
   kind === 'provider' ? 'provider' : 'intake';
@@ -71,6 +74,12 @@ export const formatAge = (iso: string, now: DateTime = DateTime.now()): string =
   if (d) return h ? `${d}d ${h}h` : `${d}d`;
   if (h) return mm ? `${h}h ${mm}m` : `${h}h`;
   return `${mm}m`;
+};
+
+/** "Seen 4d ago" meta: whole days once a day has passed. */
+export const formatSeenAgo = (iso: string, now: DateTime = DateTime.now()): string => {
+  const days = Math.floor(now.diff(DateTime.fromISO(iso), 'days').days);
+  return days >= 1 ? `${days}d` : formatAge(iso, now);
 };
 
 export const isToday = (iso: string, now: DateTime = DateTime.now()): boolean =>
@@ -97,8 +106,25 @@ export const visitHeading = (visit: JournalVisit, now?: DateTime): string =>
 export const isFlaggedReason = (reason: string | undefined): boolean =>
   !!reason && FLAGGED_REASONS_FOR_VISIT.includes(reason);
 
-/** The row's visit: the one its Progress Note and Visit Details open. */
-export const getRowVisit = (ref: JournalRowRef): JournalVisit | undefined => ref.row.visit;
+export const itemVisit = (item: JournalItem, row: JournalRow): JournalVisit | undefined =>
+  item.encounterId ? row.visits.find((v) => v.encounterId === item.encounterId) : undefined;
+
+/** The started visit (intake or later) of the oldest open item that has one (the mockup's oldestVisit). */
+export const oldestItemVisit = (row: JournalRow): JournalVisit | undefined =>
+  [...row.items]
+    .filter((item) => itemVisit(item, row)?.hasProgressNote)
+    .sort((a, b) => compareDates(b.since, a.since))
+    .map((item) => itemVisit(item, row))[0];
+
+/**
+ * Coming Up / today-done / Past rows use the row's visit; otherwise the oldest open item's started visit, then the
+ * row's newest started visit (a to-do on an upcoming booking doesn't point the chart links at the booking).
+ */
+export const getRowVisit = (ref: JournalRowRef): JournalVisit | undefined => {
+  const { section, row } = ref;
+  if (section === 'cu' || section === 'tdd' || section === 'pa') return row.visit;
+  return oldestItemVisit(row) ?? row.visit;
+};
 
 const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-10);
 
@@ -130,6 +156,33 @@ export const reviewAndSignUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'en
 export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisitDetailsUrl(visit.appointmentId);
 
 export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;
+
+/** Where an item's link goes; text-message items open the chat instead. */
+export const journalItemLink = (item: JournalItem): string => {
+  const { appointmentId } = item;
+  // Chart links need ?encounterId= when the visit is a scheduled follow-up.
+  const chart = (url: string): string => withEncounterIdParam(url, item.isFollowUpVisit ? item.encounterId : undefined);
+  switch (item.kind) {
+    case 'unsigned-note':
+      return appointmentId ? chart(chartUrl(appointmentId, 'review-and-sign')) : TASKS_URL;
+  }
+};
+
+const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string; many: string }[] = [
+  { matches: (i) => i.kind === 'unsigned-note', one: 'unsigned note', many: 'unsigned notes' },
+];
+
+/** "3 actions to take: 2 unsigned notes, 1 result to review" or "Nothing waiting", with an optional lead. */
+export const summarizeItems = (items: JournalItem[], lead?: string): string => {
+  const parts = SUMMARY_CATEGORIES.map(({ matches, one, many }) => {
+    const n = items.filter(matches).length;
+    return n ? `${n} ${n === 1 ? one : many}` : '';
+  }).filter(Boolean);
+  const body = items.length
+    ? `${items.length} action${items.length === 1 ? '' : 's'} to take: ${parts.join(', ')}`
+    : 'Nothing waiting';
+  return lead ? `${lead} · ${body}` : body;
+};
 
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 

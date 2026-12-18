@@ -2,10 +2,11 @@ import { Box } from '@mui/material';
 import { ReactElement } from 'react';
 import { JOURNAL_COLORS } from '../helpers/journalHelpers';
 
-export type DotColor = 'blue' | 'green' | 'purple' | 'none';
+export type DotColor = 'blue' | 'orange' | 'green' | 'purple' | 'none';
 
 const DOT_COLORS: Record<DotColor, string> = {
   blue: JOURNAL_COLORS.blueDot,
+  orange: JOURNAL_COLORS.orangeDot,
   green: JOURNAL_COLORS.greenDot,
   purple: JOURNAL_COLORS.purpleDot,
   none: 'transparent',

@@ -15,6 +15,7 @@ import {
   journalTitle,
   plural,
   rowRef,
+  summarizeItems,
 } from '../helpers/journalHelpers';
 import { useJournalOwners } from '../hooks/useJournalOwners';
 import { useProviderJournal } from '../hooks/useProviderJournal';
@@ -27,6 +28,8 @@ const COLUMN_GAP_PX = 16;
 const TWO_COLUMN_QUERY = `@container (min-width: ${MAIN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_MIN_WIDTH}px)`;
 
 const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
+/** Recent rows drawn before "+ N more": drawing hundreds at once freezes the page for seconds. */
+const RECENT_FIRST_ROWS = 50;
 const MORE_SX = {
   fontSize: '13px',
   color: JOURNAL_COLORS.text2,
@@ -106,6 +109,7 @@ export const JournalPage = (): ReactElement => {
 
   const [selectedKey, setSelectedKey] = useState<string>();
   const [showMore, setShowMore] = useState(false);
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
 
   // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
@@ -118,8 +122,11 @@ export const JournalPage = (): ReactElement => {
     const comingUp = [...data.comingUp.filter((r) => !r.lookahead), ...data.comingUp.filter((r) => r.lookahead)];
     return {
       cu: comingUp.map((r) => rowRef('cu', r)),
-      td: data.today.filter((r) => r.waitingSince || isInProgress(r, data.kind)).map((r) => rowRef('td', r)),
+      td: data.today
+        .filter((r) => r.items.length || r.waitingSince || isInProgress(r, data.kind))
+        .map((r) => rowRef('td', r)),
       tdd: data.todayDone.map((r) => rowRef('tdd', r)),
+      rc: data.recent.filter((r) => r.items.length).map((r) => rowRef('rc', r)),
       pa: data.past.map((r) => rowRef('pa', r)),
     };
   }, [data]);
@@ -131,6 +138,7 @@ export const JournalPage = (): ReactElement => {
     setPickedOwnerId(id);
     setSelectedKey(undefined);
     setShowMore(false);
+    setShowAllRecent(false);
     setShowPast(false);
   };
 
@@ -162,7 +170,7 @@ export const JournalPage = (): ReactElement => {
       </Typography>
     );
   } else {
-    const { cu, td } = refs;
+    const { cu, td, rc } = refs;
     const readyCount = cu.filter((r) => !r.row.lookahead).length;
 
     content = (
@@ -172,7 +180,13 @@ export const JournalPage = (): ReactElement => {
             {cu.map(renderRow)}
           </Section>
         )}
-        <Section title="Today" sumbar={`${plural(data.seenTodayCount, 'patient')} seen`}>
+        <Section
+          title="Today"
+          sumbar={summarizeItems(
+            td.flatMap((r) => r.row.items),
+            `${plural(data.seenTodayCount, 'patient')} seen`
+          )}
+        >
           {td.map(renderRow)}
           {refs.tdd.length > 0 ? (
             <>
@@ -191,6 +205,23 @@ export const JournalPage = (): ReactElement => {
               </Box>
             </>
           ) : null}
+        </Section>
+        <Section title="Recent" sumbar={summarizeItems(rc.flatMap((r) => r.row.items))}>
+          {(showAllRecent ? rc : rc.slice(0, RECENT_FIRST_ROWS)).map(renderRow)}
+          {rc.length > RECENT_FIRST_ROWS && (
+            <Box
+              component="button"
+              type="button"
+              onClick={() => setShowAllRecent(!showAllRecent)}
+              sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
+            >
+              {showAllRecent
+                ? 'Show less'
+                : `+ ${rc.length - RECENT_FIRST_ROWS} more ${
+                    rc.length - RECENT_FIRST_ROWS === 1 ? 'patient' : 'patients'
+                  } with to-dos`}
+            </Box>
+          )}
         </Section>
         {refs.pa.length > 0 && (
           <Section>
@@ -294,6 +325,7 @@ export const JournalPage = (): ReactElement => {
                       ['blue', 'Ready to see'],
                       // A clinician's patients in the room are in intake, so the key reads as their rows do.
                       ['purple', inProgressLabel(kind)],
+                      ['orange', 'Needs action'],
                       ['green', 'No action required'],
                     ] as const
                   ).map(([color, label]) => (
