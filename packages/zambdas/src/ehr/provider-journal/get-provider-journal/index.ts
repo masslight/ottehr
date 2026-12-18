@@ -1,15 +1,33 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Communication, DiagnosticReport, Encounter, Patient, RelatedPerson, Task } from 'fhir/r4b';
+import {
+  Appointment,
+  Communication,
+  DiagnosticReport,
+  Encounter,
+  Location,
+  Patient,
+  RelatedPerson,
+  Task,
+} from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { chunkThings } from 'utils/lib/fhir/chat';
+import { chunkThings, createSmsModel } from 'utils/lib/fhir/chat';
 import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { relatedPersonAndCommunicationMaps } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
-import { GetProviderJournalInputSchema, JournalKind } from 'utils/lib/types/api/provider-journal.types';
+import {
+  GetProviderJournalInputSchema,
+  GetProviderJournalResponse,
+  JournalKind,
+  JournalPatient,
+  JournalRow,
+  JournalVisit,
+} from 'utils/lib/types/api/provider-journal.types';
 import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { compareDates } from 'utils/lib/utils/dateUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import {
   checkOrCreateM2MClientToken,
@@ -21,9 +39,17 @@ import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
 import { getThreadIdFromTask, isUnreadFor } from '../../../shared/support-chat/thread';
+import { getTaskLocation } from '../../../shared/tasks';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { buildJournal, JOURNAL_WINDOW_DAYS, pastWeekStart, resolveTaskPatientId } from './helpers';
+import {
+  buildJournal,
+  JOURNAL_WINDOW_DAYS,
+  pastWeekStart,
+  quickTextLocation,
+  resolveTaskPatientId,
+  visitLocationIds,
+} from './helpers';
 
 const ZAMBDA_NAME = 'get-provider-journal';
 const IDS_PER_SEARCH = 50;
@@ -183,6 +209,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     diagnosticReports,
     unreadMessageSentAt,
   });
+  // Each fills its own fields on the shown rows, so they run together.
+  await Promise.all([
+    addVisitLocations(oystehr, journal, [...allEncounters, ...taskEncounters], tasks),
+    markUnreadTexts(
+      oystehr,
+      journal,
+      everything.filter((r): r is RelatedPerson => r.resourceType === 'RelatedPerson')
+    ),
+  ]);
+
   return lambdaResponse(200, journal);
 });
 
@@ -225,6 +261,84 @@ async function getUnreadMessageSentAt(oystehr: Oystehr, tasks: Task[]): Promise<
     if (newest) sentAt.set(taskId, newest);
   });
   return sentAt;
+}
+
+const journalRows = (journal: GetProviderJournalResponse): JournalRow[] =>
+  [journal.comingUp, journal.today, journal.todayDone, journal.recent, journal.notTied, journal.past].flat();
+
+/**
+ * Each shown visit's Location, and on a row with no visit the Location of its newest to-do that has one (the chat's
+ * quick texts fill the office phone, location name and review link).
+ */
+async function addVisitLocations(
+  oystehr: Oystehr,
+  journal: GetProviderJournalResponse,
+  encounters: Encounter[],
+  tasks: Task[]
+): Promise<void> {
+  const visits = [
+    ...new Set(
+      journalRows(journal).flatMap((row): JournalVisit[] => (row.visit ? [row.visit, ...row.visits] : row.visits))
+    ),
+  ];
+  const locationIds = visitLocationIds(visits, encounters);
+  const rowLocationIds = new Map(
+    journalRows(journal).flatMap((row): [JournalRow, string][] => {
+      if (!row.patient || row.visit || row.visits.length) return [];
+      const locationId = [...row.items]
+        .sort((a, b) => compareDates(a.since, b.since))
+        .map((item) => tasks.find((t) => item.taskId && t.id === item.taskId))
+        .map((task) => task && getTaskLocation(task)?.id)
+        .find(Boolean);
+      return locationId ? [[row, locationId]] : [];
+    })
+  );
+  // Task location tags are staff-written: FHIR refuses the whole search over one non-UUID id.
+  const ids = [...new Set([...locationIds.values(), ...rowLocationIds.values()])].filter(isValidUUID);
+  if (!ids.length) return;
+  const locations = (
+    await Promise.all(
+      chunkThings(ids, IDS_PER_SEARCH).map((chunk) =>
+        getAllFhirSearchPages<Location>(
+          { resourceType: 'Location', params: [{ name: '_id', value: chunk.join(',') }] },
+          oystehr
+        )
+      )
+    )
+  ).flat();
+  locationIds.forEach((locationId, visit) => {
+    const location = locations.find((l) => l.id === locationId);
+    if (location) visit.location = quickTextLocation(location);
+  });
+  rowLocationIds.forEach((locationId, row) => {
+    const location = locations.find((l) => l.id === locationId);
+    if (location) row.location = quickTextLocation(location);
+  });
+}
+
+/** The patients shown on the journal who have an account phone. */
+const patientsWithPhones = (journal: GetProviderJournalResponse): JournalPatient[] => [
+  ...new Map(
+    journalRows(journal).flatMap((row): [string, JournalPatient][] =>
+      row.patient?.phones.length ? [[row.patient.patientId, row.patient]] : []
+    )
+  ).values(),
+];
+
+/** The tracking board's unread-text state for each shown patient, so opening the chat marks texts read. */
+async function markUnreadTexts(
+  oystehr: Oystehr,
+  journal: GetProviderJournalResponse,
+  relatedPersons: RelatedPerson[]
+): Promise<void> {
+  const patients = patientsWithPhones(journal);
+  const phoneOwners = new Set(patients.flatMap((patient) => patient.phones.map((p) => p.recipientResourceUri)));
+  const accountPhones = relatedPersons.filter((rp) => phoneOwners.has(`RelatedPerson/${rp.id}`));
+  if (!accountPhones.length) return;
+  const maps = await relatedPersonAndCommunicationMaps(oystehr, accountPhones);
+  patients.forEach((patient) => {
+    if (createSmsModel(patient.patientId, maps)?.hasUnreadMessages) patient.hasUnreadTexts = true;
+  });
 }
 
 /** Open board tasks owned by this person, and on a provider journal those on any of their visits. */
