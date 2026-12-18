@@ -8,6 +8,7 @@ import {
   MedicationAdministration,
   Observation,
   Practitioner,
+  Procedure,
 } from 'fhir/r4b';
 import {
   isInventoryLot,
@@ -216,7 +217,11 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
     }
   );
   const update = vi.fn(async (resource: FhirResource) => save(resource));
-  store.oystehr = { fhir: { get, search, transaction, update } } as unknown as Oystehr;
+  const create = vi.fn(async (resource: FhirResource) => ({
+    ...resource,
+    id: `${resource.resourceType}-${++created}`,
+  }));
+  store.oystehr = { fhir: { get, search, transaction, update, create } } as unknown as Oystehr;
   return store;
 };
 
@@ -255,12 +260,14 @@ const administer = async (
     expDate = '2027-07-31',
     dose = '0.5',
     medication = TDAP_PICKED,
+    cptCodes,
   }: {
     type?: string;
     lot?: string;
     expDate?: string;
     dose?: string;
     medication?: { id: string; name: string; catalogId?: string };
+    cptCodes?: { code: string; display: string }[];
   } = {}
 ): Promise<AdministerImmunizationOrderResponse> => {
   const validated = validateAdministerRequest(
@@ -276,6 +283,7 @@ const administer = async (
         ndc: '58160-0842-11',
         administeredDateTime: '2026-12-01T15:10:00.000Z',
         visGivenDate: '2026-12-01',
+        cptCodes,
       },
     })
   );
@@ -714,6 +722,50 @@ describe('vaccine stock - which lot a dose comes off', () => {
     expect(response).toEqual({ retainedCptCodes: [], billingReviewRequired: false, stockUpdateFailed: true });
     expect(store.orders.get('order-1')?.status).toBe('stopped');
     expect(onHand(store, 'lot-a')).toBe(4);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('vaccine stock - the CPT codes given with the dose', () => {
+  const TDAP_CPT = { code: '90715', display: 'Tdap vaccine' };
+  let store: Store;
+
+  beforeEach(async () => {
+    vi.mocked(captureException).mockClear();
+    store = makeStore();
+    await placeOrder(store);
+  });
+
+  const addedCptCodes = (): (string | undefined)[] =>
+    vi
+      .mocked(store.oystehr.fhir.create)
+      .mock.calls.flatMap(([resource]) =>
+        resource.resourceType === 'Procedure' ? [(resource as Procedure).code?.coding?.[0]?.code] : []
+      );
+
+  it('looks the CPT codes of the visit up while the stock is being written', async () => {
+    let cptCodesLookedUp = false;
+    store.beforeStockWrite = async () => {
+      cptCodesLookedUp = vi
+        .mocked(store.oystehr.fhir.search)
+        .mock.calls.some(([{ resourceType }]) => resourceType === 'Procedure');
+    };
+
+    const response = await administer(store, { cptCodes: [TDAP_CPT] });
+
+    expect(cptCodesLookedUp).toBe(true);
+    expect(response).toEqual({ orderId: 'order-1' });
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
+    expect(addedCptCodes()).toEqual(['90715']);
+  });
+
+  it('adds the CPT codes and reports the failure when the stock cannot be read', async () => {
+    store.failLedgerReads = true;
+
+    const response = await administer(store, { cptCodes: [TDAP_CPT] });
+
+    expect(response).toEqual({ orderId: 'order-1', stockUpdateFailed: true });
+    expect(addedCptCodes()).toEqual(['90715']);
     expect(captureException).toHaveBeenCalledTimes(1);
   });
 });
