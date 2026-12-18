@@ -1,4 +1,4 @@
-import Oystehr, { BatchInputGetRequest } from '@oystehr/sdk';
+import Oystehr, { BatchInputGetRequest, FhirResourceReturnValue } from '@oystehr/sdk';
 import { BundleEntry, Coverage, CoverageEligibilityResponse } from 'fhir/r4b';
 import { parseCoverageEligibilityResponse, pullCoverageIdentifyingDetails } from 'utils/lib/fhir/billing';
 import { CoverageCheckWithDetails, PATIENT_ACCOUNT_ELIGIBILITY_CHECK_COUNT } from 'utils/lib/types/api/patient-account';
@@ -46,7 +46,10 @@ const searchCoverageEligibilityResponseIds = async (
     .map((cer) => cer.id)
     .filter((id): id is string => !!id);
 
-const getCoverageEligibilityResponse = (id: string, oystehr: Oystehr): Promise<CoverageEligibilityResponse> =>
+const getCoverageEligibilityResponse = (
+  id: string,
+  oystehr: Oystehr
+): Promise<FhirResourceReturnValue<CoverageEligibilityResponse>> =>
   oystehr.fhir.get<CoverageEligibilityResponse>({ resourceType: 'CoverageEligibilityResponse', id });
 
 const referencedCoverageId = (ecr: CoverageEligibilityResponse): string | undefined => {
@@ -63,7 +66,7 @@ const isCoverageUnreadable = (entry: BundleEntry<Coverage> | undefined): boolean
   entry?.resource?.resourceType !== 'Coverage' && !/^(404|410)\b/.test(entry?.response?.status ?? '');
 
 const resolveCoverageChecks = async (
-  eligibilityCheckResults: CoverageEligibilityResponse[],
+  eligibilityCheckResults: FhirResourceReturnValue<CoverageEligibilityResponse>[],
   oystehr: Oystehr
 ): Promise<ResolvedCoverageCheck[]> => {
   const coverageIdsToFetch = eligibilityCheckResults.flatMap((ecr) => referencedCoverageId(ecr) ?? []);
@@ -117,7 +120,7 @@ export const getPatientCoverageChecks = async (
   const eligibilityCheckIds = await searchCoverageEligibilityResponseIds(patientId, oystehr);
   console.log('fetching the following CERs:', JSON.stringify(eligibilityCheckIds));
 
-  const eligibilityCheckResults: CoverageEligibilityResponse[] = await Promise.all(
+  const eligibilityCheckResults: FhirResourceReturnValue<CoverageEligibilityResponse>[] = await Promise.all(
     eligibilityCheckIds.map((id) => getCoverageEligibilityResponse(id, oystehr))
   );
 

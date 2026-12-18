@@ -1398,9 +1398,17 @@ export const DownloadEraAttachmentInputSchema = z.object({
 
 export const CheckEligibilityInputSchema = z.object({
   patientId: z.string().uuid(),
-  coverageType: z.enum(['primary', 'secondary', 'tertiary', 'quaternary']).default('primary'),
+  coverageType: insuranceTypeSchema.default('primary'),
   billingProviderRef: nonEmptyString.optional(),
-  servicedDate: z.date().optional(),
+  servicedDate: isoDate.optional(),
+});
+
+export const GetEligibilityChecksSchema = z.object({
+  patientId: z.string().uuid(),
+});
+
+export const GetEligibilityChecksDetailsSchema = z.object({
+  responseId: z.string().uuid(),
 });
 
 export type GetClaimDetailInput = z.output<typeof GetClaimDetailInputSchema>;
@@ -1503,3 +1511,5 @@ export type RenameEraAttachmentInput = z.output<typeof RenameEraAttachmentInputS
 export type DeleteEraAttachmentInput = z.output<typeof DeleteEraAttachmentInputSchema>;
 export type DownloadEraAttachmentInput = z.output<typeof DownloadEraAttachmentInputSchema>;
 export type CheckEligibilityInput = z.output<typeof CheckEligibilityInputSchema>;
+export type GetEligibilityChecksInput = z.output<typeof GetEligibilityChecksSchema>;
+export type GetEligibilityCheckDetailsInput = z.output<typeof GetEligibilityChecksDetailsSchema>;

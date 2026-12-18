@@ -33,12 +33,17 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { QueryObserverResult } from '@tanstack/react-query';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
-import { CLAIM_ATTACHMENT_REPORT_TYPE_CODES, DEFAULT_CLAIM_ATTACHMENT_REPORT_TYPE_CODE } from 'utils/lib/fhir/billing';
+import {
+  checkBillingCoverageOptionMatchesDetails,
+  CLAIM_ATTACHMENT_REPORT_TYPE_CODES,
+  DEFAULT_CLAIM_ATTACHMENT_REPORT_TYPE_CODE,
+} from 'utils/lib/fhir/billing';
 import { isCustomInsuranceOrgBusinessId } from 'utils/lib/helpers/helpers';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { uploadObjectToZ3 } from 'utils/lib/helpers/presigned-file-url/helpers';
@@ -50,6 +55,7 @@ import {
 import { paymentStatusLabel } from 'utils/lib/helpers/rcm/payment-status';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { otherColors } from 'utils/lib/theme/billing-palette';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import { DrugUnitCode, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
 import {
   CreateBillingProviderInput,
@@ -79,6 +85,7 @@ import {
   RulesEngineSubmissionType,
   RulesEngineType,
 } from 'utils/lib/types/data/billing/rules-engine.constants';
+import { mapEligibilityCheckResultToSimpleStatus } from 'utils/lib/types/data/telemed/eligibility.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import z from 'zod';
 import {
@@ -128,6 +135,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CopyButton } from '../components/CopyButton';
 import { CoverageFields } from '../components/CoverageFields';
 import { DateInput } from '../components/DateInput';
+import { EligibilityChip, EligibilityDetailsDialog } from '../components/EligibilityDetailsDialog';
 import { ExportX12Dialog } from '../components/ExportX12Dialog';
 import {
   InstitutionalClaimAdditionalFields,
@@ -152,7 +160,9 @@ import {
 } from '../constants/coverage';
 import { invoicePaymentMethodLabel } from '../constants/invoice';
 import { useApiClients } from '../hooks/useAppClients';
+import { CheckEligibilityMutationParams, useCheckEligibility } from '../hooks/useCheckEligibility';
 import { useCoverage } from '../hooks/useCoverage';
+import { useGetEligibilityChecks } from '../hooks/useGetEligibilityChecks';
 import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/useOptionSearch';
 import { usePatient } from '../hooks/usePatient';
 import { useProvider } from '../hooks/useProvider';
@@ -244,6 +254,19 @@ export default function ClaimDetail(): ReactElement {
   useEffect(() => {
     void fetchDetail();
   }, [fetchDetail]);
+
+  // Patient-level eligibility checks
+  const [eligibilityChecks, refetchEligibilityChecks] = useGetEligibilityChecks({
+    patientId: claim?.patientOriginalId,
+    onError: (err) =>
+      enqueueSnackbar(
+        getApiError({
+          error: err,
+          defaultError: 'Failed to get eligibility checks',
+        }),
+        { variant: 'error' }
+      ),
+  });
 
   const onCreateTimelyFilingReport = useCallback(async () => {
     if (!oystehrZambda || !id) return;
@@ -693,6 +716,8 @@ export default function ClaimDetail(): ReactElement {
                   quaternary: !!claim.quaternaryCoverageFhirId,
                 })
               }
+              eligibilityChecks={eligibilityChecks}
+              refetchEligibilityChecks={refetchEligibilityChecks}
             />
             {showCoverageMap.secondary ? (
               <InsuranceSection
@@ -710,6 +735,8 @@ export default function ClaimDetail(): ReactElement {
                     quaternary: !!claim.quaternaryCoverageFhirId,
                   })
                 }
+                eligibilityChecks={eligibilityChecks}
+                refetchEligibilityChecks={refetchEligibilityChecks}
               />
             ) : (
               <></>
@@ -730,6 +757,8 @@ export default function ClaimDetail(): ReactElement {
                     quaternary: true,
                   })
                 }
+                eligibilityChecks={eligibilityChecks}
+                refetchEligibilityChecks={refetchEligibilityChecks}
               />
             ) : (
               <></>
@@ -743,6 +772,8 @@ export default function ClaimDetail(): ReactElement {
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
                 showAddButton={false}
                 onAdd={() => {}}
+                eligibilityChecks={eligibilityChecks}
+                refetchEligibilityChecks={refetchEligibilityChecks}
               />
             ) : (
               <></>
@@ -912,6 +943,8 @@ export function InsuranceSection({
   refetchClaim,
   showAddButton,
   onAdd,
+  eligibilityChecks,
+  refetchEligibilityChecks,
 }: {
   coverageType: ClaimCoverageType;
   getCoverageIdFromClaim: (claim: ClaimDetailResponse) => string | undefined;
@@ -920,6 +953,8 @@ export function InsuranceSection({
   refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
   showAddButton: boolean;
   onAdd: () => void;
+  eligibilityChecks: CoverageCheckWithDetails[] | null;
+  refetchEligibilityChecks: () => Promise<QueryObserverResult<CoverageCheckWithDetails[], Error>>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
   const setLoading = useCallback(() => {}, []);
@@ -935,6 +970,7 @@ export function InsuranceSection({
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [showEligibilityDetails, setShowEligibilityDetails] = useState(false);
 
   const resetFields = useCallback((): void => {
     setSelectedCoverage(null);
@@ -1026,128 +1062,165 @@ export function InsuranceSection({
     if (err) setRemoveError(err);
   };
 
+  const eligibilityCheck = useMemo(() => {
+    if (!coverage) return undefined;
+    return eligibilityChecks?.find((check) => checkBillingCoverageOptionMatchesDetails(coverage, check));
+  }, [coverage, eligibilityChecks]);
+  const eligibilityCheckStatus = eligibilityCheck
+    ? mapEligibilityCheckResultToSimpleStatus(eligibilityCheck).status
+    : 'UNKNOWN';
+  const [_, checkEligibility, checkEligibilityMutation] = useCheckEligibility({
+    patientId: claim.patientOriginalId,
+    coverageType: coverage?.insuranceType,
+  });
+
   return (
-    <EditableSection
-      title={`${coverageType[0].toUpperCase()}${coverageType.slice(1)} Insurance`}
-      defaultValues={defaultValues}
-      onSave={handleSave}
-      onCancel={resetFields}
-      editForm={
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
-          <Autocomplete
-            size="small"
-            options={coverageOptions}
-            value={selectedCoverage}
-            onChange={(_, v) => setSelectedCoverage(v)}
-            onOpen={loadCoverages}
-            getOptionLabel={(o) => o.payorName || o.id || ''}
-            renderOption={(props, o) => (
-              <Box component="li" {...props} key={o.id}>
-                <Box>
-                  <Typography variant="body2" fontWeight={500}>
-                    {o.payorName || o.id}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Member ID: {o.subscriberId} | {o.status}
-                  </Typography>
+    <>
+      <EditableSection
+        title={
+          <Box sx={{ display: 'flex', flexDirection: 'row', gap: '1em' }}>
+            <Typography variant="h6" color="primary.dark" fontWeight={600} fontSize={16}>
+              {`${coverageType[0].toUpperCase()}${coverageType.slice(1)} Insurance`}
+            </Typography>
+            <EligibilityChip status={eligibilityCheckStatus} onClick={() => setShowEligibilityDetails(true)} />
+          </Box>
+        }
+        defaultValues={defaultValues}
+        onSave={handleSave}
+        onCancel={resetFields}
+        editForm={
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+            <Autocomplete
+              size="small"
+              options={coverageOptions}
+              value={selectedCoverage}
+              onChange={(_, v) => setSelectedCoverage(v)}
+              onOpen={loadCoverages}
+              getOptionLabel={(o) => o.payorName || o.id || ''}
+              renderOption={(props, o) => (
+                <Box component="li" {...props} key={o.id}>
+                  <Box>
+                    <Typography variant="body2" fontWeight={500}>
+                      {o.payorName || o.id}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Member ID: {o.subscriberId} | {o.status}
+                    </Typography>
+                  </Box>
                 </Box>
-              </Box>
-            )}
-            renderInput={(p) => (
-              <TextField {...p} size="small" label={coverage ? 'Replace coverage' : 'Choose coverage'} />
-            )}
-            isOptionEqualToValue={(o, v) => o.id === v.id}
-            sx={{ maxWidth: 480 }}
-          />
-          <CoverageFields unavailableTypes={[]} hideInsuranceType={true} />
-        </Box>
-      }
-    >
-      {coverage ? (
-        <>
-          <Row
-            label="Payer"
-            value={
-              coverage.payorId && coverage.payorFhirId ? (
-                <MuiLink
-                  component={RouterLink}
-                  to={
-                    isCustomInsuranceOrgBusinessId(coverage.payorId)
-                      ? `/insurance-organizations/${encodeURIComponent(coverage.payorFhirId)}`
-                      : `/insurance-organizations/rcm/${encodeURIComponent(coverage.payorId)}`
-                  }
-                >
-                  {coverage.payorName || coverage.payorId}
-                </MuiLink>
-              ) : (
-                coverage.payorName
-              )
-            }
-          />
-          <Row label="Payer ID" value={coverage.payorId} />
-          <Row label="Member ID" value={coverage.memberId ?? ''} />
-          <Row label="Group Number" value={coverage.groupNumber} />
-          <Row label="Relationship to insured" value={coverage.relationship ?? ''} />
-          {coverage.policyHolder && (
-            <Row
-              label="Policy holder"
-              value={`${coverage.policyHolder.firstName} ${coverage.policyHolder.lastName}`.trim()}
+              )}
+              renderInput={(p) => (
+                <TextField {...p} size="small" label={coverage ? 'Replace coverage' : 'Choose coverage'} />
+              )}
+              isOptionEqualToValue={(o, v) => o.id === v.id}
+              sx={{ maxWidth: 480 }}
             />
-          )}
-          <Row label="Plan type" value={planTypeLabel(coverage.planType ?? '')} hideBorder />
-        </>
-      ) : (
-        <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
-          No insurance
-        </Typography>
-      )}
-      {coverage && (
-        <Box sx={{ mt: 1.5 }}>
-          {removeError && (
-            <Alert severity="error" sx={{ mb: 1 }}>
-              {removeError}
-            </Alert>
-          )}
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
-            {confirmingRemove ? (
-              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                <Typography variant="body2" color="text.secondary">
-                  Remove coverage?
-                </Typography>
-                <Button size="small" onClick={() => setConfirmingRemove(false)} disabled={removing}>
-                  Cancel
-                </Button>
+            <CoverageFields unavailableTypes={[]} hideInsuranceType={true} />
+          </Box>
+        }
+      >
+        {coverage ? (
+          <>
+            <Row
+              label="Payer"
+              value={
+                coverage.payorId && coverage.payorFhirId ? (
+                  <MuiLink
+                    component={RouterLink}
+                    to={
+                      isCustomInsuranceOrgBusinessId(coverage.payorId)
+                        ? `/insurance-organizations/${encodeURIComponent(coverage.payorFhirId)}`
+                        : `/insurance-organizations/rcm/${encodeURIComponent(coverage.payorId)}`
+                    }
+                  >
+                    {coverage.payorName || coverage.payorId}
+                  </MuiLink>
+                ) : (
+                  coverage.payorName
+                )
+              }
+            />
+            <Row label="Payer ID" value={coverage.payorId} />
+            <Row label="Member ID" value={coverage.memberId ?? ''} />
+            <Row label="Group Number" value={coverage.groupNumber} />
+            <Row label="Relationship to insured" value={coverage.relationship ?? ''} />
+            {coverage.policyHolder && (
+              <Row
+                label="Policy holder"
+                value={`${coverage.policyHolder.firstName} ${coverage.policyHolder.lastName}`.trim()}
+              />
+            )}
+            <Row label="Plan type" value={planTypeLabel(coverage.planType ?? '')} hideBorder />
+          </>
+        ) : (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
+            No insurance
+          </Typography>
+        )}
+        {coverage && (
+          <Box sx={{ mt: 1.5 }}>
+            {removeError && (
+              <Alert severity="error" sx={{ mb: 1 }}>
+                {removeError}
+              </Alert>
+            )}
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}>
+              {confirmingRemove ? (
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                  <Typography variant="body2" color="text.secondary">
+                    Remove coverage?
+                  </Typography>
+                  <Button size="small" onClick={() => setConfirmingRemove(false)} disabled={removing}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="small"
+                    color="error"
+                    variant="contained"
+                    onClick={() => void handleRemove()}
+                    disabled={removing}
+                  >
+                    {removing ? 'Removing...' : 'Confirm'}
+                  </Button>
+                </Box>
+              ) : (
                 <Button
                   size="small"
                   color="error"
-                  variant="contained"
-                  onClick={() => void handleRemove()}
-                  disabled={removing}
+                  startIcon={<DeleteOutlineIcon fontSize="small" />}
+                  onClick={() => setConfirmingRemove(true)}
                 >
-                  {removing ? 'Removing...' : 'Confirm'}
+                  Remove coverage
                 </Button>
-              </Box>
-            ) : (
-              <Button
-                size="small"
-                color="error"
-                startIcon={<DeleteOutlineIcon fontSize="small" />}
-                onClick={() => setConfirmingRemove(true)}
-              >
-                Remove coverage
-              </Button>
-            )}
-            {showAddButton ? (
-              <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={onAdd}>
-                Add coverage
-              </Button>
-            ) : (
-              <></>
-            )}
+              )}
+              {showAddButton ? (
+                <Button variant="contained" size="small" startIcon={<AddIcon fontSize="small" />} onClick={onAdd}>
+                  Add coverage
+                </Button>
+              ) : (
+                <></>
+              )}
+            </Box>
           </Box>
-        </Box>
+        )}
+      </EditableSection>
+      {coverage ? (
+        <EligibilityDetailsDialog
+          open={showEligibilityDetails}
+          onClose={() => setShowEligibilityDetails(false)}
+          eligibilityCheck={eligibilityCheck}
+          runEligibilityCheck={async (params: CheckEligibilityMutationParams) => {
+            const elig = await checkEligibility(params);
+            await refetchEligibilityChecks();
+            return elig;
+          }}
+          simpleStatus={eligibilityCheckStatus}
+          eligibilityCheckMutation={checkEligibilityMutation}
+        />
+      ) : (
+        <></>
       )}
-    </EditableSection>
+    </>
   );
 }
 
