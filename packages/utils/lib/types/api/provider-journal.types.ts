@@ -28,6 +28,7 @@ export type JournalItemKind =
   | 'unsigned-note'
   | 'external-lab'
   | 'radiology'
+  | 'text-message'
   | 'patient-request'
   | 'fax'
   | 'erx'

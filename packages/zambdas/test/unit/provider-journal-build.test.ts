@@ -19,6 +19,7 @@ import {
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
+import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
@@ -38,6 +39,7 @@ import {
   isOpenBoardTask,
   isTaskCompletable,
   JournalSources,
+  markTextUnread,
   quickTextLocation,
   taskToJournalItem,
   visitLocationIds,
@@ -987,6 +989,49 @@ describe('taskToJournalItem wording', () => {
     expect(isTaskCompletable(boardTask({ id: 'dme', category: DME_TASK.category }))).toBe(false);
     expect(isTaskCompletable(boardTask({ id: 'ref', category: REFERRAL_TASK.category }))).toBe(false);
   });
+  it('maps patient texts and unread portal messages to replies', () => {
+    const text = boardTask({
+      id: 'text',
+      category: PATIENT_REQUEST_TASK.category,
+      title: 'Text message from Robert Hill 11/03/2026',
+      code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
+      lastModified: '2026-11-07T19:35:00.000Z',
+    });
+    // Support Chat's switch: the task title once read; "Reply to text" while the patient's texts are unread.
+    const textItem = taskToJournalItem(text, { patientId: 'pat-robert' });
+    expect(textItem).toEqual(
+      expect.objectContaining({
+        kind: 'text-message',
+        label: 'Text message from Robert Hill 11/03/2026',
+        when: 'received',
+        since: '2026-11-07T19:35:00.000Z',
+      })
+    );
+    expect(textItem.unread).toBeUndefined();
+    markTextUnread(textItem);
+    expect(textItem).toEqual(expect.objectContaining({ label: 'Reply to text', unread: true }));
+    const portal = boardTask({
+      id: 'portal',
+      category: PATIENT_REQUEST_TASK.category,
+      title: 'Prescription Refill for Robert Hill 11/03/2026',
+      code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.prescriptionRefill }] },
+      meta: { tag: [{ code: 'task' }, SUPPORT_CHAT_UNREAD_TAG] },
+    });
+    expect(taskToJournalItem(portal, {})).toEqual(
+      expect.objectContaining({
+        kind: 'patient-request',
+        label: 'Reply to patient message',
+        when: 'received',
+        // The page opens the Tasks page's Support Chat dialog, titled with the task title.
+        unread: true,
+        title: 'Prescription Refill for Robert Hill 11/03/2026',
+      })
+    );
+    const readPortal = { ...portal, meta: { tag: [{ code: 'task' }] } };
+    expect(taskToJournalItem(readPortal, {}).label).toBe('Prescription Refill for Robert Hill 11/03/2026');
+    expect(taskToJournalItem(readPortal, {}).unread).toBeUndefined();
+  });
+
   it('marks reflex results and keeps the lab task code (for the Tasks page links)', () => {
     const labTask = (code: string, drTag?: string): Task =>
       boardTask({

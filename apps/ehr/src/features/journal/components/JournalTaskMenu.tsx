@@ -45,6 +45,8 @@ interface Props {
   onNotes: (taskId: string) => void;
   /** Support Chat requests: the Tasks page's Support Chat dialog, or its "Complete the request" dialog. */
   onSupportChat: (item: JournalItem, completing: boolean) => void;
+  /** Text tasks: the same chat as the row's Text icon. */
+  onText?: () => void;
   onComplete: (item: JournalItem) => Promise<void>;
   /** Reloads the journal after an assign. */
   onChanged: () => void;
@@ -59,6 +61,7 @@ export const JournalTaskMenu = ({
   onDone,
   onNotes,
   onSupportChat,
+  onText,
   onComplete,
   onChanged,
 }: Props): ReactElement => {
@@ -172,6 +175,16 @@ export const JournalTaskMenu = ({
             }}
           >
             <ListItemText primary="Support Chat" />
+          </MenuItem>
+        )}
+        {item.kind === 'text-message' && onText && (
+          <MenuItem
+            onClick={() => {
+              onClose();
+              onText();
+            }}
+          >
+            <ListItemText primary="Text" />
           </MenuItem>
         )}
         {action?.dosespot && (

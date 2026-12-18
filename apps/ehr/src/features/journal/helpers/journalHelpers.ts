@@ -204,6 +204,8 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
       return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
     case 'erx':
       return { label: OPEN_DOSESPOT, dosespot: true };
+    case 'text-message':
+      return item.patientId ? { label: 'Patient Record', href: patientRecordUrl(item.patientId) } : undefined;
     case 'task': {
       if (item.category === DME_TASK.category) return button('Go to Order');
       if (item.category === REFERRAL_TASK.category) return button('Go to task');
@@ -298,6 +300,7 @@ export const journalItemLink = (item: JournalItem): string => {
       return patientUrl ?? TASKS_URL;
     }
     case 'erx':
+    case 'text-message':
       return TASKS_URL;
   }
 };
@@ -310,6 +313,8 @@ const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string
     many: 'results to review',
   },
   { matches: (i) => i.kind === 'task' && !!i.isCallTask, one: 'follow-up call', many: 'follow-up calls' },
+  { matches: (i) => i.kind === 'text-message' && !!i.unread, one: 'unread text', many: 'unread texts' },
+  { matches: (i) => i.kind === 'text-message' && !i.unread, one: 'text', many: 'texts' },
   { matches: (i) => i.kind === 'patient-request', one: 'patient request', many: 'patient requests' },
   { matches: (i) => i.kind === 'fax', one: 'fax', many: 'faxes' },
   { matches: (i) => i.kind === 'task' && !i.isCallTask, one: 'task', many: 'tasks' },

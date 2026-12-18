@@ -316,6 +316,18 @@ export function taskToJournalItem(
   }
   if (category === PATIENT_REQUEST_TASK.category) {
     const code = getCoding(task.code, PATIENT_REQUEST_TASK.system)?.code;
+    if (code === PATIENT_REQUEST_TASK.code.textMessage) {
+      return {
+        ...base,
+        kind: 'text-message',
+        // "Reply to text" while the patient's texts are unread (markTextUnread), like Support Chat requests.
+        label: task.description ?? 'Text message',
+        title: task.description,
+        when: 'received',
+        since: task.lastModified ?? task.authoredOn ?? '',
+        code,
+      };
+    }
     const unread = hasTag(task, SUPPORT_CHAT_UNREAD_TAG);
     return {
       ...base,
@@ -388,6 +400,11 @@ const referralIdOf = (task: Task): string | undefined =>
       ?.valueReference?.reference,
     'ServiceRequest'
   );
+
+/** Support Chat's switch for texts: "Reply to text", counted as unread, only while the patient's texts are unread. */
+export const markTextUnread = (item: JournalItem): void => {
+  if (item.kind === 'text-message') Object.assign(item, { label: 'Reply to text', unread: true });
+};
 
 /** The patient a task is about, read from the task itself or its linked resources. */
 export function resolveTaskPatientId(
