@@ -4,6 +4,7 @@ import {
   Box,
   Button,
   ButtonBase,
+  CircularProgress,
   FormHelperText,
   IconButton,
   TextField,
@@ -14,6 +15,7 @@ import { FC, ReactNode, useState } from 'react';
 import { CptCodesInput } from 'src/components/input/CptCodesInput';
 import { EmployeeOption, useEmployeeOptions } from 'src/components/input/EmployeeSelectInput';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useInventoryLotsOnHand } from 'src/features/admin/inventory/inventory.queries';
 import {
   BlankButton,
   DateTimeBlank,
@@ -22,6 +24,7 @@ import {
   Sentence,
   TextBlank,
 } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
+import { useVaccineCatalog } from 'src/features/visits/in-person/hooks/useImmunization';
 import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
 import { BASE_ROUTE_OPTIONS, VACCINE_SITE_OPTIONS } from 'src/shared/utils/options';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
@@ -35,11 +38,15 @@ import {
   administrationSummary,
   DateBlank,
   ImmunizationFormValues,
+  isPickedLot,
   manufacturerBlank,
   pickDate,
+  pickLot,
   pickManufacturer,
+  typeLot,
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
+import { VaccineLotBlank } from './VaccineLotBlank';
 
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
@@ -118,17 +125,61 @@ const OptionSearch = <T,>({
   </Box>
 );
 
+const LotBlank: FC<{
+  values: ImmunizationFormValues;
+  onChange: (next: ImmunizationFormValues) => void;
+  locationId: string | undefined;
+  readOnly: boolean;
+  need: boolean | undefined;
+}> = ({ values, onChange, locationId, readOnly, need }) => {
+  const { data: lots, isLoading } = useInventoryLotsOnHand({
+    catalogMedicationId: values.details.medication?.catalogId,
+    locationId,
+    enabled: !readOnly,
+  });
+  if (readOnly || isLoading || !lots?.length) {
+    return (
+      <>
+        <TextBlank
+          label="lot number"
+          value={values.administrationDetails.lot}
+          onChange={(lot) => onChange({ ...values, administrationDetails: { ...values.administrationDetails, lot } })}
+          readOnly={readOnly || isLoading}
+          need={need}
+          dataTestId={isLoading ? undefined : dataTestIds.vaccineDetailsPage.lotNumber}
+        />
+        {isLoading && (
+          <CircularProgress size={12} aria-label="Loading lots on hand" sx={{ ml: 0.25, verticalAlign: 'middle' }} />
+        )}
+      </>
+    );
+  }
+  return (
+    <VaccineLotBlank
+      lots={lots}
+      value={values.administrationDetails.lot}
+      isPicked={(lot) => isPickedLot(values, lot)}
+      need={need}
+      onPick={(lot) => onChange(pickLot(values, lot))}
+      onType={(lot) => onChange(typeLot(values, lot, lots))}
+      dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
+    />
+  );
+};
+
 interface ImmunizationSentencesProps {
   values: ImmunizationFormValues;
   onChange: (next: ImmunizationFormValues) => void;
   quickPicks?: ImmunizationQuickPickData[];
   quickPicksLoading?: boolean;
+  quickPicksUnavailable?: boolean;
   onQuickPick: (quickPick: ImmunizationQuickPickData) => void;
   onSaveQuickPick?: () => void;
   errors: string[];
   readOnly: boolean;
   needAdministration?: boolean;
   collapseAdministration?: boolean;
+  locationId?: string;
   children?: ReactNode;
 }
 
@@ -137,12 +188,14 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   onChange,
   quickPicks,
   quickPicksLoading,
+  quickPicksUnavailable,
   onQuickPick,
   onSaveQuickPick,
   errors,
   readOnly,
   needAdministration,
   collapseAdministration,
+  locationId,
   children,
 }) => {
   const { details, administrationDetails } = values;
@@ -151,6 +204,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   const updateAdministration = (patch: InputImmunizationOrderAdministrationDetails): void =>
     onChange({ ...values, administrationDetails: { ...administrationDetails, ...patch } });
   const diagnoses = useImmunizationDiagnosisOptions();
+  const { data: catalogVaccines, isError: catalogFailed } = useVaccineCatalog();
   const { options: providers, isLoading: providersLoading } = useEmployeeOptions(PROVIDERS_FILTER);
   const orderedByName =
     providers?.find((provider) => provider.id === details.orderedProvider?.id)?.name ?? details.orderedProvider?.name;
@@ -203,6 +257,9 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
               <ImmunizationMenu
                 quickPicks={quickPicks}
                 quickPicksLoading={quickPicksLoading}
+                quickPicksUnavailable={quickPicksUnavailable}
+                vaccines={catalogVaccines}
+                vaccinesFailed={catalogFailed}
                 onQuickPick={(quickPick) => {
                   onQuickPick(quickPick);
                   close();
@@ -413,13 +470,12 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
           </Sentence>
           <Sentence>
             Lot{' '}
-            <TextBlank
-              label="lot number"
-              value={administrationDetails.lot}
-              onChange={(lot) => updateAdministration({ lot })}
+            <LotBlank
+              values={values}
+              onChange={onChange}
+              locationId={locationId}
               readOnly={readOnly}
               need={needAdministration}
-              dataTestId={dataTestIds.vaccineDetailsPage.lotNumber}
             />
             , expires{' '}
             <DateTimeBlank

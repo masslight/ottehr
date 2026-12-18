@@ -73,6 +73,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
   useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCreateUpdateImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useGetImmunizationOrders: () => ({ data: immunizationOrdersResponse, isLoading: false }),
+  useVaccineCatalog: () => ({ data: [], isPending: false }),
 }));
 
 vi.mock('../../src/hooks/useEvolveUser', () => ({

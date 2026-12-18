@@ -7,6 +7,7 @@ import { useListTemplates } from '../features/visits/shared/components/templates
 import { useGetAppointmentAccessibility } from '../features/visits/shared/hooks/useGetAppointmentAccessibility';
 import { useAppointmentData } from '../features/visits/shared/stores/appointment/appointment.store';
 import { CommandPaletteItem, useCommandPaletteStore } from '../state/command-palette.store';
+import { useCommandPaletteRouteContext } from './useCommandPaletteRouteContext';
 import { useCommandPaletteSource } from './useCommandPaletteSource';
 import {
   useMergedAllergyQuickPicks,
@@ -22,6 +23,7 @@ import {
 export function useGlobalQuickPicks(): void {
   const location = useLocation();
   const navigate = useNavigate();
+  const { visitId } = useCommandPaletteRouteContext();
   const { encounter } = useAppointmentData();
   const { visitType, isAppointmentReadOnly } = useGetAppointmentAccessibility();
   const setPendingQuickPick = useCommandPaletteStore((state) => state.setPendingQuickPick);
@@ -77,13 +79,14 @@ export function useGlobalQuickPicks(): void {
 
   const navigateAndDefer = useCallback(
     (targetPath: string, pendingCategory: string, itemId: string, payload: unknown) => {
-      if (!inPersonBasePath) {
+      if (!inPersonBasePath || !visitId) {
         return;
       }
 
       setPendingQuickPick({
         category: pendingCategory,
         itemId,
+        appointmentId: visitId,
         payload,
       });
       navigate(
@@ -93,7 +96,7 @@ export function useGlobalQuickPicks(): void {
         )
       );
     },
-    [inPersonBasePath, location.search, navigate, setPendingQuickPick]
+    [inPersonBasePath, location.search, navigate, setPendingQuickPick, visitId]
   );
 
   const isOnAllergiesPage = currentSubPath === 'allergies';

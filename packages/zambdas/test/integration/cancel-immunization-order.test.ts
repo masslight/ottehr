@@ -7,6 +7,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 // Happy path for cancel-immunization-order: cancel an existing immunization
 // order. The order is created in setup and removed afterwards.
@@ -25,11 +26,12 @@ describe('cancel-immunization-order integration — happy path', () => {
     cleanup = setup.cleanup;
     practitionerId = setup.testUserM2MProfile.replace('Practitioner/', '');
     base = await insertInPersonAppointmentBase(setup.oystehr, setup.processId);
+    const catalogId = await ensureCatalogVaccine(oystehrAdmin, '115');
     const created = await oystehrZambdas.zambda.execute({
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: { id: '115', name: 'Tdap' },
+        medication: { id: '115', name: 'Tdap', catalogId },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },

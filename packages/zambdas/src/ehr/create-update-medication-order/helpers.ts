@@ -1,7 +1,7 @@
 import Oystehr, { TerminologySearchCptResponse, TerminologySearchHcpcsResponse } from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { Medication, MedicationAdministration } from 'fhir/r4b';
-import { getResourcesFromBatchInlineRequests } from 'utils/lib/fhir/helpers';
+import { getResourcesFromBatchInlineRequests, withVersionConflictRetries } from 'utils/lib/fhir/helpers';
 import {
   getAllCptCodesFromInHouseMedication,
   getAllHcpcsCodesFromInHouseMedication,
@@ -222,12 +222,27 @@ export async function syncInventoryForOrder(
   previous: MedicationAdministration
 ): Promise<void> {
   try {
-    const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
-      resourceType: 'MedicationAdministration',
-      id: orderId,
-    });
-    if (!administrationStockChanged(previous, medicationAdministration)) return;
-    await reconcileAdministrationStock(oystehr, medicationAdministration, `Practitioner/${practitionerId}`, previous);
+    await withVersionConflictRetries(
+      async () => {
+        const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
+          resourceType: 'MedicationAdministration',
+          id: orderId,
+        });
+        if (!administrationStockChanged(previous, medicationAdministration)) return;
+        await reconcileAdministrationStock(
+          oystehr,
+          medicationAdministration,
+          `Practitioner/${practitionerId}`,
+          previous
+        );
+      },
+      {
+        onConflict: (attempt) =>
+          console.log(
+            `MedicationAdministration/${orderId} or its lot changed while writing its stock, re-reading the order and retrying (attempt ${attempt})`
+          ),
+      }
+    );
   } catch (e) {
     console.log('Error in syncInventoryForOrder: ', e, JSON.stringify(e));
     captureException(e);

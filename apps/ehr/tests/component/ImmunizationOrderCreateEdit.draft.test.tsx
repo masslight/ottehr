@@ -93,6 +93,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
     isPending: false,
   }),
   useGetImmunizationOrders: () => ({ data: undefined, isLoading: false }),
+  useVaccineCatalog: () => ({ data: [{ id: '115', name: 'Tdap', catalogId: 'catalog-115' }], isPending: false }),
 }));
 
 vi.mock('../../src/features/immunization/components/OrderHistoryTable', () => ({
@@ -295,8 +296,8 @@ describe('ImmunizationOrderCreateEdit — draft store behaviour', () => {
 
       expect(screen.getByTestId('immunization-sentences')).toHaveAttribute('data-dose', '0.5');
       const draft = useImmunizationOrderStore.getState().getDraft(ENCOUNTER_ID);
-      expect(draft.medication).toEqual({ id: '115', name: 'Tdap' });
-      expect(draft.administrationDetails?.lot).toBe('QP-LOT');
+      expect(draft.medication).toEqual({ id: '115', name: 'Tdap', catalogId: 'catalog-115' });
+      expect(draft.administrationDetails?.lot).toBe('');
     });
 
     it('starts no draft after Clear Form until the form changes again', async () => {

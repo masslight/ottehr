@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { administerOrder } = vi.hoisted(() => ({ administerOrder: vi.fn() }));
+const { administerOrder, cancelOrder, enqueueSnackbar } = vi.hoisted(() => ({
+  administerOrder: vi.fn(),
+  cancelOrder: vi.fn(),
+  enqueueSnackbar: vi.fn(),
+}));
 
 const quickPickState = {
   mergedQuickPicks: [],
@@ -18,6 +22,7 @@ const quickPickState = {
   onSaveAsQuickPick: vi.fn(),
 };
 
+vi.mock('notistack', async () => ({ ...(await vi.importActual<object>('notistack')), enqueueSnackbar }));
 vi.mock('react-router-dom', async () => ({
   ...(await vi.importActual<object>('react-router-dom')),
   useNavigate: () => vi.fn(),
@@ -32,7 +37,11 @@ vi.mock('src/features/visits/shared/hooks/useGetAppointmentAccessibility', () =>
   useGetAppointmentAccessibility: () => ({ isAppointmentReadOnly: false }),
 }));
 vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ mappedData: {}, resources: { patient: { resourceType: 'Patient', id: 'patient-1' } } }),
+  useAppointmentData: () => ({
+    encounter: { id: 'enc-1', location: [{ location: { reference: 'Location/loc-1' } }] },
+    mappedData: {},
+    resources: { patient: { resourceType: 'Patient', id: 'patient-1' } },
+  }),
 }));
 vi.mock('src/features/visits/shared/hooks/useOystehrAPIClient', () => ({ useOystehrAPIClient: () => ({}) }));
 vi.mock('src/hooks/useGetPatient', () => ({
@@ -55,10 +64,17 @@ vi.mock('src/hooks/useGetPatient', () => ({
 }));
 vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
   useAdministerImmunizationOrder: () => ({ mutateAsync: administerOrder }),
-  useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelImmunizationOrder: () => ({ mutateAsync: cancelOrder, isPending: false }),
 }));
 vi.mock('src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
-vi.mock('src/components/dialogs/AppDialog', () => ({ AppDialog: () => <div /> }));
+vi.mock('src/components/dialogs/AppDialog', () => ({
+  AppDialog: ({ open, primary }: { open: boolean; primary: { label: string; onClick: () => void } }) =>
+    open ? (
+      <button type="button" onClick={primary.onClick}>
+        Confirm {primary.label}
+      </button>
+    ) : null,
+}));
 vi.mock('src/components/AccordionCard', () => ({
   AccordionCard: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -74,9 +90,10 @@ vi.mock('src/features/immunization/components/OrderStatusChip', () => ({ OrderSt
 // sentence (the emergency contact) renders inside.
 vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
   ImmunizationSectionLabel: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3>,
-  ImmunizationSentences: ({ values, errors, onQuickPick, needAdministration, children }: any) => (
+  ImmunizationSentences: ({ values, errors, onQuickPick, needAdministration, locationId, children }: any) => (
     <div
       data-testid="immunization-sentences"
+      data-location-id={locationId}
       data-vaccine={values.details.medication?.name ?? ''}
       data-dose={values.details.dose ?? ''}
       data-instructions={values.details.instructions ?? ''}
@@ -84,6 +101,9 @@ vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
       data-lot={values.administrationDetails.lot ?? ''}
       data-mvx={values.administrationDetails.mvx ?? ''}
       data-given={values.administrationDetails.administeredDateTime ?? ''}
+      data-cpt={(values.administrationDetails.cptCodes ?? [])
+        .map((cptCode: { code: string }) => cptCode.code)
+        .join(',')}
       data-need-administration={String(Boolean(needAdministration))}
     >
       {errors.length > 0 && <p data-testid="sentences-errors">{errors.join('. ')}</p>}
@@ -97,6 +117,7 @@ vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
             manufacturer: 'Merck and Co., Inc.',
             mvx: 'MSD',
             lot: 'QP-LOT',
+            cptCodes: [{ code: '90707', display: 'MMR' }],
           })
         }
       >
@@ -132,6 +153,7 @@ vi.mock('src/features/immunization/components/AdministrationConfirmationDialog',
   };
 });
 
+import { fundingSourceWarningMessage, stockUpdateFailedMessage } from '../../src/features/immunization/common';
 import { VaccineDetailsCard } from '../../src/features/immunization/components/VaccineDetailsCard';
 
 // A vaccine from the vaccine list: its id is its CVX code.
@@ -202,6 +224,12 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(sentences()).toHaveAttribute('data-need-administration', 'true');
   });
 
+  it("lists the lots on hand at the encounter's location", () => {
+    renderCard('L1');
+
+    expect(sentences()).toHaveAttribute('data-location-id', 'loc-1');
+  });
+
   it('takes the dose as given now when the order has no administered date', () => {
     renderCard('L1');
 
@@ -209,14 +237,15 @@ describe('VaccineDetailsCard - the order as sentences', () => {
     expect(Math.abs(given - Date.now())).toBeLessThan(60_000);
   });
 
-  it('a quick pick fills only what is recorded at administration: the order stays as it was placed', async () => {
+  it('a quick pick fills only the CPT codes: the order and its lot details stay as they were', async () => {
     renderCard('L1');
 
     await userEvent.click(screen.getByRole('button', { name: 'Pick the quick pick' }));
 
-    expect(sentences()).toHaveAttribute('data-lot', 'QP-LOT');
-    expect(sentences()).toHaveAttribute('data-manufacturer', 'Merck and Co., Inc.');
-    expect(sentences()).toHaveAttribute('data-mvx', 'MSD');
+    expect(sentences()).toHaveAttribute('data-cpt', '90707');
+    expect(sentences()).toHaveAttribute('data-lot', 'L1');
+    expect(sentences()).toHaveAttribute('data-manufacturer', 'GlaxoSmithKline');
+    expect(sentences()).toHaveAttribute('data-mvx', 'SKB');
     expect(sentences()).toHaveAttribute('data-vaccine', 'Tdap');
     expect(sentences()).toHaveAttribute('data-dose', '0.5');
     expect(sentences()).toHaveAttribute('data-instructions', 'After consent');
@@ -353,5 +382,70 @@ describe('VaccineDetailsCard - an order placed before the vaccine list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
 
     expect(await screen.findByTestId('administration-confirmation-dialog')).toBeInTheDocument();
+  });
+});
+
+describe('VaccineDetailsCard - stock warnings', () => {
+  const relabelled = { type: 'relabelled-lot', lotNumber: 'L1', takenAs: 'vfc', returnedAs: 'private' } as const;
+  const mixed = { type: 'mixed-stock', lotNumber: 'L1', returnedTo: 'vfc', heldAs: 'private', heldOnHand: 5 } as const;
+  const warningSnackbar = { variant: 'warning', autoHideDuration: 12000 };
+
+  beforeEach(() => {
+    administerOrder.mockReset();
+    cancelOrder.mockReset();
+    enqueueSnackbar.mockReset();
+  });
+
+  it('shows the funding-source warnings the administration returns', async () => {
+    administerOrder.mockResolvedValue({ orderId: 'order-1', fundingSourceWarnings: [relabelled, mixed] });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalledTimes(2));
+    expect(enqueueSnackbar.mock.calls).toEqual([
+      [fundingSourceWarningMessage(relabelled), warningSnackbar],
+      [fundingSourceWarningMessage(mixed), warningSnackbar],
+    ]);
+  });
+
+  it('shows the funding-source warnings that deleting the order returns', async () => {
+    cancelOrder.mockResolvedValue({
+      retainedCptCodes: [],
+      billingReviewRequired: false,
+      fundingSourceWarnings: [mixed],
+    });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Delete Order' }));
+
+    await waitFor(() =>
+      expect(enqueueSnackbar).toHaveBeenCalledWith(fundingSourceWarningMessage(mixed), warningSnackbar)
+    );
+    expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns that the order was saved without its stock update', async () => {
+    administerOrder.mockResolvedValue({ orderId: 'order-1', stockUpdateFailed: true });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
+    expect(enqueueSnackbar.mock.calls).toEqual([[stockUpdateFailedMessage('saved'), warningSnackbar]]);
+  });
+
+  it('warns that the order was deleted without its stock update', async () => {
+    cancelOrder.mockResolvedValue({ retainedCptCodes: [], billingReviewRequired: false, stockUpdateFailed: true });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Delete Order' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
+    expect(enqueueSnackbar.mock.calls).toEqual([[stockUpdateFailedMessage('deleted'), warningSnackbar]]);
   });
 });

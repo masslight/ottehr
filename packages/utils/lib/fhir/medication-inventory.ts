@@ -282,6 +282,7 @@ export type InventoryStockEntryInput = Omit<InventoryStockEntry, 'id' | 'lotId'>
 export const makeInventoryStockEntry = (input: InventoryStockEntryInput): Observation => {
   const details: Extension[] = [
     ...(input.vendor ? [{ url: LOT_VENDOR, valueString: input.vendor }] : []),
+    ...(input.fundingSource ? [{ url: LOT_FUNDING_SOURCE, valueCode: input.fundingSource }] : []),
     ...(input.administrationDeleted ? [{ url: ENTRY_ADMINISTRATION_DELETED, valueBoolean: true }] : []),
   ];
   return {
@@ -359,6 +360,7 @@ export const parseInventoryStockEntry = (observation: Observation): InventorySto
   });
   const details = getExtension(observation, INVENTORY_STOCK_ENTRY_EXTENSION_URL);
   const vendor = details ? getExtension(details, LOT_VENDOR)?.valueString : undefined;
+  const fundingSource = details ? getExtension(details, LOT_FUNDING_SOURCE)?.valueCode : undefined;
   const administrationDeleted = details ? getExtension(details, ENTRY_ADMINISTRATION_DELETED)?.valueBoolean : undefined;
   return {
     id: observation.id,
@@ -375,6 +377,7 @@ export const parseInventoryStockEntry = (observation: Observation): InventorySto
     note: observation.note?.[0]?.text,
     ...(components.length ? { components } : {}),
     ...(vendor ? { vendor } : {}),
+    ...(isFundingSource(fundingSource) ? { fundingSource } : {}),
     ...(administrationDeleted ? { administrationDeleted } : {}),
   };
 };

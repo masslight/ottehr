@@ -185,6 +185,7 @@ export interface InventoryStockEntry {
   note?: string;
   components?: { code: InventoryEntryComponent; value: number; unit: string }[];
   vendor?: string;
+  fundingSource?: VaccineFundingSource;
   administrationDeleted?: true;
 }
 

@@ -8,12 +8,15 @@ import {
   CancelImmunizationOrderRequest,
   CancelImmunizationOrderResponse,
 } from 'utils/lib/types/data/immunization/types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { createBillingClient } from '../../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, validateJsonBody } from '../../../shared/helpers';
 import { makeOrderDeleteRequests } from '../../../shared/medication-order-delete';
+import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { syncVaccineStock } from '../vaccine-stock';
 
 let m2mToken: string;
 
@@ -24,24 +27,45 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const billingOystehr = createBillingClient(m2mToken, validatedParameters.secrets);
-  const response = await cancelImmunizationOrder(oystehr, billingOystehr, validatedParameters);
+  const userToken = input.headers.Authorization.replace('Bearer ', '');
+  const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
+  const response = await cancelImmunizationOrder(oystehr, billingOystehr, validatedParameters, validatedInput);
   return {
     statusCode: 200,
     body: JSON.stringify(response),
   };
 });
 
-async function cancelImmunizationOrder(
+export interface CancelImmunizationOrderValidationOutput {
+  userPractitionerId: string;
+  medicationAdministration: MedicationAdministration;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  input: CancelImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<CancelImmunizationOrderValidationOutput> {
+  const [userPractitionerIdResult, medicationAdministrationResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, input.secrets),
+    oystehr.fhir.get<MedicationAdministration>({
+      resourceType: 'MedicationAdministration',
+      id: input.orderId,
+    }),
+  ]);
+  return {
+    userPractitionerId: settledValueOrThrow(userPractitionerIdResult),
+    medicationAdministration: settledValueOrThrow(medicationAdministrationResult),
+  };
+}
+
+export async function cancelImmunizationOrder(
   oystehr: Oystehr,
   billingOystehr: Oystehr,
-  input: CancelImmunizationOrderRequest
+  input: CancelImmunizationOrderRequest,
+  { userPractitionerId, medicationAdministration }: CancelImmunizationOrderValidationOutput
 ): Promise<CancelImmunizationOrderResponse> {
   const { orderId } = input;
-  const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
-    resourceType: 'MedicationAdministration',
-    id: orderId,
-  });
-
   const currentStatus = mapFhirToOrderStatus(medicationAdministration);
   if (currentStatus === 'cancelled') {
     throw new Error(`Can't cancel order in "${currentStatus}" status`);
@@ -56,7 +80,12 @@ async function cancelImmunizationOrder(
       ...cleanup.requests,
     ],
   });
-  return { retainedCptCodes: cleanup.retainedCptCodes, billingReviewRequired: cleanup.billingReviewRequired };
+  const stockWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
+  return {
+    retainedCptCodes: cleanup.retainedCptCodes,
+    billingReviewRequired: cleanup.billingReviewRequired,
+    ...stockWarnings,
+  };
 }
 
 export function validateRequestParameters(

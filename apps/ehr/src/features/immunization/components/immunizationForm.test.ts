@@ -1,4 +1,13 @@
+import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
+import {
+  CVX_CODE_SYSTEM_URL,
+  INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
+  MEDICATION_IDENTIFIER_NAME_SYSTEM,
+  MEDICATION_TYPE_SYSTEM,
+} from 'utils/lib/types/api/medication-administration.constants';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
@@ -7,6 +16,7 @@ import {
   administrationErrors,
   administrationSummary,
   applyImmunizationQuickPick,
+  catalogOrderVaccines,
   draftAdministrationDetails,
   emptyImmunizationForm,
   immunizationFormFromOrder,
@@ -17,11 +27,15 @@ import {
   manufacturerBlank,
   mergeAdministeredDateTime,
   pickDate,
+  pickLot,
   pickManufacturer,
   SAVED_MANUFACTURER,
+  typeLot,
 } from './immunizationForm';
 
 const TDAP = { id: '115', name: 'Tdap' };
+const CATALOG_TDAP = { ...TDAP, catalogId: 'catalog-115' };
+const CATALOG = [CATALOG_TDAP, { id: '03', name: 'MMR', catalogId: 'catalog-03' }];
 const LEGACY_VACCINE = { id: 'a3f1c2d4-0000-4000-8000-000000000001', name: 'Tdap (Adacel/Boostrix)' };
 const PROVIDER = { id: 'prov-1', name: 'Dr. Test' };
 const MERCK = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'MSD')!;
@@ -113,110 +127,199 @@ describe('applyImmunizationQuickPick', () => {
     expDate: '2027-01-31',
   };
 
-  it('fills the order and the administration details on the order page', () => {
-    const values = applyImmunizationQuickPick(form({ orderedProvider: PROVIDER }), quickPick, true);
+  it('fills the order and the CPT codes on the order page, and none of the lot details the quick pick was saved with', () => {
+    const start = form({ orderedProvider: PROVIDER });
+    const values = applyImmunizationQuickPick(start, quickPick, true, CATALOG);
 
     expect(values.details).toEqual({
       orderedProvider: PROVIDER,
-      medication: TDAP,
+      medication: CATALOG_TDAP,
       dose: '0.5',
       units: 'ml',
       route: '78421000',
       location: { code: '368208006', name: 'Left Deltoid' },
-      manufacturer: 'GlaxoSmithKline',
       instructions: 'After consent',
     });
-    expect(values.administrationDetails).toMatchObject({
-      lot: 'L-42',
-      expDate: '2027-01-31',
-      mvx: 'SKB',
-      ndc: '58160-0842-11',
+    expect(values.administrationDetails).toEqual({
+      ...start.administrationDetails,
       cptCodes: [{ code: '90715', display: 'Tdap' }],
     });
-    // the CVX code is the vaccine's, recorded by the server: the quick pick's is not applied
-    expect(values.administrationDetails).not.toHaveProperty('cvx');
   });
 
-  it('leaves the vaccine to pick when the quick pick was saved against a vaccine that is not in the list', () => {
-    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine: LEGACY_VACCINE }, true);
+  it.each([
+    ['its vaccine is not in the catalog', { id: '21', name: 'Varicella' }, CATALOG],
+    ['it was saved against a vaccine that is not in the list', LEGACY_VACCINE, CATALOG],
+    ['the catalog is empty', TDAP, []],
+    ['the catalog is not loaded', TDAP, undefined],
+  ])('fills the rest and leaves the vaccine to pick when %s', (_why, vaccine, catalog) => {
+    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine }, true, catalog);
 
     expect(values.details.medication).toBeUndefined();
     expect(values.details.dose).toBe('0.5');
+    expect(values.administrationDetails.cptCodes).toEqual([{ code: '90715', display: 'Tdap' }]);
   });
 
-  it('names the vaccine as the list does, not as the quick pick saved it, since the order is saved by the id', () => {
-    const values = applyImmunizationQuickPick(form(), { ...quickPick, vaccine: { id: TDAP.id, name: 'MMR' } }, true);
+  it('fills the catalog vaccine with the CVX code of the quick pick, named as the catalog names it', () => {
+    const values = applyImmunizationQuickPick(
+      form(),
+      { ...quickPick, vaccine: { id: TDAP.id, name: 'MMR' } },
+      true,
+      CATALOG
+    );
 
-    expect(values.details.medication).toEqual(TDAP);
+    expect(values.details.medication).toEqual(CATALOG_TDAP);
   });
 
-  it('fills only what is recorded at administration on an order already placed', () => {
-    const placed = form({ ...ORDERABLE, dose: '1', instructions: 'Ordered instructions' }, { lot: 'OLD' });
+  it('fills only the CPT codes on an order already placed, and keeps its lot details', () => {
+    const placed = form(
+      { ...ORDERABLE, dose: '1', instructions: 'Ordered instructions', manufacturer: MERCK.name },
+      { lot: 'OLD', expDate: '2026-05-31', ndc: '00006-4681-00', mvx: MERCK.mvx }
+    );
 
     const values = applyImmunizationQuickPick(placed, { ...quickPick, vaccine: { id: '03', name: 'MMR' } }, false);
 
-    expect(values.details).toEqual({
-      ...ORDERABLE,
-      dose: '1',
-      instructions: 'Ordered instructions',
-      manufacturer: 'GlaxoSmithKline',
+    expect(values).toEqual({
+      ...placed,
+      administrationDetails: { ...placed.administrationDetails, cptCodes: [{ code: '90715', display: 'Tdap' }] },
     });
-    expect(values.administrationDetails).toMatchObject({ lot: 'L-42', expDate: '2027-01-31', mvx: 'SKB' });
   });
 
-  it('clears the administration details a quick pick does not have', () => {
+  it('clears the CPT codes a quick pick does not have', () => {
     const values = applyImmunizationQuickPick(
       form(ORDERABLE, { lot: 'OLD', cptCodes: [{ code: '90471', display: 'admin' }] }),
       { name: 'Bare', vaccine: TDAP },
-      true
+      true,
+      CATALOG
     );
 
-    expect(values.administrationDetails.lot).toBeUndefined();
+    expect(values.administrationDetails.lot).toBe('OLD');
     expect(values.administrationDetails.cptCodes).toEqual([]);
   });
 
-  it('names a manufacturer the quick pick saved by its MVX code alone as the list does', () => {
-    const values = applyImmunizationQuickPick(form(), { ...quickPick, manufacturer: undefined }, false);
+  it.each([
+    ['for another vaccine', { id: '03', name: 'MMR' }, CATALOG[1]],
+    ['whose vaccine is not in the catalog', { id: '21', name: 'Varicella' }, undefined],
+  ])("a quick pick %s clears the previous vaccine's lot details, and nothing else given", (_which, vaccine, picked) => {
+    const typing = DateTime.invalid('a part is empty');
+    const start = {
+      ...form({ ...ORDERABLE, medication: CATALOG_TDAP, manufacturer: MERCK.name }, ADMINISTRABLE),
+      unfinishedDates: { expDate: typing, visGivenDate: typing },
+    };
 
-    expect(values.details.manufacturer).toBe('GlaxoSmithKline');
-    expect(values.administrationDetails.mvx).toBe('SKB');
+    const values = applyImmunizationQuickPick(start, { ...quickPick, vaccine }, true, CATALOG);
+
+    expect(values.details.medication).toEqual(picked);
+    expect(values.details.manufacturer).toBe('');
+    expect(values.administrationDetails).toEqual({
+      ...start.administrationDetails,
+      lot: '',
+      expDate: '',
+      ndc: '',
+      mvx: '',
+      cptCodes: quickPick.cptCodes,
+    });
+    expect(values.unfinishedDates).toEqual({ visGivenDate: typing });
   });
 
-  it('replaces an expiration date being typed with its own, and leaves the other dates being typed', () => {
-    const typing = DateTime.invalid('a part is empty');
-    const values = applyImmunizationQuickPick(
-      { ...form(ORDERABLE), unfinishedDates: { expDate: typing, visGivenDate: typing } },
-      quickPick,
-      false
-    );
+  it('keeps the lot details typed before any vaccine was picked', () => {
+    const start = form({ manufacturer: MERCK.name }, ADMINISTRABLE);
 
-    expect(values.administrationDetails.expDate).toBe('2027-01-31');
-    expect(values.unfinishedDates).toEqual({ visGivenDate: typing });
+    const values = applyImmunizationQuickPick(start, quickPick, true, CATALOG);
+
+    expect(values.details).toMatchObject({ medication: CATALOG_TDAP, manufacturer: MERCK.name });
+    expect(values.administrationDetails).toMatchObject(ADMINISTRABLE);
+  });
+
+  it('leaves the dates being typed as they are', () => {
+    const typing = DateTime.invalid('a part is empty');
+    const unfinishedDates = { expDate: typing, visGivenDate: typing };
+
+    const values = applyImmunizationQuickPick({ ...form(ORDERABLE), unfinishedDates }, quickPick, false);
+
+    expect(values.unfinishedDates).toEqual(unfinishedDates);
   });
 });
 
 describe('immunizationQuickPickFrom', () => {
-  it('saves the vaccine CVX code and the picked manufacturer with its MVX code', () => {
+  it('saves the order, the vaccine CVX code and the CPT codes, and none of the lot details', () => {
     const quickPick = immunizationQuickPickFrom(
-      form({ ...ORDERABLE, manufacturer: MERCK.name }, { mvx: MERCK.mvx, lot: 'L-42', ndc: '00006-4681-00' }),
+      form(
+        { ...ORDERABLE, manufacturer: MERCK.name },
+        {
+          mvx: MERCK.mvx,
+          lot: 'L-42',
+          expDate: '2027-01-31',
+          ndc: '00006-4681-00',
+          cptCodes: [{ code: '90715', display: 'Tdap' }],
+        }
+      ),
       'Tdap adult'
     );
 
-    expect(quickPick).toMatchObject({
+    expect(quickPick).toEqual({
       name: 'Tdap adult',
       vaccine: TDAP,
       dose: '0.5',
       units: 'ml',
+      route: undefined,
+      location: undefined,
+      instructions: undefined,
       cvx: '115',
-      manufacturer: MERCK.name,
-      mvx: 'MSD',
-      lot: 'L-42',
-      ndc: '00006-4681-00',
+      cptCodes: [{ code: '90715', display: 'Tdap' }],
     });
+  });
+
+  it('saves the vaccine by its CVX code and name, without its catalog entry', () => {
+    const quickPick = immunizationQuickPickFrom(form({ ...ORDERABLE, medication: CATALOG_TDAP }), 'Tdap adult');
+
+    expect(quickPick.vaccine).toEqual(TDAP);
+    expect(quickPick.cvx).toBe('115');
   });
 
   it('saves no CVX code for a vaccine that is not in the list', () => {
     expect(immunizationQuickPickFrom(form({ medication: LEGACY_VACCINE }), 'Old').cvx).toBeUndefined();
+  });
+});
+
+describe('catalogOrderVaccines', () => {
+  const catalogEntry = (
+    id: string | undefined,
+    { cvx, name, type = INVENTORY_VACCINE_TYPE_CODE, status = 'active' }: Partial<Record<string, string>>
+  ): Medication => ({
+    resourceType: 'Medication',
+    ...(id ? { id } : {}),
+    ...(status === 'none' ? {} : { status: status as Medication['status'] }),
+    identifier: [
+      { system: MEDICATION_TYPE_SYSTEM, value: type },
+      ...(name ? [{ system: MEDICATION_IDENTIFIER_NAME_SYSTEM, value: name }] : []),
+    ],
+    ...(cvx ? { code: { coding: [{ system: CVX_CODE_SYSTEM_URL, code: cvx }] } } : {}),
+  });
+
+  it('offers the active catalog vaccines by their CVX code and name, with their catalog entry, sorted by name', () => {
+    expect(
+      catalogOrderVaccines([
+        catalogEntry('catalog-115', { cvx: '115', name: 'Tdap' }),
+        catalogEntry('catalog-03', { cvx: '03', name: 'MMR' }),
+        catalogEntry('catalog-20', { cvx: '20', name: 'DTaP', status: 'none' }),
+      ])
+    ).toEqual([
+      { id: '20', name: 'DTaP', catalogId: 'catalog-20' },
+      { id: '03', name: 'MMR', catalogId: 'catalog-03' },
+      { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
+    ]);
+  });
+
+  it('leaves out inactive vaccines, medications and vaccine records without a CVX code, name or id', () => {
+    expect(
+      catalogOrderVaccines([
+        catalogEntry('removed', { cvx: '21', name: 'Varicella', status: 'inactive' }),
+        catalogEntry('drug', { name: 'Ibuprofen', type: INVENTORY_MEDICATION_TYPE_CODE }),
+        catalogEntry('retired-config-vaccine', { name: 'DTaP (Infanrix/Daptacel)' }),
+        catalogEntry('nameless', { cvx: '62' }),
+        catalogEntry(undefined, { cvx: '03', name: 'MMR' }),
+      ])
+    ).toEqual([]);
   });
 });
 
@@ -572,5 +675,106 @@ describe('administrationSummary', () => {
     expect(administrationSummary(form({ manufacturer: 'example' }, { mvx: '1111fff' }))).toEqual([
       'example (MVX 1111fff)',
     ]);
+  });
+});
+
+describe('pickLot and typeLot', () => {
+  const SKB = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'SKB')!;
+  const stockLot = (overrides: Partial<InventoryLot> = {}): InventoryLot => ({
+    id: 'lot-a1',
+    catalogMedicationId: 'catalog-115',
+    locationId: 'loc-1',
+    lotNumber: 'A1',
+    expirationDate: '2027-07-31',
+    ndc: '58160-0842-52',
+    manufacturer: SKB.name,
+    mvx: 'SKB',
+    fundingSource: 'vfc',
+    onHand: 4,
+    unit: 'dose',
+    status: 'active',
+    ...overrides,
+  });
+  const typing = form(
+    { ...ORDERABLE, medication: CATALOG_TDAP, manufacturer: MERCK.name },
+    {
+      lot: 'L-42',
+      expDate: '2026-01-01',
+      ndc: '00006-4047-41',
+      mvx: 'MSD',
+      cptCodes: [{ code: '90715', display: 'Tdap' }],
+    }
+  );
+
+  it('a picked lot fills the lot number, its expiration date, NDC, MVX code and manufacturer name, and nothing else', () => {
+    expect(pickLot(typing, stockLot({ manufacturer: 'GSK' }))).toEqual({
+      details: { ...typing.details, manufacturer: SKB.name },
+      administrationDetails: {
+        ...typing.administrationDetails,
+        lot: 'A1',
+        expDate: '2027-07-31',
+        ndc: '58160-0842-52',
+        mvx: 'SKB',
+      },
+      unfinishedDates: {},
+    });
+  });
+
+  it('drops an expiration date still being typed, and keeps the other dates being typed', () => {
+    const given = DateTime.fromISO('0002-01-01');
+    const picked = pickLot({ ...typing, unfinishedDates: { expDate: given, givenDate: given } }, stockLot());
+
+    expect(picked.unfinishedDates).toEqual({ givenDate: given });
+  });
+
+  it("names the lot's manufacturer as the lot does, with no MVX code, when its MVX code is not in the list", () => {
+    const picked = pickLot(typing, stockLot({ mvx: 'ZZZ', manufacturer: 'Old Maker' }));
+
+    expect(picked.details.manufacturer).toBe('Old Maker');
+    expect(picked.administrationDetails.mvx).toBe('');
+  });
+
+  it('leaves blank what the lot does not have', () => {
+    const picked = pickLot(
+      typing,
+      stockLot({ expirationDate: '', ndc: undefined, mvx: undefined, manufacturer: undefined })
+    );
+
+    expect(picked.details.manufacturer).toBe('');
+    expect(picked.administrationDetails).toMatchObject({ lot: 'A1', expDate: '', ndc: '', mvx: '' });
+  });
+
+  it('a lot typed over a picked one keeps only the typed number of the lot details', () => {
+    const lots = [stockLot()];
+    const typed = typeLot(pickLot(typing, lots[0]), 'Z9', lots);
+
+    expect(typed.details).toEqual({ ...typing.details, manufacturer: '' });
+    expect(typed.administrationDetails).toEqual({
+      ...typing.administrationDetails,
+      lot: 'Z9',
+      expDate: '',
+      ndc: '',
+      mvx: '',
+    });
+  });
+
+  it('takes a lot saved with the time of its expiration date, as the earlier form saved it, as that listed lot', () => {
+    const lots = [stockLot()];
+    const saved = { ...pickLot(typing, lots[0]) };
+    saved.administrationDetails = { ...saved.administrationDetails, expDate: '2027-07-31T00:00:00.000-04:00' };
+
+    expect(typeLot(saved, 'Z9', lots).administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '' });
+  });
+
+  it.each([
+    ['a typed lot', 'L-42', '2026-01-01'],
+    ['a listed lot number with another expiration date', 'A1', '2026-01-01'],
+  ])('a lot typed over %s changes only the lot number', (_case, lot, expDate) => {
+    const values = { ...typing, administrationDetails: { ...typing.administrationDetails, lot, expDate } };
+
+    expect(typeLot(values, 'Z9', [stockLot()])).toEqual({
+      ...values,
+      administrationDetails: { ...values.administrationDetails, lot: 'Z9' },
+    });
   });
 });

@@ -31,11 +31,13 @@ import {
   updateOrderDetails,
 } from '../../src/ehr/immunization/common';
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
+import { makeCatalogVaccine, readCatalogEntry } from '../helpers/vaccine-catalog';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
 const TDAP_CVX = '115';
 const MMR_CVX = '03';
 const LEGACY_MEDICATION_ID = 'a3f1c2d4-0000-4000-8000-000000000001';
+const CATALOG = [makeCatalogVaccine(TDAP_CVX), makeCatalogVaccine(MMR_CVX)];
 
 const practitioner: Practitioner = { resourceType: 'Practitioner', id: 'pr-1', name: [{ family: 'Lee' }] };
 
@@ -99,9 +101,10 @@ const mockOystehr = (
   medicationAdministration: MedicationAdministration
 ): { oystehr: Oystehr; transaction: ReturnType<typeof vi.fn> } => {
   const transaction = vi.fn().mockResolvedValue({ entry: [] });
-  const get = vi.fn(async ({ resourceType }: { resourceType: string }) =>
-    resourceType === 'MedicationAdministration' ? medicationAdministration : practitioner
-  );
+  const get = vi.fn(async ({ resourceType, id }: { resourceType: string; id: string }) => {
+    if (resourceType === 'Medication') return readCatalogEntry(CATALOG, id);
+    return resourceType === 'MedicationAdministration' ? medicationAdministration : practitioner;
+  });
   const search = vi.fn().mockResolvedValue({ unbundle: () => [] });
   return { oystehr: { fhir: { get, search, transaction } } as unknown as Oystehr, transaction };
 };
@@ -179,7 +182,11 @@ describe('order-time administration details - CVX code', () => {
     const pending = listVaccineOrder();
     applyOrderAdministrationDetails(pending, { lot: 'L1' });
 
-    await updateOrderDetails(pending, details({ id: MMR_CVX, name: 'MMR' }), mockOystehr(pending).oystehr);
+    await updateOrderDetails(
+      pending,
+      details({ id: MMR_CVX, name: 'MMR', catalogId: 'catalog-03' }),
+      mockOystehr(pending).oystehr
+    );
     applyOrderAdministrationDetails(pending, { lot: 'L2' });
 
     expect(recordedCvx(pending)).toBe(MMR_CVX);
@@ -197,10 +204,37 @@ describe('order-time administration details - CVX code', () => {
   it('takes the code of the list vaccine an order placed before the list is moved to', async () => {
     const pending = legacyOrder('140');
 
-    await updateOrderDetails(pending, details({ id: TDAP_CVX, name: 'Tdap' }), mockOystehr(pending).oystehr);
+    await updateOrderDetails(
+      pending,
+      details({ id: TDAP_CVX, name: 'Tdap', catalogId: 'catalog-115' }),
+      mockOystehr(pending).oystehr
+    );
     applyOrderAdministrationDetails(pending, {});
 
     expect(recordedCvx(pending)).toBe(TDAP_CVX);
+  });
+});
+
+describe('get-immunization-orders - catalog entry', () => {
+  it("returns the catalog entry an order is linked to, beside its vaccine's CVX code and name", async () => {
+    const pending = listVaccineOrder();
+    await updateOrderDetails(
+      pending,
+      details({ id: MMR_CVX, name: 'MMR', catalogId: 'catalog-03' }),
+      mockOystehr(pending).oystehr
+    );
+
+    expect(mapMedicationAdministrationToImmunizationOrder(pending).details.medication).toEqual({
+      id: MMR_CVX,
+      name: 'MMR',
+      catalogId: 'catalog-03',
+    });
+  });
+
+  it('returns no catalog entry for an order placed before the catalog', () => {
+    expect(
+      mapMedicationAdministrationToImmunizationOrder(listVaccineOrder()).details.medication.catalogId
+    ).toBeUndefined();
   });
 });
 
@@ -243,7 +277,7 @@ describe('administer-immunization-order - CVX code', () => {
   it('records the CVX code of the vaccine the order is changed to while administering', async () => {
     const transaction = await administer(listVaccineOrder(), {
       type: 'administered-partly',
-      medication: { id: MMR_CVX, name: 'MMR' },
+      medication: { id: MMR_CVX, name: 'MMR', catalogId: 'catalog-03' },
     });
 
     expect(recordedCvx(transaction.mock.calls[0][0].requests[0].resource)).toBe(MMR_CVX);

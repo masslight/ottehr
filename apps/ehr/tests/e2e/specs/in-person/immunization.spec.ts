@@ -45,8 +45,10 @@ const vaccineName = (cvx: string): string => {
   return vaccine.name;
 };
 
+const ORDERED_CVX = ['115', '21', '52'];
+
 // MAR rows are matched by a substring of the vaccine name, so none of these names may contain another
-const [TDAP, VARICELLA, HEP_A_ADULT] = ['115', '21', '52'].map(vaccineName);
+const [TDAP, VARICELLA, HEP_A_ADULT] = ORDERED_CVX.map(vaccineName);
 
 const vaccine = TDAP;
 
@@ -144,6 +146,13 @@ async function setUpAppointment(
   return { context, page };
 }
 
+async function addOrderedVaccinesToCatalog(): Promise<void> {
+  const oystehr = await ResourceHandler.getOystehr();
+  for (const cvx of ORDERED_CVX) {
+    await oystehr.zambda.execute({ id: 'create-in-house-medication', vaccine: { cvx } });
+  }
+}
+
 async function tearDownAppointment(
   resourceHandler: ResourceHandler,
   context: BrowserContext | undefined
@@ -191,6 +200,8 @@ async function getCurrentPractitionerName(resourceHandler: ResourceHandler): Pro
   const testUserPractitioner = (await resourceHandler.getTestsUserAndPractitioner()).practitioner;
   return getFirstName(testUserPractitioner) + ' ' + getLastName(testUserPractitioner);
 }
+
+test.beforeAll(addOrderedVaccinesToCatalog);
 
 /**
  * The order lifecycle keeps its own appointment: it edits and then deletes its order, and the MAR

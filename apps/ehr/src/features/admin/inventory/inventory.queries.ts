@@ -9,6 +9,7 @@ import {
 } from 'utils/lib/types/api/config/in-house-medications';
 
 export const INVENTORY_QUERY_KEY = 'medication-inventory';
+export const INVENTORY_LOTS_ON_HAND_QUERY_KEY = 'medication-inventory-lots-on-hand';
 
 export const useMedicationInventory = (
   view: ListMedicationInventoryInput | undefined
@@ -36,7 +37,7 @@ export const useInventoryLotsOnHand = ({
 }): UseQueryResult<InventoryLot[]> => {
   const { oystehrZambda } = useApiClients();
   return useQuery({
-    queryKey: ['medication-inventory-lots-on-hand', catalogMedicationId, locationId],
+    queryKey: [INVENTORY_LOTS_ON_HAND_QUERY_KEY, catalogMedicationId, locationId],
     queryFn: async () => {
       const { lots } = await getMedicationInventory(oystehrZambda!, {
         medicationId: catalogMedicationId!,

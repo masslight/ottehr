@@ -3,6 +3,11 @@ import { Medication, MedicationAdministration, Organization, Practitioner } from
 import { DateTime } from 'luxon';
 import { codeableConcept, getCoding, sanitizeStringForFhirCode } from 'utils/lib/fhir/helpers';
 import { searchMedicationLocation, searchRouteByCode } from 'utils/lib/fhir/medication-administration';
+import {
+  getMedicationCvx,
+  getOrderCatalogMedicationId,
+  isVaccineCatalogMedication,
+} from 'utils/lib/fhir/medication-inventory';
 import { getFullName } from 'utils/lib/fhir/patient';
 import { ottehrExtensionUrl } from 'utils/lib/fhir/systemUrls';
 import { CODE_SYSTEM_CPT, CODE_SYSTEM_NDC } from 'utils/lib/helpers/rcm/constants';
@@ -12,6 +17,7 @@ import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   MEDICATION_ADMINISTRATION_ROUTES_CODES_SYSTEM,
   MEDICATION_ADMINISTRATION_UNITS_SYSTEM,
+  MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM,
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
   MVX_CODE_SYSTEM_URL,
@@ -26,6 +32,7 @@ import {
 import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { isFhirNotFoundError } from '../../shared/errors';
 
 export const CONTAINED_MEDICATION_ID = 'medication';
 export const CONTAINED_EMERGENCY_CONTACT_ID = 'emergencyContact';
@@ -53,15 +60,28 @@ export async function updateOrderDetails(
     (e) => e.url === IMMUNIZATION_ORDER_MEDICATION_ID_EXTENSION_URL
   )?.valueString;
 
-  if (medication.id !== currentMedicationId) {
+  const vaccineChanged = medication.id !== currentMedicationId;
+  const linkChanged =
+    medication.catalogId !== undefined && medication.catalogId !== getOrderCatalogMedicationId(containedMedication);
+  if (vaccineChanged || linkChanged) {
     const vaccine = findCvxVaccine(medication.id);
     if (!vaccine) {
       throw INVALID_INPUT_ERROR(
         `"${medication.name || medication.id}" is not in the vaccine list, pick another vaccine`
       );
     }
-    medicationAdministration.medicationReference = { reference: '#' + CONTAINED_MEDICATION_ID };
-    medicationAdministration.contained = [makeVaccineMedication(vaccine)];
+    const catalogId = await orderableCatalogVaccineId(oystehr, medication.catalogId, vaccine);
+    if (vaccineChanged) {
+      medicationAdministration.medicationReference = { reference: '#' + CONTAINED_MEDICATION_ID };
+      medicationAdministration.contained = [makeVaccineMedication(vaccine)];
+    }
+    const linkedMedication = getContainedMedication(medicationAdministration)!;
+    linkedMedication.identifier = [
+      ...(linkedMedication.identifier ?? []).filter(
+        (identifier) => identifier.system !== MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM
+      ),
+      { system: MEDICATION_CATALOG_ID_IDENTIFIER_SYSTEM, value: catalogId },
+    ];
   }
 
   const containedMed = getContainedMedication(medicationAdministration);
@@ -153,6 +173,32 @@ export async function updateOrderDetails(
       },
     },
   ];
+}
+
+async function orderableCatalogVaccineId(
+  oystehr: Oystehr,
+  catalogId: string | undefined,
+  vaccine: CvxVaccine
+): Promise<string> {
+  if (!catalogId) {
+    throw INVALID_INPUT_ERROR(
+      `"${vaccine.name}" is not linked to the vaccine catalog. Select the vaccine again from the catalog.`
+    );
+  }
+  const notInCatalog = INVALID_INPUT_ERROR(
+    `"${vaccine.name}" is not in the vaccine catalog, so it can't be ordered. An Administrator or Customer Support user can add it in Admin → Clinical → In-House Medications.`
+  );
+  const entry = await oystehr.fhir
+    .get<Medication>({ resourceType: 'Medication', id: catalogId })
+    .catch((error: { code?: unknown }) => {
+      if (isFhirNotFoundError(error) || error?.code === 410) return undefined;
+      throw error;
+    });
+  const active = (entry?.status ?? 'active') === 'active';
+  if (!entry?.id || !active || !isVaccineCatalogMedication(entry) || getMedicationCvx(entry) !== vaccine.cvx) {
+    throw notInCatalog;
+  }
+  return entry.id;
 }
 
 export function makeVaccineMedication(vaccine: CvxVaccine): Medication {

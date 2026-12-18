@@ -1,15 +1,26 @@
 import { useEffect, useRef } from 'react';
+import { useParams } from 'react-router-dom';
 import { useCommandPaletteStore } from '../state/command-palette.store';
 
 export function usePendingQuickPick<T = unknown>(category: string, handler: (payload: T) => void, ready = true): void {
   const pendingQuickPick = useCommandPaletteStore((state) => state.pendingQuickPick);
   const setPendingQuickPick = useCommandPaletteStore((state) => state.setPendingQuickPick);
+  const { id: appointmentId } = useParams();
   const handlerRef = useRef(handler);
 
   handlerRef.current = handler;
 
   useEffect(() => {
-    if (!pendingQuickPick || pendingQuickPick.category !== category || !ready) {
+    if (!pendingQuickPick || pendingQuickPick.category !== category) {
+      return;
+    }
+
+    if (pendingQuickPick.appointmentId !== appointmentId) {
+      setPendingQuickPick(null);
+      return;
+    }
+
+    if (!ready) {
       return;
     }
 
@@ -19,5 +30,5 @@ export function usePendingQuickPick<T = unknown>(category: string, handler: (pay
     }, 100);
 
     return () => window.clearTimeout(timer);
-  }, [category, pendingQuickPick, ready, setPendingQuickPick]);
+  }, [appointmentId, category, pendingQuickPick, ready, setPendingQuickPick]);
 }

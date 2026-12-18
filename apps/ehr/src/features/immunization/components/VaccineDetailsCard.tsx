@@ -22,6 +22,7 @@ import { cleanupProperties } from 'src/helpers/misc.helper';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { useGetPatientAccount } from 'src/hooks/useGetPatient';
 import { BASE_ROUTE_OPTIONS } from 'src/shared/utils/options';
+import { getEncounterLocationId } from 'utils/lib/fhir/encounter';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
@@ -31,6 +32,7 @@ import { enqueueOrderDeleteWarnings } from '../../visits/shared/utils/orderDelet
 import {
   ADMINISTERED,
   AdministrationType,
+  enqueueStockWarnings,
   formatPatientEmergencyContact,
   formatRecordedEmergencyContact,
   NOT_ADMINISTERED,
@@ -88,6 +90,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
 
   const { id: appointmentId } = useParams();
   const {
+    encounter,
     mappedData,
     resources: { patient },
   } = useAppointmentData(appointmentId);
@@ -135,6 +138,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
     try {
       const response = await cancelOrder({ orderId: order.id });
       enqueueOrderDeleteWarnings(response);
+      enqueueStockWarnings(response, 'deleted');
       if (onFinished) {
         onFinished();
       } else {
@@ -152,13 +156,14 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
   const onSubmit = async ({ reason, otherReason }: ReasonValues): Promise<void> => {
     const { details, administrationDetails } = cleanupProperties(values) ?? {};
     try {
-      await administerOrder({
+      const response = await administerOrder({
         orderId: order.id,
         type: administrationType.type,
         reason: otherReason?.trim() ? otherReason : reason,
         details,
         administrationDetails: administrationDetails ?? {},
       });
+      enqueueStockWarnings(response, 'saved');
       if (onFinished) {
         onFinished();
       } else {
@@ -194,6 +199,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
             errors={attempted ? errorsFor(administrationType) : []}
             readOnly={isReadOnly}
             needAdministration
+            locationId={getEncounterLocationId(encounter)}
           >
             <Sentence>
               Emergency contact:{' '}

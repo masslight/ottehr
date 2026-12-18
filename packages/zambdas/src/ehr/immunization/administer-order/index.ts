@@ -28,13 +28,14 @@ import {
 import { EMERGENCY_CONTACT_RELATIONSHIPS } from 'utils/lib/types/api/medication-administration.types';
 import {
   AdministerImmunizationOrderRequest,
-  CreateUpdateImmunizationOrderResponse,
+  AdministerImmunizationOrderResponse,
   ImmunizationEmergencyContact,
 } from 'utils/lib/types/data/immunization/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
+import { administrationLotKey } from '../../../shared/medication-inventory';
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
@@ -49,6 +50,7 @@ import {
   validateAdministrationDetailsValues,
   validateOrderDetails,
 } from '../common';
+import { syncVaccineStock } from '../vaccine-stock';
 
 let m2mToken: string;
 
@@ -99,8 +101,8 @@ export async function administerImmunizationOrder(
   oystehr: Oystehr,
   input: AdministerImmunizationOrderRequest,
   { userPractitioner, medicationAdministration }: AdministerImmunizationOrderValidationOutput
-): Promise<CreateUpdateImmunizationOrderResponse> {
-  const { type, reason, details, administrationDetails } = input;
+): Promise<AdministerImmunizationOrderResponse> {
+  const { orderId, type, reason, details, administrationDetails } = input;
 
   const allowedStatuses = ['in-progress', 'completed', 'on-hold', 'not-done'];
   if (!allowedStatuses.includes(medicationAdministration.status)) {
@@ -116,6 +118,7 @@ export async function administerImmunizationOrder(
       resource.resourceType === 'RelatedPerson' && resource.id === CONTAINED_EMERGENCY_CONTACT_ID
   );
 
+  const previousLotKey = administrationLotKey(medicationAdministration);
   await updateOrderDetails(medicationAdministration, details, oystehr);
 
   medicationAdministration.status = mapOrderStatusToFhir(type);
@@ -207,54 +210,64 @@ export async function administerImmunizationOrder(
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
 
-  // Add CPT codes to chart data (assessment) on administration
-  if (['administered', 'administered-partly'].includes(input.type)) {
-    const cptCodesToAdd = administrationDetails.cptCodes ?? [];
-    if (cptCodesToAdd.length > 0) {
-      const encounterId = medicationAdministration.context?.reference?.replace('Encounter/', '');
-      const patientId = medicationAdministration.subject?.reference?.replace('Patient/', '');
-      if (encounterId && patientId) {
-        try {
-          // Search for existing CPT code Procedures on this encounter
-          const existingProcedures = (
-            await oystehr.fhir.search<Procedure>({
-              resourceType: 'Procedure',
-              params: [
-                { name: 'encounter', value: `Encounter/${encounterId}` },
-                { name: '_tag', value: 'cpt-code' },
-              ],
-            })
-          ).unbundle();
-          const existingCodes = existingProcedures.map((p) => p.code?.coding?.[0]?.code).filter(Boolean);
-          const newCodes = cptCodesToAdd.filter((c) => !existingCodes.includes(c.code));
+  const [stockWarningsResult, cptCodesResult] = await Promise.allSettled([
+    syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`, previousLotKey),
+    (async () => {
+      // Add CPT codes to chart data (assessment) on administration
+      if (['administered', 'administered-partly'].includes(input.type)) {
+        const cptCodesToAdd = administrationDetails.cptCodes ?? [];
+        if (cptCodesToAdd.length > 0) {
+          const encounterId = medicationAdministration.context?.reference?.replace('Encounter/', '');
+          const patientId = medicationAdministration.subject?.reference?.replace('Patient/', '');
+          if (encounterId && patientId) {
+            try {
+              // Search for existing CPT code Procedures on this encounter
+              const existingProcedures = (
+                await oystehr.fhir.search<Procedure>({
+                  resourceType: 'Procedure',
+                  params: [
+                    { name: 'encounter', value: `Encounter/${encounterId}` },
+                    { name: '_tag', value: 'cpt-code' },
+                  ],
+                })
+              ).unbundle();
+              const existingCodes = existingProcedures.map((p) => p.code?.coding?.[0]?.code).filter(Boolean);
+              const newCodes = cptCodesToAdd.filter((c) => !existingCodes.includes(c.code));
 
-          for (const cptCode of newCodes) {
-            await oystehr.fhir.create<Procedure>({
-              resourceType: 'Procedure',
-              subject: { reference: `Patient/${patientId}` },
-              encounter: { reference: `Encounter/${encounterId}` },
-              partOf: [createReference(medicationAdministration)],
-              status: 'completed',
-              code: {
-                coding: [{ code: cptCode.code, display: cptCode.display, system: 'http://www.ama-assn.org/go/cpt' }],
-              },
-              meta: {
-                tag: [{ code: 'cpt-code', system: 'https://fhir.zapehr.com/r4/StructureDefinitions/cpt-code' }],
-              },
-            });
+              for (const cptCode of newCodes) {
+                await oystehr.fhir.create<Procedure>({
+                  resourceType: 'Procedure',
+                  subject: { reference: `Patient/${patientId}` },
+                  encounter: { reference: `Encounter/${encounterId}` },
+                  partOf: [createReference(medicationAdministration)],
+                  status: 'completed',
+                  code: {
+                    coding: [
+                      { code: cptCode.code, display: cptCode.display, system: 'http://www.ama-assn.org/go/cpt' },
+                    ],
+                  },
+                  meta: {
+                    tag: [{ code: 'cpt-code', system: 'https://fhir.zapehr.com/r4/StructureDefinitions/cpt-code' }],
+                  },
+                });
+              }
+              if (newCodes.length > 0) {
+                console.log('Added CPT codes to chart data:', newCodes.map((c) => c.code).join(', '));
+              }
+            } catch (e) {
+              console.error('Failed to add CPT codes to chart data:', e);
+            }
           }
-          if (newCodes.length > 0) {
-            console.log('Added CPT codes to chart data:', newCodes.map((c) => c.code).join(', '));
-          }
-        } catch (e) {
-          console.error('Failed to add CPT codes to chart data:', e);
         }
       }
-    }
-  }
+    })(),
+  ]);
+  const stockWarnings = settledValueOrThrow(stockWarningsResult);
+  settledValueOrThrow(cptCodesResult);
 
   return {
     orderId: medicationAdministration.id!,
+    ...stockWarnings,
   };
 }
 

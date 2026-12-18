@@ -8,6 +8,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
+import { ensureCatalogVaccine } from '../helpers/integration-vaccine-catalog';
 
 // Happy path for administer-immunization-order: administer an existing immunization
 // order (type 'administered'), which requires the full administrationDetails
@@ -29,12 +30,13 @@ describe('administer-immunization-order integration — happy path', () => {
     cleanup = setup.cleanup;
     practitionerId = setup.testUserM2MProfile.replace('Practitioner/', '');
     base = await insertInPersonAppointmentBase(setup.oystehr, setup.processId);
+    const catalogId = await ensureCatalogVaccine(oystehrAdmin, '141');
 
     const order = await oystehrProvider.zambda.execute({
       id: 'create-update-immunization-order',
       encounterId: base.encounter.id,
       details: {
-        medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative' },
+        medication: { id: '141', name: 'Influenza, split virus, trivalent, preservative', catalogId },
         dose: '0.5',
         units: 'mL',
         orderedProvider: { id: practitionerId, name: 'M2M Client' },

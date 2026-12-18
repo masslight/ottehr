@@ -3,11 +3,29 @@ import userEvent from '@testing-library/user-event';
 import { DateTime, Settings } from 'luxon';
 import { ReactNode, useState } from 'react';
 import { vaccineSiteLocations } from 'utils/lib/types/api/medication-administration.types';
-import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ─── Mocks (must come before component imports) ─────────────────────────────
+
+const catalog = vi.hoisted(() => ({
+  state: {} as { data?: { id: string; name: string; catalogId: string }[]; isError: boolean },
+}));
+
+vi.mock('src/features/visits/in-person/hooks/useImmunization', () => ({
+  useVaccineCatalog: () => catalog.state,
+}));
+
+type LotsQuery = { catalogMedicationId?: string; locationId?: string; enabled?: boolean };
+const inventory = vi.hoisted(() => ({ lots: {} as Record<string, unknown[]>, queries: [] as LotsQuery[] }));
+
+vi.mock('src/features/admin/inventory/inventory.queries', () => ({
+  useInventoryLotsOnHand: (query: LotsQuery) => {
+    inventory.queries.push(query);
+    return { data: inventory.lots[`${query.catalogMedicationId}@${query.locationId}`] };
+  },
+}));
 
 vi.mock('src/features/immunization/hooks/useImmunizationDiagnosisOptions', () => ({
   useImmunizationDiagnosisOptions: () => [{ resourceId: 'cond-1', display: 'Z23 - Encounter for immunization' }],
@@ -27,6 +45,10 @@ import {
   ImmunizationFormValues,
 } from '../../src/features/immunization/components/immunizationForm';
 import {
+  EMPTY_VACCINE_CATALOG_MESSAGE,
+  VACCINE_CATALOG_FAILED_MESSAGE,
+} from '../../src/features/immunization/components/ImmunizationMenu';
+import {
   ImmunizationSentences,
   SAVE_QUICK_PICK_LABEL,
 } from '../../src/features/immunization/components/ImmunizationSentences';
@@ -34,6 +56,17 @@ import {
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 const TDAP = { id: '115', name: 'Tdap' };
+
+// The practice's catalog as the order form gets it: active vaccines, sorted by name.
+const CATALOG = ['20', '03', '115', '21', '52', '141']
+  .map((cvx) => ({ id: cvx, name: findCvxVaccine(cvx)!.name, catalogId: `catalog-${cvx}` }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+
+beforeEach(() => {
+  catalog.state = { data: CATALOG, isError: false };
+  inventory.lots = {};
+  inventory.queries = [];
+});
 const MERCK = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'MSD')!;
 
 const QUICK_PICK = {
@@ -214,16 +247,41 @@ describe('ImmunizationSentences - the order', () => {
     ]);
   });
 
-  it('offers every vaccine of the vaccine list in the immunization menu', async () => {
+  it("offers the vaccines of the practice's catalog in the immunization menu, and only those", async () => {
     renderSentences(form());
 
     await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
 
     const options = within(screen.getByRole('listbox', { name: 'Vaccines' })).getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(CVX_VACCINES.map((vaccine) => vaccine.name));
+    expect(options.map((option) => option.textContent)).toEqual(CATALOG.map((vaccine) => vaccine.name));
   });
 
-  it('picking a vaccine from the menu fills only the vaccine: its id is its CVX code', async () => {
+  it.each([
+    ['while the catalog loads', { isError: false }, 'Loading vaccines…'],
+    ['when the catalog cannot be loaded', { isError: true }, VACCINE_CATALOG_FAILED_MESSAGE],
+    ['when the catalog has no active vaccine', { data: [], isError: false }, EMPTY_VACCINE_CATALOG_MESSAGE],
+  ])('offers no vaccine and says why %s', async (_when, state, message) => {
+    catalog.state = state;
+    renderSentences(form());
+
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+
+    expect(within(screen.getByRole('listbox', { name: 'Vaccines' })).queryAllByRole('option')).toEqual([]);
+    expect(screen.getByText(message)).toBeInTheDocument();
+  });
+
+  it('says no vaccine matches the search, apart from an empty catalog', async () => {
+    renderSentences(form());
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.type(screen.getByRole('combobox', { name: 'Immunization' }), 'zoster');
+
+    expect(screen.getByText('No vaccines match')).toBeInTheDocument();
+    expect(screen.queryByText(EMPTY_VACCINE_CATALOG_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('picking a vaccine from the menu fills only the vaccine: its CVX code with its catalog entry', async () => {
     const values = form({ dose: '1', orderedProvider: { id: 'prov-1', name: 'Dr. Test' } });
     const { onChange, onQuickPick } = renderSentences(values);
     const user = userEvent.setup();
@@ -234,7 +292,10 @@ describe('ImmunizationSentences - the order', () => {
     await user.click(within(screen.getByRole('listbox', { name: 'Vaccines' })).getByRole('option', { name: 'Tdap' }));
 
     expect(onQuickPick).not.toHaveBeenCalled();
-    expect(onChange).toHaveBeenCalledWith({ ...values, details: { ...values.details, medication: TDAP } });
+    expect(onChange).toHaveBeenCalledWith({
+      ...values,
+      details: { ...values.details, medication: { ...TDAP, catalogId: 'catalog-115' } },
+    });
   });
 
   it('lists quick picks by their name or vaccine, and picking one hands it to the caller', async () => {
@@ -282,6 +343,18 @@ describe('ImmunizationSentences - the order', () => {
 
     expect(screen.getByText('Loading quick picks…')).toBeInTheDocument();
     expect(screen.queryByText('No quick picks yet')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the catalog has loaded', { data: CATALOG, isError: false }],
+    ['the catalog cannot be loaded but quick picks do not need it', { isError: true }],
+  ])('says there are no quick picks yet when the practice has none and %s', async (_when, state) => {
+    catalog.state = state;
+    renderSentences(form(), { quickPicks: [] });
+
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+
+    expect(screen.getByText('No quick picks yet')).toBeInTheDocument();
   });
 
   it('offers the vaccine list alone where no quick pick can be applied', async () => {
@@ -615,5 +688,127 @@ describe('ImmunizationSentences - Administration on the order page', () => {
 
     expect(screen.queryByTestId(dataTestIds.orderVaccinePage.administrationToggle)).not.toBeInTheDocument();
     expect(screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber)).toBeInTheDocument();
+  });
+});
+
+describe('ImmunizationSentences - the lot from stock', () => {
+  const TDAP_IN_CATALOG = { ...TDAP, catalogId: 'catalog-115' };
+  const SKB = MVX_MANUFACTURERS.find((manufacturer) => manufacturer.mvx === 'SKB')!;
+  const stockLot = (lotNumber: string, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: `lot-${lotNumber}`,
+    catalogMedicationId: 'catalog-115',
+    locationId: 'loc-1',
+    lotNumber,
+    expirationDate: '2099-01-31',
+    ndc: '58160-0842-11',
+    manufacturer: SKB.name,
+    mvx: 'SKB',
+    fundingSource: 'private',
+    onHand: 5,
+    unit: 'dose',
+    status: 'active',
+    ...overrides,
+  });
+  const ordered = (
+    administrationDetails: ImmunizationFormValues['administrationDetails'] = {}
+  ): ImmunizationFormValues => form({ medication: TDAP_IN_CATALOG, dose: '0.5', units: 'ml' }, administrationDetails);
+  const lotBlank = (): HTMLElement => screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber);
+
+  beforeEach(() => {
+    inventory.lots = {
+      'catalog-115@loc-1': [stockLot('A1'), stockLot('B2', { expirationDate: '2099-06-30', ndc: '58160-0842-52' })],
+    };
+  });
+
+  it("asks for the lots of the order's catalog vaccine at the visit's location", () => {
+    renderSentences(ordered(), { locationId: 'loc-1' });
+
+    expect(inventory.queries).toContainEqual({
+      catalogMedicationId: 'catalog-115',
+      locationId: 'loc-1',
+      enabled: true,
+    });
+  });
+
+  it('offers the lots on hand in the lot blank', async () => {
+    renderSentences(ordered(), { locationId: 'loc-1' });
+
+    await userEvent.setup().click(lotBlank());
+
+    expect(within(screen.getByRole('listbox', { name: 'Lots on hand' })).getAllByRole('option')).toHaveLength(2);
+  });
+
+  it.each([
+    ['nothing of the vaccine is on hand there', ordered(), 'loc-2'],
+    ['the order was placed before the catalog', form({ medication: TDAP }), 'loc-1'],
+    ['the visit has no location', ordered(), undefined],
+  ])('keeps the lot a blank to type in when %s', async (_case, values, locationId) => {
+    inventory.lots['catalog-115@loc-2'] = [];
+    const { saved } = renderWithState(values, { locationId });
+
+    await userEvent.setup().type(lotBlank(), 'T-9');
+
+    expect(saved().administrationDetails.lot).toBe('T-9');
+  });
+
+  it('shows the lot as plain text on a read-only visit, even with lots on hand', () => {
+    renderSentences(ordered({ lot: 'A1' }), { locationId: 'loc-1', readOnly: true });
+
+    expect(lotBlank()).toHaveTextContent('A1');
+    expect(lotBlank()).not.toHaveAttribute('role');
+    expect(inventory.queries).toContainEqual({
+      catalogMedicationId: 'catalog-115',
+      locationId: 'loc-1',
+      enabled: false,
+    });
+  });
+
+  it('a picked lot fills its number, expiration date, NDC and manufacturer, and nothing else', async () => {
+    const start = ordered({ cptCodes: [{ code: '90715', display: 'Tdap' }] });
+    const { saved } = renderWithState(start, { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(lotBlank());
+    await user.click(screen.getByRole('option', { name: /^Lot B2/ }));
+
+    expect(saved()).toEqual({
+      details: { ...start.details, manufacturer: SKB.name },
+      administrationDetails: {
+        ...start.administrationDetails,
+        lot: 'B2',
+        expDate: '2099-06-30',
+        ndc: '58160-0842-52',
+        mvx: 'SKB',
+      },
+      unfinishedDates: {},
+    });
+    expect(lotBlank()).toHaveTextContent('B2');
+  });
+
+  it('a lot typed over a picked one drops what came with the picked lot', async () => {
+    const picked = form(
+      { medication: TDAP_IN_CATALOG, dose: '0.5', units: 'ml', manufacturer: SKB.name },
+      { lot: 'A1', expDate: '2099-01-31', ndc: '58160-0842-11', mvx: 'SKB' }
+    );
+    const { saved } = renderWithState(picked, { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(lotBlank());
+    await user.type(screen.getByRole('textbox', { name: "Or type a lot that isn't listed" }), 'Z9');
+
+    expect(saved().administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
+    expect(saved().details.manufacturer).toBe('');
+  });
+
+  it("asks for the other vaccine's lots once the vaccine is changed, and keeps the lot details", async () => {
+    const { saved } = renderWithState(ordered({ lot: 'A1' }), { locationId: 'loc-1' });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.type(screen.getByRole('combobox', { name: 'Immunization' }), 'MMR');
+    await user.click(within(screen.getByRole('listbox', { name: 'Vaccines' })).getAllByRole('option')[0]);
+
+    expect(inventory.queries.at(-1)).toEqual({ catalogMedicationId: 'catalog-03', locationId: 'loc-1', enabled: true });
+    expect(saved().administrationDetails.lot).toBe('A1');
   });
 });

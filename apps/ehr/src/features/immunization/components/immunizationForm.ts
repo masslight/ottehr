@@ -1,6 +1,10 @@
+import { Medication } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import type { BlankOption } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { cleanupProperties } from 'src/helpers/misc.helper';
+import { getMedicationName } from 'utils/lib/fhir/medication-administration';
+import { getMedicationCvx, isVaccineCatalogMedication } from 'utils/lib/fhir/medication-inventory';
+import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
@@ -43,10 +47,19 @@ const withoutBlanks = (
 const manufacturerName = (name: string | undefined, mvx: string | undefined): string | undefined =>
   name?.trim() ? name : getMvxManufacturer(mvx?.trim())?.name ?? name;
 
-const listedVaccine = (id: string | undefined): InputImmunizationOrderDetails['medication'] | undefined => {
-  const vaccine = findCvxVaccine(id);
-  return vaccine && { id: vaccine.cvx, name: vaccine.name };
-};
+type OrderVaccine = InputImmunizationOrderDetails['medication'];
+
+export const catalogOrderVaccines = (catalog: Medication[]): OrderVaccine[] =>
+  catalog
+    .flatMap((medication) => {
+      const cvx = getMedicationCvx(medication);
+      const name = getMedicationName(medication);
+      const active = (medication.status ?? 'active') === 'active';
+      return medication.id && cvx && name && active && isVaccineCatalogMedication(medication)
+        ? [{ id: cvx, name, catalogId: medication.id }]
+        : [];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 
 /** The order's values less what the server works out itself. */
 export const immunizationFormFromOrder = (order: ImmunizationOrder): ImmunizationFormValues => {
@@ -66,50 +79,49 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
 export const applyImmunizationQuickPick = (
   values: ImmunizationFormValues,
   quickPick: ImmunizationQuickPickData,
-  applyOrderDetails: boolean
-): ImmunizationFormValues => ({
-  details: {
-    ...values.details,
-    ...(applyOrderDetails && {
-      // A quick pick saved against a vaccine that is not in the list leaves the vaccine for the user to pick.
-      medication: listedVaccine(quickPick.vaccine?.id),
-      dose: quickPick.dose,
-      units: quickPick.units,
-      route: quickPick.route,
-      location: quickPick.location,
-      instructions: quickPick.instructions,
-    }),
-    manufacturer: manufacturerName(quickPick.manufacturer, quickPick.mvx),
-  },
-  administrationDetails: {
-    ...values.administrationDetails,
-    lot: quickPick.lot,
-    expDate: quickPick.expDate,
-    mvx: quickPick.mvx,
-    cptCodes: quickPick.cptCodes ?? [],
-    ndc: quickPick.ndc,
-  },
-  unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
-});
+  applyOrderDetails: boolean,
+  catalog?: OrderVaccine[]
+): ImmunizationFormValues => {
+  // A quick pick for a vaccine the catalog does not have leaves the vaccine for the user to pick.
+  const medication = catalog?.find((vaccine) => vaccine.id === quickPick.vaccine?.id);
+  const replacesVaccine =
+    applyOrderDetails && Boolean(values.details.medication) && values.details.medication?.id !== medication?.id;
+  return {
+    ...values,
+    details: {
+      ...values.details,
+      ...(applyOrderDetails && {
+        medication,
+        dose: quickPick.dose,
+        units: quickPick.units,
+        route: quickPick.route,
+        location: quickPick.location,
+        instructions: quickPick.instructions,
+      }),
+      ...(replacesVaccine && { manufacturer: '' }),
+    },
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...(replacesVaccine && { lot: '', expDate: '', ndc: '', mvx: '' }),
+      cptCodes: quickPick.cptCodes ?? [],
+    },
+    ...(replacesVaccine && { unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']) }),
+  };
+};
 
 export const immunizationQuickPickFrom = (
   { details, administrationDetails }: ImmunizationFormValues,
   name: string
 ): Omit<ImmunizationQuickPickData, 'id'> => ({
   name,
-  vaccine: details.medication,
+  vaccine: details.medication && { id: details.medication.id, name: details.medication.name },
   dose: details.dose,
   units: details.units,
   route: details.route,
   location: details.location,
-  manufacturer: details.manufacturer,
   instructions: details.instructions,
   cvx: findCvxVaccine(details.medication?.id)?.cvx,
-  mvx: administrationDetails.mvx,
   cptCodes: administrationDetails.cptCodes,
-  ndc: administrationDetails.ndc,
-  lot: administrationDetails.lot,
-  expDate: administrationDetails.expDate,
 });
 
 export const UNFINISHED_DATE_ERRORS: Record<DateBlank, string> = {
@@ -263,6 +275,39 @@ export const pickManufacturer = (values: ImmunizationFormValues, mvx: string | u
     ...values,
     details: { ...values.details, manufacturer: manufacturer?.name ?? '' },
     administrationDetails: { ...values.administrationDetails, mvx: manufacturer?.mvx ?? '' },
+  };
+};
+
+export const isPickedLot = ({ administrationDetails }: ImmunizationFormValues, lot: InventoryLot): boolean =>
+  lot.lotNumber === administrationDetails.lot &&
+  lot.expirationDate === (administrationDetails.expDate ?? '').slice(0, 10);
+
+export const pickLot = (values: ImmunizationFormValues, lot: InventoryLot): ImmunizationFormValues => {
+  const listed = getMvxManufacturer(lot.mvx);
+  return {
+    ...values,
+    details: { ...values.details, manufacturer: listed?.name ?? lot.manufacturer ?? '' },
+    administrationDetails: {
+      ...values.administrationDetails,
+      lot: lot.lotNumber,
+      expDate: lot.expirationDate,
+      ndc: lot.ndc ?? '',
+      mvx: listed?.mvx ?? '',
+    },
+    unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
+  };
+};
+
+export const typeLot = (values: ImmunizationFormValues, lot: string, lots: InventoryLot[]): ImmunizationFormValues => {
+  const overPicked = lots.some((listed) => isPickedLot(values, listed));
+  return {
+    ...values,
+    details: overPicked ? { ...values.details, manufacturer: '' } : values.details,
+    administrationDetails: {
+      ...values.administrationDetails,
+      ...(overPicked ? { expDate: '', ndc: '', mvx: '' } : {}),
+      lot,
+    },
   };
 };
 

@@ -19,6 +19,7 @@ import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
 import { useImmunizationOrderStore, useMarkDraftNavigatedAway } from 'src/state/draft-data.store';
+import { getEncounterLocationId } from 'utils/lib/fhir/encounter';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
@@ -28,7 +29,9 @@ import {
   useCancelImmunizationOrder,
   useCreateUpdateImmunizationOrder,
   useGetImmunizationOrders,
+  useVaccineCatalog,
 } from '../../visits/in-person/hooks/useImmunization';
+import { enqueueStockWarnings } from '../common';
 import {
   applyImmunizationQuickPick,
   draftAdministrationDetails,
@@ -58,6 +61,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const { id: appointmentId, orderId: orderIdFromUrl } = useParams();
   const orderId = orderIdProp ?? orderIdFromUrl;
   const {
+    encounter: selectedEncounter,
     resources: { encounter, patient },
   } = useAppointmentData(appointmentId);
 
@@ -141,15 +145,17 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     onSaveAsQuickPick,
   } = useImmunizationQuickPickManagement({ getValues: () => values });
 
+  const { data: vaccineCatalog, isPending: isCatalogPending } = useVaccineCatalog();
+  const catalogLoaded = vaccineCatalog !== undefined;
   const onQuickPickSelect = (quickPick: ImmunizationQuickPickData): void =>
-    changeValues(applyImmunizationQuickPick(values, quickPick, true));
+    changeValues(applyImmunizationQuickPick(values, quickPick, true, vaccineCatalog));
   // the command palette and a pending quick pick call the latest one
   const onQuickPickSelectRef = useRef(onQuickPickSelect);
   onQuickPickSelectRef.current = onQuickPickSelect;
 
   const commandPaletteItems = useMemo(
     () =>
-      orderId || isReadOnly
+      orderId || isReadOnly || !catalogLoaded
         ? []
         : mergedQuickPicks.map((quickPick) => {
             const doseAndUnits = quickPick.dose && quickPick.units ? `${quickPick.dose} ${quickPick.units}` : undefined;
@@ -161,7 +167,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               onSelect: () => onQuickPickSelectRef.current(quickPick),
             };
           }),
-    [isReadOnly, mergedQuickPicks, orderId]
+    [isReadOnly, mergedQuickPicks, orderId, catalogLoaded]
   );
   useCommandPaletteSource('immunization-quick-picks', commandPaletteItems);
 
@@ -174,7 +180,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     },
     [isReadOnly]
   );
-  usePendingQuickPick('immunizations', handlePendingQuickPick, !isOrderLoading);
+  usePendingQuickPick('immunizations', handlePendingQuickPick, isCreating && catalogLoaded);
 
   const order = async (): Promise<void> => {
     setOrderAttempted(true);
@@ -197,6 +203,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     try {
       const response = await cancelOrder({ orderId });
       enqueueOrderDeleteWarnings(response);
+      enqueueStockWarnings(response, 'deleted');
       finish();
     } catch {
       setIsDeleteDialogOpen(false);
@@ -250,13 +257,15 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
             <ImmunizationSentences
               values={values}
               onChange={changeValues}
-              quickPicks={isCreating ? mergedQuickPicks : undefined}
-              quickPicksLoading={mergedQuickPicksLoading}
+              quickPicks={isCreating ? (catalogLoaded ? mergedQuickPicks : []) : undefined}
+              quickPicksLoading={mergedQuickPicksLoading || isCatalogPending}
+              quickPicksUnavailable={!catalogLoaded}
               onQuickPick={onQuickPickSelect}
               onSaveQuickPick={isAdmin && isCreating ? () => void openQuickPickDialog() : undefined}
               errors={orderAttempted ? immunizationOrderErrors(values) : []}
               readOnly={isReadOnly}
               collapseAdministration
+              locationId={getEncounterLocationId(selectedEncounter)}
             />
             <WarningBlock
               title="Safety Alert"

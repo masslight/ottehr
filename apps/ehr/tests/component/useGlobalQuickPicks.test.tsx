@@ -79,7 +79,11 @@ describe('useGlobalQuickPicks navigation', () => {
     selectItem(renderAt('/in-person/appt-1/progress-note?encounterId=followup-1'), 'global-dme-dme-1');
 
     expect(navigate).toHaveBeenCalledWith('/in-person/appt-1/dme/create?encounterId=followup-1');
-    expect(useCommandPaletteStore.getState().pendingQuickPick).toMatchObject({ category: 'dme', itemId: 'dme-1' });
+    expect(useCommandPaletteStore.getState().pendingQuickPick).toMatchObject({
+      category: 'dme',
+      itemId: 'dme-1',
+      appointmentId: 'appt-1',
+    });
   });
 
   it('keeps the encounterId for other categories and drops unrelated query params', () => {
