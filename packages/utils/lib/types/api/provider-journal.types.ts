@@ -119,6 +119,8 @@ export interface JournalVisit {
   bookingPhone?: string;
   /** The encounter's Location, trimmed to what quick texts use: name, phone, review link. */
   location?: Location;
+  /** The visit's "Pr:" Practitioner id, so Assign Chart to Me hides for the provider who already holds it. */
+  attenderId?: string;
 }
 
 export interface JournalPhone {

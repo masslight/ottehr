@@ -2,16 +2,18 @@ import { useMemo } from 'react';
 import { toProviderDetails, useGetEmployeesWithDetails } from 'src/features/visits/shared/hooks/useGetEmployees';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { ProviderDetails } from 'utils/lib/types/api/encounter.types';
-import { isCustomerSupport } from 'utils/lib/types/api/get-employees/get-employees.types';
+import { canBeAssignedAsProvider, isCustomerSupport } from 'utils/lib/types/api/get-employees/get-employees.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 
 /**
- * Active Providers and Clinicians (the people who have a journal), with the signed-in user's practitioner id. Like the
- * Provider picker, it leaves out Customer Support users, who can still open anyone's journal.
+ * Active Providers and Clinicians (the people who have a journal), with the signed-in user's practitioner id and
+ * whether they can take over a colleague's visit, by the rule of the command palette's "Assign Current Chart to Me". Like the Provider picker, it leaves
+ * out Customer Support users, who can still open anyone's journal.
  */
 export const useJournalOwners = (): {
   owners: ProviderDetails[];
   myPractitionerId?: string;
+  iAmProvider: boolean;
   isLoading: boolean;
   /** The staff list failed to load, which an empty list doesn't mean. */
   isError: boolean;
@@ -35,5 +37,6 @@ export const useJournalOwners = (): {
     [data]
   );
 
-  return { owners, myPractitionerId, isLoading, isError };
+  const iAmProvider = canBeAssignedAsProvider({ roles: user?.roles?.map((role) => role.name) ?? [] });
+  return { owners, myPractitionerId, iAmProvider, isLoading, isError };
 };

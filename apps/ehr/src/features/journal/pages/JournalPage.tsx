@@ -2,16 +2,19 @@ import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/materia
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { completeJournalTask } from 'src/api/api';
+import { assignPractitioner, completeJournalTask } from 'src/api/api';
 import { visitQuickTextsContext } from 'src/features/chat/chat.queries';
 import ChatModal from 'src/features/chat/ChatModal';
+import { getChiefComplaintUrl } from 'src/features/visits/in-person/routing/helpers';
 import { getOfficePhoneNumber, PLACEHOLDER_PHONE_NUMBER } from 'src/helpers/getOfficePhoneNumber';
+import { handleChangeInPersonVisitStatus } from 'src/helpers/inPersonVisitStatusUtils';
 import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/misc.helper';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { useSupportPhonesMap } from 'src/hooks/useLocationSupportPhones';
 import PageContainer from 'src/layout/PageContainer';
 import { AppointmentMessaging } from 'utils/lib/types/api/messaging.types';
 import { JournalItem, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
+import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
 import { SupportChatModal } from '../../support-chat/components/SupportChatModal';
 import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
 import { NOTE_CREATED_PREVIEW_LENGTH } from '../../tasks/pages/Tasks';
@@ -23,12 +26,15 @@ import { buildJournalActions, JournalActionHandlers } from '../helpers/journalAc
 import {
   getChartVisit,
   inProgressLabel,
+  inProgressStatus,
   isInProgress,
   JOURNAL_COLORS,
   JournalRowRef,
   journalTitle,
   plural,
+  reviewAndSignUrl,
   rowRef,
+  rowRole,
   summarizeItems,
 } from '../helpers/journalHelpers';
 import { useJournalOwners } from '../hooks/useJournalOwners';
@@ -106,7 +112,8 @@ const LoadingSections = (): ReactElement => (
 );
 
 export const JournalPage = (): ReactElement => {
-  const { owners, myPractitionerId, isLoading: ownersLoading, isError: ownersFailed } = useJournalOwners();
+  const { oystehrZambda } = useApiClients();
+  const { owners, myPractitionerId, iAmProvider, isLoading: ownersLoading, isError: ownersFailed } = useJournalOwners();
   const [pickedOwnerId, setPickedOwnerId] = useState<string>();
   // While the staff list loads, start on the user's own journal rather than wait for it. A user without a journal
   // gets a failed request, hidden behind the spinner, then the first owner's once the list arrives. A list that
@@ -119,7 +126,6 @@ export const JournalPage = (): ReactElement => {
   const owner = owners.find((o) => o.practitionerId === ownerId);
   const isMe = ownerId === myPractitionerId;
 
-  const { oystehrZambda } = useApiClients();
   const { data, isLoading, dataUpdatedAt, refetch } = useProviderJournal(ownerId);
 
   const [selectedKey, setSelectedKey] = useState<string>();
@@ -189,19 +195,62 @@ export const JournalPage = (): ReactElement => {
   };
 
   const handlers: JournalActionHandlers = {
+    myPractitionerId,
+    iAmProvider,
     onSelect: (key) => setSelectedKey(key),
+    onStart: async (row) => {
+      if (!row.visit) return;
+      try {
+        await handleChangeInPersonVisitStatus(
+          { encounterId: row.visit.encounterId, updatedStatus: inProgressStatus(rowRole(row, kind)) },
+          oystehrZambda
+        );
+        window.open(getChiefComplaintUrl(row.visit.appointmentId), '_blank');
+        setSelectedKey(undefined);
+        await refetch();
+      } catch (error) {
+        console.error(error);
+        enqueueSnackbar('An error occurred. Please try again.', { variant: 'error' });
+      }
+    },
     onText: (row) => setChatRow(row),
+    // A covering provider takes the visit over, as "Assign Current Chart to Me" does in the command palette.
+    // Shown on every colleague's journal; disabled (iAmProvider, myPractitionerId) when it can't apply.
+    onMakeMeProvider:
+      !isMe && myPractitionerId && oystehrZambda
+        ? async (visit) => {
+            try {
+              await assignPractitioner(oystehrZambda, {
+                encounterId: visit.encounterId,
+                practitionerId: myPractitionerId,
+                userRole: PRACTITIONER_CODINGS.Attender,
+              });
+              enqueueSnackbar('You are now the provider for this chart.', { variant: 'success' });
+              window.open(reviewAndSignUrl(visit), '_blank');
+              setSelectedKey(undefined);
+              await refetch();
+            } catch (error) {
+              console.error(error);
+              enqueueSnackbar('An error occurred trying to assign you to this chart. Please try again.', {
+                variant: 'error',
+              });
+            }
+          }
+        : undefined,
   };
 
   // Rows are memoized, so they get handlers that never change and call this render's.
   const latest = useRef({ handlers, openTask });
   latest.current = { handlers, openTask };
+  const canMakeMeProvider = Boolean(handlers.onMakeMeProvider);
   const rowHandlers = useMemo<JournalActionHandlers>(
     () => ({
       onSelect: (key) => latest.current.handlers.onSelect(key),
+      onStart: (row) => latest.current.handlers.onStart(row),
       onText: (row) => latest.current.handlers.onText(row),
+      onMakeMeProvider: canMakeMeProvider ? (visit) => latest.current.handlers.onMakeMeProvider?.(visit) : undefined,
     }),
-    []
+    [canMakeMeProvider]
   );
   const rowOpenTask = useCallback(
     (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => latest.current.openTask(row, item, anchor),

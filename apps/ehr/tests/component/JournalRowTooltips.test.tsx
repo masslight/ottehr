@@ -9,6 +9,7 @@ import { rowRef } from '../../src/features/journal/helpers/journalHelpers';
 
 const handlers: JournalActionHandlers = {
   onSelect: () => {},
+  onStart: () => {},
   onText: () => {},
 };
 const data: JournalRowData = {

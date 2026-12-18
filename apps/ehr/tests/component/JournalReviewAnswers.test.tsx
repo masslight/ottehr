@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { JournalItem, JournalRow as JournalRowData, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { describe, expect, it } from 'vitest';
@@ -50,7 +51,7 @@ describe('OTR-3941 review answers', () => {
         kind="provider"
         now={NOW}
         selected={false}
-        handlers={{ onSelect: () => {}, onText: () => {} }}
+        handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {} }}
         onSelect={() => {}}
         onOpenTask={() => {}}
       />
@@ -74,5 +75,26 @@ describe('OTR-3941 review answers', () => {
   it('labels look-ahead rows by journal kind', () => {
     side(row({ lookahead: true, waitingSince: undefined, items: [] }), [], 'clinician');
     expect(screen.getByText('Arrived, next up')).toBeInTheDocument();
+  });
+
+  it('opens the Progress Note from the main button and takes over from the ▾ menu', async () => {
+    const onClick = vi.fn();
+    side(row({ items: [] }), [
+      {
+        key: 'progress',
+        label: 'Progress Note',
+        tooltip: 'Progress Note',
+        icon: null,
+        href: '/in-person/appt-1/review-and-sign',
+        menu: [{ label: 'Assign Chart to Me and open note', onClick }],
+      },
+    ]);
+    expect(screen.getByRole('link', { name: 'Progress Note' })).toHaveAttribute(
+      'href',
+      '/in-person/appt-1/review-and-sign'
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Progress Note options' }));
+    await userEvent.click(within(screen.getByRole('menu')).getByText('Assign Chart to Me and open note'));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

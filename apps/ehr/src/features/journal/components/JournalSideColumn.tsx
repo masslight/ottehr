@@ -1,7 +1,8 @@
+import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import PhoneIcon from '@mui/icons-material/Phone';
-import { Box, Button, Tooltip, Typography } from '@mui/material';
+import { Box, Button, ButtonGroup, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
-import { ReactElement, ReactNode } from 'react';
+import { ReactElement, ReactNode, useState } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
@@ -83,6 +84,7 @@ const Dot = (): ReactElement => (
 );
 
 const SideButton = ({ action, primary }: { action: JournalAction; primary?: boolean }): ReactElement => {
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const disabled = !!action.disabledReason;
   const main = (
     <Button
@@ -98,12 +100,54 @@ const SideButton = ({ action, primary }: { action: JournalAction; primary?: bool
       {action.label}
     </Button>
   );
+  // A split button, like the Progress Note's Discharge: the main part does what the plain button does.
+  const button =
+    action.menu && !disabled ? (
+      <>
+        <ButtonGroup variant="outlined" size="small" sx={{ '& .MuiButtonGroup-grouped': { minWidth: 0 } }}>
+          {main}
+          <Button
+            aria-label={`${action.label} options`}
+            onClick={(e) => setMenuAnchor(e.currentTarget)}
+            sx={{ ...BUTTON_SX, padding: '0 6px' }}
+          >
+            <ArrowDropDownIcon fontSize="small" />
+          </Button>
+        </ButtonGroup>
+        <Menu anchorEl={menuAnchor} open={!!menuAnchor} onClose={() => setMenuAnchor(null)}>
+          {action.menu.map((item) => {
+            const menuItem = (
+              <MenuItem
+                key={item.label}
+                disabled={!!item.disabledReason}
+                onClick={() => {
+                  setMenuAnchor(null);
+                  item.onClick();
+                }}
+              >
+                {item.label}
+              </MenuItem>
+            );
+            // A disabled item gets no pointer events; its wrapper does, so its hover says why.
+            return item.disabledReason ? (
+              <Tooltip key={item.label} {...DEFAULT_TOOLTIP_PROPS} title={item.disabledReason}>
+                <span>{menuItem}</span>
+              </Tooltip>
+            ) : (
+              menuItem
+            );
+          })}
+        </Menu>
+      </>
+    ) : (
+      main
+    );
   return disabled ? (
     <Tooltip {...DEFAULT_TOOLTIP_PROPS} title={action.disabledReason}>
-      <span>{main}</span>
+      <span>{button}</span>
     </Tooltip>
   ) : (
-    main
+    button
   );
 };
 
