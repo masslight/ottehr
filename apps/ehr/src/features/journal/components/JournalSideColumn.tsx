@@ -1,10 +1,10 @@
 import PhoneIcon from '@mui/icons-material/Phone';
-import { Box, Button, Skeleton, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Tooltip, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement, ReactNode } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
-import { JournalKind, JournalPatient, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalKind, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -17,9 +17,9 @@ import {
   JournalRowRef,
   lookaheadLabel,
   rowRole,
+  sideColumnPhones,
   visitHeading,
 } from '../helpers/journalHelpers';
-import { useJournalPhoneLabels } from '../hooks/useJournalPhoneLabels';
 import { FlaggedReason } from './JournalRow';
 
 interface Props {
@@ -96,43 +96,32 @@ const SideButton = ({ action }: { action: JournalAction }): ReactElement => {
 };
 
 /** Everything a row does not show, with the icons as buttons. */
-/** Account phones; each phone's consent signer loads when the patient is shown. */
-const Phones = ({ patient }: { patient: JournalPatient }): ReactElement => {
-  const { data, isLoading } = useJournalPhoneLabels(patient.patientId);
-  return (
-    <>
-      <Box sx={SECTION_HEADING_SX}>Phones</Box>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        {patient.phones.map((phone, index) => {
-          const signer = data?.labels.find((l) => l.recipientResourceUri === phone.recipientResourceUri)?.signer;
-          return (
-            <Box
-              key={`${phone.recipientResourceUri}-${index}`}
-              sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontSize: '13.5px',
-                color: JOURNAL_COLORS.text2,
-                userSelect: 'all',
-              }}
-            >
-              <PhoneIcon sx={{ width: 13, height: 13 }} />
-              {isLoading ? (
-                <Skeleton variant="text" width={96} aria-label="Loading who signed for this phone" />
-              ) : (
-                signer && <span>{signer}</span>
-              )}
-              <Box component="b" sx={{ fontWeight: 500, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
-                {phone.number}
-              </Box>
-            </Box>
-          );
-        })}
-      </Box>
-    </>
-  );
-};
+/** The phone that booked the row's visit, or the account phones when staff booked it or there is no visit. */
+const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
+  <>
+    <Box sx={SECTION_HEADING_SX}>Phones</Box>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      {numbers.map((number) => (
+        <Box
+          key={number}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            fontSize: '13.5px',
+            color: JOURNAL_COLORS.text2,
+            userSelect: 'all',
+          }}
+        >
+          <PhoneIcon sx={{ width: 13, height: 13 }} />
+          <Box component="b" sx={{ fontWeight: 500, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+            {number}
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  </>
+);
 
 export const JournalSideColumn = ({ selected, kind, now, actions }: Props): ReactElement => {
   if (!selected) {
@@ -146,6 +135,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
   }
   const { row, section } = selected;
   const patient = row.patient;
+  const phoneNumbers = sideColumnPhones(selected);
 
   const buttons = (
     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, borderTop: `1px solid ${JOURNAL_COLORS.divider}`, pt: 1.5 }}>
@@ -234,7 +224,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
         {meta && <Box sx={{ ...META_SX, ml: 'auto' }}>{meta}</Box>}
       </Box>
       {body}
-      {patient.phones.length > 0 && <Phones patient={patient} />}
+      {phoneNumbers.length > 0 && <Phones numbers={phoneNumbers} />}
       {buttons}
     </Panel>
   );

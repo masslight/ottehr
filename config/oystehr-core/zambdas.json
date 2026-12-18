@@ -2774,13 +2774,6 @@
       "src": "src/ehr/provider-journal/get-provider-journal/index",
       "zip": ".dist/zips/get-provider-journal.zip"
     },
-    "GET-JOURNAL-PHONE-LABELS": {
-      "name": "get-journal-phone-labels",
-      "type": "http_auth",
-      "runtime": "nodejs22.x",
-      "src": "src/ehr/provider-journal/get-journal-phone-labels/index",
-      "zip": ".dist/zips/get-journal-phone-labels.zip"
-    },
     "GET-LABEL-PRINTING-CONFIG": {
       "name": "get-label-printing-config",
       "type": "http_auth",

@@ -99,6 +99,16 @@ export const isFlaggedReason = (reason: string | undefined): boolean =>
 /** The row's visit: the one its Progress Note and Visit Details open. */
 export const getRowVisit = (ref: JournalRowRef): JournalVisit | undefined => ref.row.visit;
 
+const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-10);
+
+/** The side column's phones: the one that booked the row's visit, else the account phones (staff booked it, or no visit). */
+export const sideColumnPhones = (ref: JournalRowRef): string[] => {
+  const accountPhones = ref.row.patient.phones.map((phone) => phone.number);
+  const booking = getRowVisit(ref)?.bookingPhone;
+  if (!booking) return accountPhones;
+  return [accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking];
+};
+
 /** The visit Progress Note and Visit Details open: a Today row's chart links open today's visit, not an older to-do's. */
 export const getChartVisit = (ref: JournalRowRef): JournalVisit | undefined => {
   const visit = getRowVisit(ref);

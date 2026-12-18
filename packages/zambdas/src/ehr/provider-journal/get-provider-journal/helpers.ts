@@ -1,4 +1,4 @@
-import { Appointment, Encounter, Patient, QuestionnaireResponse, RelatedPerson } from 'fhir/r4b';
+import { Appointment, Encounter, Patient, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { getAppointmentRoom, getReasonForVisitAndAdditionalDetailsFromAppointment } from 'utils/lib/fhir/appointments';
 import { PRIVATE_EXTENSION_BASE_URL, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
@@ -13,12 +13,10 @@ import {
   GetProviderJournalResponse,
   JournalKind,
   JournalPatient,
-  JournalPhone,
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
-import { flattenQuestionnaireAnswers } from 'utils/lib/types/data/paperwork/paperwork.types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { getTrackingBoardVisitStatus } from '../../../shared/queueingUtils';
@@ -99,6 +97,7 @@ const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: 
     status,
     serviceCategory: category?.display ?? category?.code,
     reasonForVisit: getReasonForVisitAndAdditionalDetailsFromAppointment(appointment).reasonForVisit,
+    bookingPhone: bookingPhoneOf(appointment),
   };
 };
 
@@ -255,43 +254,12 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   };
 }
 
-const phoneDigits = (phone: string | undefined): string | undefined =>
-  phone?.replace(/\D/g, '').slice(-10) || undefined;
-
 /**
- * Decision 11-13: an account phone is labelled with the consent signer of the newest visit that phone
- * booked (the visit's created-by tag, "Patient (202) 555-1313" or "QR - Patient …"). Staff bookings name
- * no phone. Returns the phones each appointment labels.
+ * The phone that booked a visit in the patient portal: the created-by tag names it ("Patient (202) 555-1313",
+ * "QR - Patient …" for a walk-in). Staff and M2M bookings ("Staff …", "M2M Client …") name none.
  */
-export function phonesByBookingAppointment(
-  patients: JournalPatient[],
-  appointments: Appointment[]
-): Map<string, JournalPhone[]> {
-  const newestFirst = [...appointments].sort((a, b) => compareDates(a.start, b.start));
-  const result = new Map<string, JournalPhone[]>();
-  patients.forEach((patient) =>
-    patient.phones.forEach((phone) => {
-      const booking = newestFirst.find(
-        (appointment) =>
-          appointment.participant?.some((p) => p.actor?.reference === `Patient/${patient.patientId}`) &&
-          phoneDigits(
-            appointment.meta?.tag
-              ?.find((tag) => tag.system === CREATED_BY_SYSTEM)
-              ?.display?.match(/^(?:QR - )?Patient (.+)$/)?.[1]
-          ) === phoneDigits(phone.number)
-      );
-      if (booking?.id) result.set(booking.id, [...(result.get(booking.id) ?? []), phone]);
-    })
-  );
-  return result;
-}
-
-/** "Mei Chen (Parent)" from the intake consent page; the patient's own number (Self) stays unlabelled. */
-export function consentSignerLabel(questionnaireResponse: QuestionnaireResponse): string | undefined {
-  const answers = flattenQuestionnaireAnswers(questionnaireResponse.item ?? []);
-  const answer = (linkId: string): string | undefined =>
-    answers.find((item) => item.linkId === linkId)?.answer?.[0]?.valueString?.trim() || undefined;
-  const name = answer('full-name');
-  const relationship = answer('consent-form-signer-relationship');
-  return name && relationship && relationship !== 'Self' ? `${name} (${relationship})` : undefined;
-}
+export const bookingPhoneOf = (appointment: Appointment): string | undefined =>
+  appointment.meta?.tag
+    ?.find((tag) => tag.system === CREATED_BY_SYSTEM)
+    ?.display?.match(/^(?:QR - )?Patient (.+)$/)?.[1]
+    ?.trim() || undefined;

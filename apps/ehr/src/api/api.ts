@@ -203,12 +203,7 @@ import {
   GetProgressNoteConfigOutput,
   UpdateProgressNoteConfigInput,
 } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
-import {
-  GetJournalPhoneLabelsInput,
-  GetJournalPhoneLabelsResponse,
-  GetProviderJournalInput,
-  GetProviderJournalResponse,
-} from 'utils/lib/types/api/provider-journal.types';
+import { GetProviderJournalInput, GetProviderJournalResponse } from 'utils/lib/types/api/provider-journal.types';
 import {
   GetProviderNotificationsOutput,
   MarkProviderNotificationsReadInput,
@@ -1126,22 +1121,6 @@ export const getProviderJournal = async (
   try {
     const response = await oystehr.zambda.execute({
       id: 'get-provider-journal',
-      ...parameters,
-    });
-    return chooseJson(response);
-  } catch (error: unknown) {
-    console.log(error);
-    throw error;
-  }
-};
-
-export const getJournalPhoneLabels = async (
-  oystehr: Oystehr,
-  parameters: GetJournalPhoneLabelsInput
-): Promise<GetJournalPhoneLabelsResponse> => {
-  try {
-    const response = await oystehr.zambda.execute({
-      id: 'get-journal-phone-labels',
       ...parameters,
     });
     return chooseJson(response);
