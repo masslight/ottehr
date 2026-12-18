@@ -280,6 +280,8 @@ export const journalItemLink = (item: JournalItem): string => {
       if (appointmentId) return chart(chartUrl(appointmentId, 'review-and-sign'));
       return patientUrl ?? TASKS_URL;
     }
+    case 'erx':
+      return TASKS_URL;
   }
 };
 
