@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { JournalPage } from '../../src/features/journal/pages/JournalPage';
 
 const ME = '11111111-1111-4111-8111-111111111111';
+const OTHER = '22222222-2222-4222-8222-222222222222';
 
 const visit = (id: string): JournalVisit => ({
   appointmentId: `appt-${id}`,
@@ -60,7 +61,10 @@ vi.mock('../../src/features/journal/hooks/useProviderJournal', () => ({
 }));
 vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
   useJournalOwners: () => ({
-    owners: [{ practitionerId: ME, name: 'Ana Rivera' }],
+    owners: [
+      { practitionerId: ME, name: 'Ana Rivera' },
+      { practitionerId: OTHER, name: 'Ben Ito' },
+    ],
     myPractitionerId: ME,
     isLoading: false,
   }),
@@ -101,5 +105,26 @@ describe('summary bars while searching', () => {
 
     await userEvent.clear(search);
     full();
+  });
+});
+
+describe('the search text', () => {
+  it('is cleared when the journal changes to another person’s, so it doesn’t filter theirs', async () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <MemoryRouter>
+          <JournalPage />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+    const search = screen.getByRole('searchbox', { name: 'Search patients' });
+    await userEvent.type(search, 'alpha');
+    expect(screen.queryByText('Bob Beta')).toBeNull();
+
+    await userEvent.click(screen.getByRole('combobox'));
+    await userEvent.click(screen.getByRole('option', { name: 'Journal for: Ben Ito' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ben Ito');
+    expect(search).toHaveValue('');
+    expect(screen.getByText('Bob Beta')).toBeTruthy();
   });
 });

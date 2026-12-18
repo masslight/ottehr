@@ -177,6 +177,7 @@ export const JournalPage = (): ReactElement => {
 
   const changeOwner = (id: string): void => {
     setPickedOwnerId(id);
+    setQuery('');
     setSelectedKey(undefined);
     setShowMore(false);
     setShowAllRecent(false);
