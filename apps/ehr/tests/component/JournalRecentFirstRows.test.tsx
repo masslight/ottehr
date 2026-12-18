@@ -77,7 +77,7 @@ vi.mock('../../src/layout/PageContainer', () => ({
 vi.mock('../../src/features/chat/ChatModal', () => ({ default: () => null }));
 
 describe('a long Recent list', () => {
-  it('draws the first 50 rows, then "+ N more"', async () => {
+  it('draws the first 50 rows, then "+ N more", and search still finds every row', async () => {
     render(
       <ThemeProvider theme={createTheme()}>
         <MemoryRouter>
@@ -93,5 +93,9 @@ describe('a long Recent list', () => {
     expect(rows()).toBe(53);
     await userEvent.click(screen.getByRole('button', { name: 'Show less' }));
     expect(rows()).toBe(50);
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search patients' }), 'number53');
+    expect(screen.getByText('Patient Number53')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /more patients with to-dos/ })).toBeNull();
   });
 });
