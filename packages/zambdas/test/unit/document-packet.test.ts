@@ -551,7 +551,7 @@ describe('buildPacketForRecipient', () => {
     sourceType: 'visits' | 'medical-record' = 'visits'
   ): Promise<unknown> =>
     buildPacketForRecipient({
-      body: { sections: [{ ...body, subject, parts: [] }], pageCount: body.pageCount, parts: [] },
+      body: { sections: [{ ...body, subject, parts: [] }], pageCount: body.pageCount, parts: [], originals: [] },
       recipient: { faxNumber: '+12125551234' },
       coverSheet,
       sourceType,

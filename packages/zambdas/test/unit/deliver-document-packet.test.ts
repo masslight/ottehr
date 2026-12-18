@@ -15,6 +15,11 @@ vi.mock('../../src/shared/document-packet/build-document-packet', async (importO
   uploadDocumentPacket: (...args: unknown[]) => mockUploadDocumentPacket(...args),
 }));
 
+const mockUploadDocumentArchive = vi.fn();
+vi.mock('../../src/shared/document-packet/build-document-archive', () => ({
+  uploadDocumentArchive: (...args: unknown[]) => mockUploadDocumentArchive(...args),
+}));
+
 const mockSendFaxAttempt = vi.fn();
 vi.mock('../../src/shared/send-fax-attempt', () => ({
   sendFaxAttempt: (...args: unknown[]) => mockSendFaxAttempt(...args),
@@ -423,6 +428,127 @@ describe('deliverDocumentPacket', () => {
       foldersAfterSecondUpload,
     ]);
     expect(mockGetPatientFolders.mock.calls.map(([, patientId]) => patientId)).toEqual(['patient-1', 'patient-1']);
+  });
+});
+
+describe('deliverDocumentPacket for a Docs-table send (zip by email)', () => {
+  const zipPlan = (over: Record<string, unknown> = {}): any =>
+    plan({
+      sourceType: 'documents',
+      emailFormat: 'zip',
+      appointmentId: undefined,
+      encounterId: undefined,
+      sections: [
+        {
+          subject: { patientName: 'Black, Oliver', patientId: 'patient-1' },
+          bytes: new Uint8Array([1]),
+          pageCount: 3,
+          parts: [{ title: 'Visit Note.pdf' }, { title: 'PhotoID.png' }],
+          originals: [
+            { title: 'Visit Note.pdf', bytes: new Uint8Array([1]) },
+            { title: 'PhotoID.png', bytes: new Uint8Array([2]) },
+          ],
+        },
+      ],
+      ...over,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBuildPacketForRecipient.mockResolvedValue({ bytes: new Uint8Array([9]), pageCount: 4 });
+    mockUploadDocumentPacket.mockResolvedValue({
+      pdfInfo: { title: 'FaxPacket.pdf', uploadURL: 'https://z3/fax.pdf' },
+      documentReference: { id: 'docref-pdf' },
+      pageCount: 4,
+    });
+    mockUploadDocumentArchive.mockResolvedValue({
+      pdfInfo: { title: 'Documents.zip', uploadURL: 'https://z3/documents.zip' },
+      documentReference: { id: 'docref-zip' },
+    });
+    mockSendFaxAttempt.mockResolvedValue(undefined);
+    mockSendDocumentLinkEmailAttempt.mockResolvedValue(undefined);
+    mockGetPatientFolders.mockResolvedValue([]);
+  });
+
+  it('uploads one archive for every email recipient and builds no PDF for them', async () => {
+    const results = await deliverDocumentPacket(
+      deliverArgs([{ email: 'a@example.com' }, { email: 'b@example.com' }], { plan: zipPlan() })
+    );
+
+    expect(results.map((result) => result.status)).toEqual(['sent', 'sent']);
+    expect(mockBuildPacketForRecipient).not.toHaveBeenCalled();
+    expect(mockUploadDocumentPacket).not.toHaveBeenCalled();
+    expect(mockUploadDocumentArchive).toHaveBeenCalledTimes(1);
+    expect(mockUploadDocumentArchive).toHaveBeenCalledWith(
+      expect.objectContaining({ originals: zipPlan().sections[0].originals, patientId: 'patient-1' })
+    );
+    expect(mockSendDocumentLinkEmailAttempt.mock.calls.map(([input]) => input)).toEqual([
+      expect.objectContaining({
+        email: 'a@example.com',
+        documentReferenceId: 'docref-zip',
+        packetFormat: 'zip',
+        packetPageCount: undefined,
+        packetParts: ['Visit Note.pdf', 'PhotoID.png'],
+      }),
+      expect.objectContaining({ email: 'b@example.com', documentReferenceId: 'docref-zip', packetFormat: 'zip' }),
+    ]);
+  });
+
+  it('still faxes the merged PDF with a cover sheet when the send also has email recipients', async () => {
+    const results = await deliverDocumentPacket(
+      deliverArgs([{ faxNumber: '+12125551111' }, { email: 'a@example.com' }], { plan: zipPlan() })
+    );
+
+    expect(results.map((result) => result.status)).toEqual(['sent', 'sent']);
+    expect(mockBuildPacketForRecipient).toHaveBeenCalledTimes(1);
+    expect(mockBuildPacketForRecipient).toHaveBeenCalledWith(
+      expect.objectContaining({ recipient: { faxNumber: '+12125551111' } })
+    );
+    expect(mockSendFaxAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ documentReferenceId: 'docref-pdf', media: 'https://z3/fax.pdf', packetPageCount: 4 }),
+      expect.anything()
+    );
+    // The archive is uploaded after the fax packet, so it is filed against the folders that upload left behind.
+    expect(mockGetPatientFolders).toHaveBeenCalledTimes(1);
+    expect(mockSendDocumentLinkEmailAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ documentReferenceId: 'docref-zip', packetFormat: 'zip' })
+    );
+  });
+
+  it('fails every email recipient once when the archive cannot be uploaded, and still faxes', async () => {
+    mockUploadDocumentArchive.mockRejectedValue(new Error('z3 down'));
+
+    const results = await deliverDocumentPacket(
+      deliverArgs([{ email: 'a@example.com' }, { faxNumber: '+12125551111' }, { email: 'b@example.com' }], {
+        plan: zipPlan(),
+      })
+    );
+
+    expect(results.map((result) => result.status)).toEqual(['failed', 'sent', 'failed']);
+    expect(mockUploadDocumentArchive).toHaveBeenCalledTimes(1);
+    expect(mockSendDocumentLinkEmailAttempt).not.toHaveBeenCalled();
+  });
+
+  it('holds only a fax to the page limit, not an archive', async () => {
+    const longPlan = zipPlan({ sections: [{ ...zipPlan().sections[0], pageCount: DOCUMENT_PACKET_MAX_PAGES }] });
+
+    await expect(deliverDocumentPacket(deliverArgs([{ email: 'a@example.com' }], { plan: longPlan }))).resolves.toEqual(
+      [expect.objectContaining({ status: 'sent' })]
+    );
+    await expect(
+      deliverDocumentPacket(deliverArgs([{ faxNumber: '+12125551111' }], { plan: longPlan }))
+    ).rejects.toThrow(`Document packet is ${DOCUMENT_PACKET_MAX_PAGES + 1} pages`);
+  });
+
+  it('keeps emailing the merged PDF for sends that are not from the Docs table', async () => {
+    await deliverDocumentPacket(
+      deliverArgs([{ email: 'a@example.com' }], { plan: zipPlan({ emailFormat: undefined }) })
+    );
+
+    expect(mockUploadDocumentArchive).not.toHaveBeenCalled();
+    expect(mockSendDocumentLinkEmailAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({ documentReferenceId: 'docref-pdf', packetFormat: undefined })
+    );
   });
 });
 

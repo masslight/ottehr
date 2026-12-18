@@ -5,6 +5,7 @@ import {
   ActionLogLinkOpen,
   ActionLogStatus,
   OutboundDeliveryAttemptData,
+  OutboundDeliveryPacketFormat,
 } from '../types/api/action-logs.types';
 import {
   OUTBOUND_DELIVERY_INPUT_CODES,
@@ -66,6 +67,7 @@ export function makeOutboundDeliveryAttempt(data: OutboundDeliveryAttemptData): 
         : []),
       // One entry per document so the packet composition stays readable without a delimiter convention.
       ...(data.packetParts ?? []).map((part) => input(OUTBOUND_DELIVERY_INPUT_CODES.packetParts, part)),
+      ...(data.packetFormat ? [input(OUTBOUND_DELIVERY_INPUT_CODES.packetFormat, data.packetFormat)] : []),
       ...(data.documentReferenceId
         ? [
             input(
@@ -160,6 +162,7 @@ export const isDocumentLinkAttempt = (task: Task): boolean =>
 export interface OutboundDeliveryPacketSnapshot {
   pageCount?: number;
   parts: string[];
+  format?: OutboundDeliveryPacketFormat;
 }
 
 export function getOutboundDeliveryPacketSnapshot(task: Task): OutboundDeliveryPacketSnapshot {
@@ -170,6 +173,9 @@ export function getOutboundDeliveryPacketSnapshot(task: Task): OutboundDeliveryP
     parts: getOutboundDeliveryInputs(task, OUTBOUND_DELIVERY_INPUT_CODES.packetParts).flatMap((entry) =>
       entry.valueString ? [entry.valueString] : []
     ),
+    ...(getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.packetFormat)?.valueString === 'zip'
+      ? { format: 'zip' as const }
+      : {}),
   };
 }
 

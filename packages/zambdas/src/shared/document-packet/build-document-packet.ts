@@ -37,6 +37,14 @@ export interface DocumentPacketSection {
   bytes: Uint8Array;
   pageCount: number;
   parts: DocumentPacketPart[];
+  originals?: DocumentPacketOriginal[];
+}
+
+export interface DocumentPacketOriginal {
+  title: string;
+  contentType?: string;
+  z3Url?: string;
+  bytes: Uint8Array;
 }
 
 /**
@@ -51,6 +59,8 @@ export interface DocumentPacketBody {
   /** Document pages across every section; cover sheets are added per recipient. */
   pageCount: number;
   parts: DocumentPacketPart[];
+  /** Every section's kept source files, in packet order; empty unless the sections were built to keep them. */
+  originals: DocumentPacketOriginal[];
 }
 
 /**
@@ -93,11 +103,14 @@ export async function buildDocumentPacketSection(args: {
   parts: DocumentPacketPart[];
   /** Defaults to a budget covering this section alone; pass one in to span a multi-section packet. */
   budget?: DocumentPacketByteBudget;
+  /** Also return the downloaded source files unchanged (see `DocumentPacketSection.originals`). */
+  keepOriginals?: boolean;
 }): Promise<DocumentPacketSection> {
-  const { token, subject, parts } = args;
+  const { token, subject, parts, keepOriginals } = args;
   const budget = args.budget ?? createDocumentPacketByteBudget('visit');
+  const originals: DocumentPacketOriginal[] = [];
 
-  const partBytes = await mapWithConcurrency(parts, PART_DOWNLOAD_CONCURRENCY, async (part) => {
+  const partBytes = await mapWithConcurrency(parts, PART_DOWNLOAD_CONCURRENCY, async (part, index) => {
     let raw: Uint8Array;
     try {
       raw = part.bytes ?? (await downloadPart(part, token));
@@ -112,6 +125,9 @@ export async function buildDocumentPacketSection(args: {
 
     // Counted before rendering so an oversized selection stops downloading the rest.
     budget.consume(raw.length);
+    if (keepOriginals) {
+      originals[index] = { title: part.title, contentType: part.contentType, z3Url: part.z3Url, bytes: raw };
+    }
 
     try {
       return await normalizeFileToPdf(raw, part.contentType ?? (part.z3Url ? getMimeType(part.z3Url) : undefined));
@@ -140,7 +156,7 @@ export async function buildDocumentPacketSection(args: {
     });
   }
   const { bytes, pageCount } = merged;
-  return { subject, bytes, pageCount, parts };
+  return { subject, bytes, pageCount, parts, ...(keepOriginals ? { originals } : {}) };
 }
 
 const downloadPart = async (part: DocumentPacketPart, token: string): Promise<Uint8Array> => {
@@ -168,6 +184,7 @@ export const toDocumentPacketBody = (sections: DocumentPacketSection[]): Documen
   sections,
   pageCount: sections.reduce((total, section) => total + section.pageCount, 0),
   parts: sections.flatMap((section) => section.parts),
+  originals: sections.flatMap((section) => section.originals ?? []),
 });
 
 export const interleaveDocumentPacketSections = (
@@ -188,6 +205,8 @@ export const documentPacketLimitGuidance = (sourceType: DocumentPacketSource['ty
       return 'Select fewer visits and try again.';
     case 'medical-record':
       return 'Fax the needed documents individually instead.';
+    case 'documents':
+      return 'Select fewer documents and try again.';
     case 'document':
       return 'Reduce the document below the fax limit before trying again.';
     case 'referral':

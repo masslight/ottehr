@@ -47,6 +47,8 @@ export const PACKET_PROGRESS_NOTE_INCLUDED_HINT = 'Included in Visit/Progress No
 export const DOCUMENT_PACKET_MAX_RECIPIENTS = 5;
 /** Visits a single patient-record fax may carry; each one adds its own cover sheet and documents. */
 export const DOCUMENT_PACKET_MAX_VISITS = 10;
+/** Documents a single Docs-table send may carry, before the byte and page limits apply. */
+export const DOCUMENT_PACKET_MAX_DOCUMENTS = 25;
 export const DOCUMENT_PACKET_MAX_PAGES = 100;
 export const DOCUMENT_PACKET_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -114,7 +116,10 @@ export const formatRecipientName = (
  * - `visit`: the encounter header's "Send Documents", which sends one visit's package.
  * - `visits`: "Send Patient Docs" on the patient record; each visit gets its own cover sheet.
  * - `medical-record`: the Medical Record menu, i.e. every document on file for the patient.
- * - `document`: a single row of the patient's Docs table.
+ * - `documents`: rows chosen in the patient's Docs table (one or several). Fax recipients get one merged
+ *   PDF behind a cover sheet; email recipients get a zip of the original files.
+ * - `document`: a single row of the patient's Docs table. Superseded by `documents`; still accepted so Tasks
+ *   queued before `documents` existed can run.
  */
 export const DocumentPacketSourceSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('visit'), appointmentId: z.string().uuid() }),
@@ -133,6 +138,15 @@ export const DocumentPacketSourceSchema = z.discriminatedUnion('type', [
     type: z.literal('medical-record'),
     patientId: z.string().uuid(),
     dateRange: MedicalRecordDateRangeSchema,
+  }),
+  z.object({
+    type: z.literal('documents'),
+    patientId: z.string().uuid(),
+    documentReferenceIds: z
+      .array(z.string().uuid())
+      .min(1)
+      .max(DOCUMENT_PACKET_MAX_DOCUMENTS)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'Each document can only be selected once' }),
   }),
   z.object({ type: z.literal('document'), patientId: z.string().uuid(), documentReferenceId: z.string().uuid() }),
   z.object({ type: z.literal('referral'), referralId: z.string().uuid() }),

@@ -26,10 +26,10 @@ import {
   DocumentPacketSection,
 } from './build-document-packet';
 import {
-  collectDocumentParts,
+  collectDocumentsParts,
   collectMedicalRecordParts,
   collectReferralDocumentParts,
-  getPacketSourceDocument,
+  getPacketSourceDocuments,
 } from './collect-patient-documents';
 import { collectVisitPacketParts, DocumentPacketPart } from './collect-visit-documents';
 import { resolvePatientDisplayId, resolveVisitTypeLabel } from './deliver-document-packet';
@@ -56,7 +56,15 @@ export interface DocumentPacketPlan {
   /** `ServiceRequest/<id>` for a referral packet, recorded on each delivery attempt as `Task.basedOn`. */
   basedOnReference?: string;
   basedOnVersionId?: string;
+  /**
+   * How email recipients receive the documents. `pdf` (the default): the same merged packet a fax carries,
+   * behind its own cover sheet. `zip`: an archive of the original files, used for Docs-table sends; its
+   * sections are built with `keepOriginals` so the archive needs no second download.
+   */
+  emailFormat?: DocumentPacketEmailFormat;
 }
+
+export type DocumentPacketEmailFormat = 'pdf' | 'zip';
 
 /**
  * Turns a requested source into the sections that make up the packet. Each visit becomes its own
@@ -97,12 +105,21 @@ export const resolveDocumentPacketPlan = async (args: {
         visitTypeLabel: 'Medical Record',
         collect: () => collectMedicalRecordParts(oystehr, source.patientId, source.dateRange),
       });
-    case 'document':
-      return resolveDocument({
+    case 'documents':
+      return resolveDocuments({
         oystehr,
         token,
+        sourceType: source.type,
         patientId: source.patientId,
-        documentReferenceId: source.documentReferenceId,
+        documentReferenceIds: source.documentReferenceIds,
+      });
+    case 'document':
+      return resolveDocuments({
+        oystehr,
+        token,
+        sourceType: source.type,
+        patientId: source.patientId,
+        documentReferenceIds: [source.documentReferenceId],
       });
     case 'referral':
       return resolveReferral({ oystehr, token, secrets, referralId: source.referralId });
@@ -285,7 +302,7 @@ const resolveVisits = async (args: {
 const resolvePatientDocuments = async (args: {
   oystehr: Oystehr;
   token: string;
-  sourceType: Extract<DocumentPacketSource['type'], 'medical-record' | 'document'>;
+  sourceType: Extract<DocumentPacketSource['type'], 'medical-record'>;
   patientId: string;
   visitTypeLabel?: string;
   collect: () => Promise<Awaited<ReturnType<typeof collectMedicalRecordParts>>>;
@@ -321,32 +338,56 @@ const resolvePatientDocuments = async (args: {
   };
 };
 
-/** A document filed on a visit is filed with that visit, and its office is who the recipient contacts. */
-const resolveDocument = async (args: {
+/**
+ * Documents chosen in the Docs table, sent as one section behind one cover sheet. When every document
+ * belongs to the same visit the packet is filed with that visit, and its office is who the recipient
+ * contacts; a selection spanning visits (or including a visit-less document) is filed on the patient.
+ * Email recipients get the original files as an archive, so the downloaded files are kept.
+ */
+const resolveDocuments = async (args: {
   oystehr: Oystehr;
   token: string;
+  sourceType: Extract<DocumentPacketSource['type'], 'documents' | 'document'>;
   patientId: string;
-  documentReferenceId: string;
+  documentReferenceIds: string[];
 }): Promise<DocumentPacketPlan> => {
-  const { oystehr, token, patientId, documentReferenceId } = args;
+  const { oystehr, token, sourceType, patientId, documentReferenceIds } = args;
 
-  const document = await getPacketSourceDocument(oystehr, patientId, documentReferenceId);
-  const [plan, visit] = await Promise.all([
-    resolvePatientDocuments({
-      oystehr,
-      token,
-      sourceType: 'document',
-      patientId,
-      collect: async () => collectDocumentParts(document),
-    }),
-    getDocumentVisit(oystehr, document),
+  const documents = await getPacketSourceDocuments(oystehr, patientId, documentReferenceIds);
+  const parts = collectDocumentsParts(documents);
+  const [patient, listResources, visit] = await Promise.all([
+    oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }),
+    getPatientFolders(oystehr, patientId),
+    getSharedDocumentVisit(oystehr, documents),
   ]);
+
+  const subject: PacketCoverSheetSubject = {
+    patientName: getFullestAvailableName(patient, true) ?? '',
+    patientId: resolvePatientDisplayId(patient),
+  };
+  const plan: DocumentPacketPlan = {
+    sourceType,
+    patient,
+    sections: parts.length
+      ? [
+          await buildDocumentPacketSection({
+            token,
+            subject,
+            parts,
+            budget: createDocumentPacketByteBudget(sourceType),
+            keepOriginals: true,
+          }),
+        ]
+      : [],
+    listResources,
+    emailFormat: 'zip',
+  };
   if (!visit || visit.patient?.id !== patientId) return plan;
 
   return {
     ...plan,
     appointmentId: visit.appointment.id,
-    encounterId: getDocumentEncounterId(document) ?? visit.encounter.id,
+    encounterId: getSharedValue(documents.map(getDocumentEncounterId)) ?? visit.encounter.id,
     location: visit.location,
     timezone: visit.timezone,
   };
@@ -355,15 +396,35 @@ const resolveDocument = async (args: {
 const getDocumentEncounterId = (document: DocumentReference): string | undefined =>
   getIdFromReference(document.context?.encounter?.[0]?.reference, 'Encounter');
 
-/** EHR uploads name only the encounter; intake documents name only the Appointment, in `context.related`. */
-const getDocumentVisit = async (
+/** The one value every entry has, or undefined when any entry lacks it or two differ. */
+const getSharedValue = (values: (string | undefined)[]): string | undefined => {
+  const [first] = values;
+  return first !== undefined && values.every((value) => value === first) ? first : undefined;
+};
+
+/**
+ * The visit all the documents belong to, if they share one. EHR uploads name only the encounter; intake
+ * documents name only the Appointment, in `context.related`. Each encounter is looked up once.
+ */
+const getSharedDocumentVisit = async (
   oystehr: Oystehr,
-  document: DocumentReference
+  documents: DocumentReference[]
 ): Promise<FullAppointmentResourcePackage | undefined> => {
-  const encounterId = getDocumentEncounterId(document);
-  const appointmentId =
-    document.context?.related?.map((related) => getIdFromReference(related.reference, 'Appointment')).find(Boolean) ??
-    (encounterId ? await getEncounterAppointmentId(oystehr, encounterId) : undefined);
+  const encounterAppointments = new Map<string, Promise<string | undefined>>();
+  const appointmentIdOf = (document: DocumentReference): Promise<string | undefined> => {
+    const related = document.context?.related
+      ?.map((reference) => getIdFromReference(reference.reference, 'Appointment'))
+      .find(Boolean);
+    if (related) return Promise.resolve(related);
+    const encounterId = getDocumentEncounterId(document);
+    if (!encounterId) return Promise.resolve(undefined);
+    if (!encounterAppointments.has(encounterId)) {
+      encounterAppointments.set(encounterId, getEncounterAppointmentId(oystehr, encounterId));
+    }
+    return encounterAppointments.get(encounterId)!;
+  };
+
+  const appointmentId = getSharedValue(await Promise.all(documents.map(appointmentIdOf)));
   return appointmentId ? getAppointmentAndRelatedResources(oystehr, appointmentId, true) : undefined;
 };
 

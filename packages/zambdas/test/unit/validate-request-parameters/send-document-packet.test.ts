@@ -1,4 +1,4 @@
-import { DOCUMENT_PACKET_MAX_VISITS } from 'utils/lib/types/api/document-packet.types';
+import { DOCUMENT_PACKET_MAX_DOCUMENTS, DOCUMENT_PACKET_MAX_VISITS } from 'utils/lib/types/api/document-packet.types';
 import { describe, expect, test } from 'vitest';
 import { validateRequestParameters } from '../../../src/ehr/send-document-packet/validateRequestParameters';
 import { createMockSecrets, createMockZambdaInput } from './helpers';
@@ -36,6 +36,7 @@ describe('send-document-packet - validateRequestParameters', () => {
         dateRange: { from: '2026-01-01T00:00:00.000-05:00', to: '2026-10-12T23:59:59.999-04:00' },
       },
       { type: 'document', patientId: PATIENT_ID, documentReferenceId: DOCUMENT_ID },
+      { type: 'documents', patientId: PATIENT_ID, documentReferenceIds: [DOCUMENT_ID, APPOINTMENT_ID] },
     ];
 
     sources.forEach((source) => {
@@ -49,6 +50,26 @@ describe('send-document-packet - validateRequestParameters', () => {
         createMockZambdaInput(body({ source: { type: 'medical-record', patientId: PATIENT_ID } }), { secrets })
       )
     ).toThrow(/source\.dateRange/);
+  });
+
+  test('limits a documents source to at least one distinct document and at most the cap', () => {
+    const documents = (documentReferenceIds: string[]): Record<string, unknown> =>
+      body({ source: { type: 'documents', patientId: PATIENT_ID, documentReferenceIds } });
+    const ids = Array.from(
+      { length: DOCUMENT_PACKET_MAX_DOCUMENTS + 1 },
+      (_, index) => `750e8400-e29b-41d4-a716-${String(index).padStart(12, '0')}`
+    );
+
+    expect(() => validateRequestParameters(createMockZambdaInput(documents([]), { secrets }))).toThrow();
+    expect(() =>
+      validateRequestParameters(createMockZambdaInput(documents([DOCUMENT_ID, DOCUMENT_ID]), { secrets }))
+    ).toThrow(/Each document can only be selected once/);
+    expect(() => validateRequestParameters(createMockZambdaInput(documents(ids), { secrets }))).toThrow();
+    expect(
+      validateRequestParameters(
+        createMockZambdaInput(documents(ids.slice(0, DOCUMENT_PACKET_MAX_DOCUMENTS)), { secrets })
+      ).source
+    ).toMatchObject({ type: 'documents' });
   });
 
   test('normalises the legacy appointmentId request shape to a visit source', () => {

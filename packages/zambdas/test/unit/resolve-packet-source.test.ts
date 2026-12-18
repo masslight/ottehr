@@ -465,6 +465,141 @@ describe('resolveDocumentPacketPlan', () => {
     );
   });
 
+  describe('for documents chosen in the Docs table', () => {
+    const documents = (ids: string[]): any => ({ type: 'documents', patientId: PATIENT_ID, documentReferenceIds: ids });
+
+    it('sends them oldest first in one section behind one cover sheet, keeping the files for an emailed zip', async () => {
+      documentsById = {
+        'doc-3': docRef('doc-3', 'https://z3.example/c.pdf'),
+        'doc-1': docRef('doc-1', 'https://z3.example/a.png', {
+          content: [{ attachment: { url: 'https://z3.example/a.png', contentType: 'image/png' } }],
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf'),
+      };
+
+      const plan = await resolve(documents(['doc-3', 'doc-1', 'doc-2']));
+
+      expect(plan.sourceType).toBe('documents');
+      expect(plan.emailFormat).toBe('zip');
+      expect(plan.sections).toHaveLength(1);
+      expect(plan.sections[0].subject.visitTypeLabel).toBeUndefined();
+      const [{ parts, keepOriginals }] = mockBuildDocumentPacketSection.mock.calls[0];
+      expect(parts.map((part: any) => part.z3Url)).toEqual([
+        'https://z3.example/a.png',
+        'https://z3.example/b.pdf',
+        'https://z3.example/c.pdf',
+      ]);
+      expect(parts[0].contentType).toBe('image/png');
+      expect(keepOriginals).toBe(true);
+    });
+
+    it('keeps the requested order for documents of the same date', async () => {
+      documentsById = {
+        'doc-a': docRef('doc-a', 'https://z3.example/a.pdf', { date: '2026-05-01T00:00:00.000Z' }),
+        'doc-b': docRef('doc-b', 'https://z3.example/b.pdf', { date: '2026-05-01T00:00:00.000Z' }),
+      };
+
+      await resolve(documents(['doc-b', 'doc-a']));
+
+      expect(mockBuildDocumentPacketSection.mock.calls[0][0].parts.map((part: any) => part.z3Url)).toEqual([
+        'https://z3.example/b.pdf',
+        'https://z3.example/a.pdf',
+      ]);
+    });
+
+    it('files the packet with the visit every document belongs to', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf', {
+          context: { related: [{ reference: 'Appointment/appointment-1' }] },
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf', {
+          context: { encounter: [{ reference: 'Encounter/encounter-appointment-1' }] },
+        }),
+      };
+      encounterSearchResults = [
+        {
+          resourceType: 'Encounter',
+          id: 'encounter-appointment-1',
+          status: 'finished',
+          class: { code: 'ACUTE' },
+          appointment: [{ reference: 'Appointment/appointment-1' }],
+        },
+      ];
+
+      const plan = await resolve(documents(['doc-1', 'doc-2']));
+
+      expect(mockGetAppointmentAndRelatedResources).toHaveBeenCalledTimes(1);
+      expect(plan.appointmentId).toBe('appointment-1');
+      // The documents name different encounters (one names none), so the visit's own encounter is used.
+      expect(plan.encounterId).toBe('encounter-appointment-1');
+      expect(plan.location).toEqual({ resourceType: 'Location', id: 'location-1' });
+    });
+
+    it('files the packet on the patient when the documents span visits', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf', {
+          context: { related: [{ reference: 'Appointment/appointment-1' }] },
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf', {
+          context: { related: [{ reference: 'Appointment/appointment-2' }] },
+        }),
+      };
+
+      const plan = await resolve(documents(['doc-1', 'doc-2']));
+
+      expect(mockGetAppointmentAndRelatedResources).not.toHaveBeenCalled();
+      expect(plan.appointmentId).toBeUndefined();
+      expect(plan.encounterId).toBeUndefined();
+    });
+
+    it('files the packet on the patient when one document has no visit', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf', {
+          context: { related: [{ reference: 'Appointment/appointment-1' }] },
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf'),
+      };
+
+      const plan = await resolve(documents(['doc-1', 'doc-2']));
+
+      expect(plan.appointmentId).toBeUndefined();
+    });
+
+    it("refuses the whole send when any document is another patient's", async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf'),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf', { subject: { reference: 'Patient/someone-else' } }),
+      };
+
+      await expect(resolve(documents(['doc-1', 'doc-2']))).rejects.toEqual(
+        expect.objectContaining({ message: expect.stringContaining('does not belong to this patient') })
+      );
+      expect(mockBuildDocumentPacketSection).not.toHaveBeenCalled();
+    });
+
+    it('refuses a prior fax packet among the chosen documents', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf'),
+        'doc-2': docRef('doc-2', 'https://z3.example/prior.pdf', { type: { coding: [{ code: FAX_PACKET_CODE }] } }),
+      };
+
+      await expect(resolve(documents(['doc-1', 'doc-2']))).rejects.toEqual(
+        expect.objectContaining({ message: expect.stringContaining('cannot be used as packet source documents') })
+      );
+    });
+
+    it('leaves out files a fax cannot carry', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf'),
+        'doc-2': docRef('doc-2', 'https://z3.example/archive.zip'),
+      };
+
+      await resolve(documents(['doc-1', 'doc-2']));
+
+      expect(mockBuildDocumentPacketSection.mock.calls[0][0].parts).toHaveLength(1);
+    });
+  });
+
   it('produces no sections when the patient has nothing faxable', async () => {
     searchResults = [docRef('doc-1', 'https://z3.example/medical_record.zip')];
 

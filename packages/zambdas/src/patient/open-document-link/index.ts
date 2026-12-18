@@ -210,6 +210,7 @@ async function resendDocumentLink(
     documentReferenceId,
     packetPageCount: packet.pageCount,
     packetParts: packet.parts,
+    packetFormat: packet.format,
     organizationId,
     contactPhone: getLocationContactPhone(location),
     senderDisplay: getOutboundDeliveryInput(task, OUTBOUND_DELIVERY_INPUT_CODES.senderDisplay)?.valueString,

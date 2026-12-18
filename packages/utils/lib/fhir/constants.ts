@@ -1374,6 +1374,8 @@ export const OUTBOUND_DELIVERY_INPUT_CODES = {
   senderOrganization: 'sender-organization',
   packetPageCount: 'fax-packet-page-count',
   packetParts: 'fax-packet-parts',
+  /** `zip` when an emailed link opens an archive of the original files; absent for the merged PDF packet. */
+  packetFormat: 'packet-format',
   basedOnVersion: 'based-on-version',
 } as const;
 export const OUTBOUND_DELIVERY_OUTPUT_SYSTEM = ottehrCodeSystemUrl('outbound-delivery-output');

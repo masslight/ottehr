@@ -9,6 +9,7 @@ import { getAddressString, getCoding, getNPI, getOrganizationFaxNumber } from 'u
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { standardizePhoneNumber } from 'utils/lib/helpers/helpers';
 import { Secrets } from 'utils/lib/secrets';
+import { OutboundDeliveryPacketFormat } from 'utils/lib/types/api/action-logs.types';
 import {
   DOCUMENT_PACKET_MAX_PAGES,
   DocumentPacketRecipient,
@@ -24,6 +25,7 @@ import { PacketCoverSheetData } from '../pdf/types';
 import { FullAppointmentResourcePackage } from '../pdf/visit-details-pdf/types';
 import { markReferralSent } from '../referrals/mark-referral-sent';
 import { sendFaxAttempt } from '../send-fax-attempt';
+import { uploadDocumentArchive } from './build-document-archive';
 import {
   buildPacketForRecipient,
   documentPacketLimitGuidance,
@@ -36,10 +38,23 @@ import { DocumentPacketPlan } from './resolve-packet-source';
 export const DEFAULT_TIMEZONE = 'America/New_York';
 const DEFAULT_VISIT_TYPE_LABEL = 'Visit';
 
+/** What a recipient is sent once it is stored: a PDF packet (with its page count) or a zip archive. */
+interface UploadedDocumentPacket {
+  pdfInfo: { title: string; uploadURL: string };
+  documentReference: { id?: string };
+  pageCount?: number;
+}
+
+/** Marks an email recipient of a zip send, who shares the one archive instead of getting a PDF of their own. */
+const ARCHIVE = 'archive' as const;
+
 /**
  * Builds the packet body once and sends it to every recipient. One recipient's failure never blocks the
  * others, except a packet over the size limit, which fails the whole send before anything is uploaded or
  * sent; the raw cause is logged/captured server-side while the returned result only carries sent/failed.
+ *
+ * When the plan's `emailFormat` is `zip`, email recipients get one shared archive of the original files
+ * (uploaded once, on the first of them) and no cover sheet; fax recipients still get the merged PDF.
  */
 export const deliverDocumentPacket = async (args: {
   oystehr: Oystehr;
@@ -63,10 +78,13 @@ export const deliverDocumentPacket = async (args: {
     throw new Error('No documents could be collected for the document packet. Nothing was sent.');
   }
   const body = toDocumentPacketBody(plan.sections);
+  const getsArchive = (recipient: DocumentPacketRecipient): boolean =>
+    plan.emailFormat === 'zip' && isEmailRecipient(recipient);
   // Each section requires at least one cover page. Reject a body that cannot possibly fit before
-  // repeating cover rendering and full-packet merging for every recipient.
+  // repeating cover rendering and full-packet merging for every recipient. The page limit belongs to the
+  // PDF, so a send whose recipients all get the archive is not held to it.
   const projectedPageCount = body.pageCount + body.sections.length;
-  if (projectedPageCount > DOCUMENT_PACKET_MAX_PAGES) {
+  if (recipients.some((recipient) => !getsArchive(recipient)) && projectedPageCount > DOCUMENT_PACKET_MAX_PAGES) {
     throw new Error(
       `Document packet is ${projectedPageCount} pages, which exceeds the ${DOCUMENT_PACKET_MAX_PAGES} page limit. ` +
         documentPacketLimitGuidance(plan.sourceType)
@@ -84,8 +102,12 @@ export const deliverDocumentPacket = async (args: {
     timezone,
   });
 
-  const packets: (Awaited<ReturnType<typeof buildPacketForRecipient>> | undefined)[] = [];
+  const packets: (Awaited<ReturnType<typeof buildPacketForRecipient>> | typeof ARCHIVE | undefined)[] = [];
   for (const recipient of recipients) {
+    if (getsArchive(recipient)) {
+      packets.push(ARCHIVE);
+      continue;
+    }
     try {
       packets.push(await buildPacketForRecipient({ body, recipient, coverSheet, sourceType: plan.sourceType }));
     } catch (error) {
@@ -98,6 +120,8 @@ export const deliverDocumentPacket = async (args: {
 
   const results: DocumentPacketRecipientResult[] = [];
   let uploadAttempted = false;
+  // Shared by every archive recipient, so a failed upload fails each of them without being retried per recipient.
+  let archiveUpload: Promise<UploadedDocumentPacket> | undefined;
   for (const [index, recipient] of recipients.entries()) {
     const base: DocumentPacketRecipientResult = {
       name: formatRecipientName(recipient),
@@ -113,19 +137,38 @@ export const deliverDocumentPacket = async (args: {
       continue;
     }
     try {
-      // Each upload patches the folder List, so later uploads must start from its current entries.
-      const listResources = uploadAttempted ? await getPatientFolders(oystehr, patientId) : plan.listResources;
-      uploadAttempted = true;
-      const uploaded = await uploadDocumentPacket({
-        oystehr,
-        token,
-        secrets,
-        packet,
-        patientId,
-        appointmentId,
-        encounterId,
-        listResources,
-      });
+      let uploaded: UploadedDocumentPacket;
+      if (packet === ARCHIVE) {
+        if (!archiveUpload) {
+          // Each upload patches the folder List, so later uploads must start from its current entries.
+          const listResources = uploadAttempted ? await getPatientFolders(oystehr, patientId) : plan.listResources;
+          uploadAttempted = true;
+          archiveUpload = uploadDocumentArchive({
+            oystehr,
+            token,
+            secrets,
+            originals: body.originals,
+            patientId,
+            appointmentId,
+            encounterId,
+            listResources,
+          });
+        }
+        uploaded = await archiveUpload;
+      } else {
+        const listResources = uploadAttempted ? await getPatientFolders(oystehr, patientId) : plan.listResources;
+        uploadAttempted = true;
+        uploaded = await uploadDocumentPacket({
+          oystehr,
+          token,
+          secrets,
+          packet,
+          patientId,
+          appointmentId,
+          encounterId,
+          listResources,
+        });
+      }
 
       await sendPacketToRecipient({
         oystehr,
@@ -133,6 +176,7 @@ export const deliverDocumentPacket = async (args: {
         recipient,
         uploaded,
         partTitles: body.parts.map((part) => part.title),
+        packetFormat: packet === ARCHIVE ? 'zip' : undefined,
         plan,
         senderPractitioner,
         senderUserId,
@@ -159,8 +203,9 @@ const sendPacketToRecipient = async (args: {
   oystehr: Oystehr;
   secrets: Secrets | null;
   recipient: DocumentPacketRecipient;
-  uploaded: Awaited<ReturnType<typeof uploadDocumentPacket>>;
+  uploaded: UploadedDocumentPacket;
   partTitles: string[];
+  packetFormat?: OutboundDeliveryPacketFormat;
   plan: DocumentPacketPlan;
   senderPractitioner: Practitioner;
   senderUserId: string;
@@ -185,6 +230,7 @@ const sendPacketToRecipient = async (args: {
   if (isEmailRecipient(recipient)) {
     await sendDocumentLinkEmailAttempt({
       ...attempt,
+      packetFormat: args.packetFormat,
       oystehr,
       secrets,
       email: recipient.email,

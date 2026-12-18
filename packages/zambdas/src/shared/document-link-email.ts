@@ -6,7 +6,7 @@ import { escapeHtml, formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers'
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { GenericOutreachTemplateData, SENDGRID_CONFIG } from 'utils/lib/ottehr-config/sendgrid';
 import { Secrets } from 'utils/lib/secrets';
-import { OutboundDeliveryAttemptData } from 'utils/lib/types/api/action-logs.types';
+import { OutboundDeliveryAttemptData, OutboundDeliveryPacketFormat } from 'utils/lib/types/api/action-logs.types';
 import { DOCUMENT_LINK_TTL_MINUTES } from 'utils/lib/types/api/document-link.types';
 import { EmailSendOptions, getEmailClient } from './communication';
 import { makeDocumentLinkUrl, mintDocumentLinkToken, requireDocumentLinkSigningKey } from './document-link-token';
@@ -34,6 +34,8 @@ export interface DocumentLinkEmailInput {
   /** What went into the packet, recorded on the attempt so Action Logs can name it. */
   packetPageCount?: number;
   packetParts?: string[];
+  /** `zip` when the link opens an archive of the original files (`packetParts` names them) rather than one PDF. */
+  packetFormat?: OutboundDeliveryPacketFormat;
   organizationId: string;
   /** The number a recipient who got the email in error is told to call (see `getLocationContactPhone`). */
   contactPhone?: string;
@@ -59,10 +61,20 @@ const NOTICE_STYLE = 'margin: 0 0 1em; font-size: 13px; line-height: 18px; color
 const notice = (heading: string, text: string): string =>
   `<p style="${NOTICE_STYLE}"><strong>${heading}</strong><br />${text}</p>`;
 
+/** The link itself: an archive says what the recipient is about to download. */
+const documentLinkParagraph = (url: string, archiveFileCount: number | undefined): string => {
+  const href = escapeHtml(url);
+  if (archiveFileCount === undefined) return `<p><a href="${href}">Open documents</a></p>`;
+  const files = `${archiveFileCount} ${archiveFileCount === 1 ? 'file' : 'files'}`;
+  return `<p><a href="${href}">Download documents (.zip, ${files})</a></p>`;
+};
+
 export function buildDocumentLinkEmail(input: {
   senderDisplay?: string;
   contactPhone?: string;
   url: string;
+  /** Present when the link downloads a zip of this many files rather than opening one PDF. */
+  archiveFileCount?: number;
 }): GenericOutreachTemplateData {
   // The practice's brand name; the Organization's name is a generated "<project> Organization".
   const practiceName = BRANDING_CONFIG.projectName;
@@ -78,7 +90,7 @@ export function buildDocumentLinkEmail(input: {
     'hide-copyright': true,
     content:
       `<p>${sender} sent you information from their Electronic Health Record system.</p>` +
-      `<p><a href="${escapeHtml(input.url)}">Open documents</a></p>` +
+      documentLinkParagraph(input.url, input.archiveFileCount) +
       `<p>This link expires in ${DOCUMENT_LINK_TTL_MINUTES} minutes. If it has expired, opening it will send you a new link.</p>` +
       '<hr style="height: 1px; border-width: 0px; background-color: #dfe5e9; margin: 32px 0 24px" />' +
       notice(
@@ -129,6 +141,7 @@ export async function sendDocumentLinkEmailAttempt(
     documentReferenceId: input.documentReferenceId,
     packetPageCount: input.packetPageCount,
     packetParts: input.packetParts,
+    packetFormat: input.packetFormat,
     requesterReference: input.requesterReference,
     senderOrganizationReference: `Organization/${input.organizationId}`,
     parentAttemptId: input.parentAttemptId,
@@ -155,6 +168,7 @@ export async function sendDocumentLinkEmailAttempt(
         senderDisplay: input.senderDisplay,
         contactPhone: input.contactPhone,
         url: makeDocumentLinkUrl(token, input.secrets),
+        archiveFileCount: input.packetFormat === 'zip' ? input.packetParts?.length ?? 0 : undefined,
       }),
       // Click tracking would route the link (a live credential) through SendGrid's redirect service and logs.
       { disableClickTracking: true }

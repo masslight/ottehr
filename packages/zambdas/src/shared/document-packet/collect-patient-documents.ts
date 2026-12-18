@@ -3,6 +3,7 @@ import { DocumentReference } from 'fhir/r4b';
 import { Secrets } from 'utils/lib/secrets';
 import { MedicalRecordDateRange } from 'utils/lib/types/data/get-patient-medical-record.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { getFileNameFromUrl, getMimeType, isFaxableAttachment } from 'utils/lib/utils/file';
 import {
   collectPatientRecordAttachments,
@@ -64,6 +65,29 @@ export const getPacketSourceDocument = async (
 };
 
 export const collectDocumentParts = (document: DocumentReference): DocumentPacketPart[] => toParts([document]);
+
+/** How many selected documents are read at once. */
+const SOURCE_DOCUMENT_LOOKUP_CONCURRENCY = 5;
+
+/**
+ * Documents chosen in the Docs table, each confirmed to be the patient's and not a generated packet or
+ * export. Returned oldest first, so the packet reads in the order the record was created; documents with
+ * the same date keep the order they were requested in.
+ */
+export const getPacketSourceDocuments = async (
+  oystehr: Oystehr,
+  patientId: string,
+  documentReferenceIds: string[]
+): Promise<DocumentReference[]> => {
+  const documents = await mapWithConcurrency(documentReferenceIds, SOURCE_DOCUMENT_LOOKUP_CONCURRENCY, (id) =>
+    getPacketSourceDocument(oystehr, patientId, id)
+  );
+  // Array.prototype.sort is stable, so equal dates keep the requested order.
+  return [...documents].sort(byDateAscending);
+};
+
+/** The parts of several documents, in the order given. */
+export const collectDocumentsParts = (documents: DocumentReference[]): DocumentPacketPart[] => toParts(documents);
 
 export const collectReferralDocumentParts = async (
   oystehr: Oystehr,

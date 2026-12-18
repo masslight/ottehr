@@ -366,6 +366,38 @@ describe('open-document-link', () => {
     );
   });
 
+  it('re-sends an archive link as an archive of the same files', async () => {
+    mockFhirGet.mockImplementation(async ({ resourceType }: { resourceType: string }) => {
+      if (resourceType === 'Task') {
+        return {
+          ...makeOutboundDeliveryAttempt({
+            channel: 'email',
+            patientId: 'patient-1',
+            recipientAddress: 'olivia@example.com',
+            documentReferenceId: 'archive-1',
+            senderOrganizationReference: 'Organization/org-1',
+            packetParts: ['Visit Note.pdf', 'PhotoID.png'],
+            packetFormat: 'zip',
+          }),
+          id: 'attempt-1',
+          status: 'completed',
+          authoredOn: hoursAgo(2),
+        };
+      }
+      throw new Error(`unexpected get ${resourceType}`);
+    });
+
+    await call(await expiredToken());
+
+    expect(mockSendDocumentLinkEmailAttempt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentReferenceId: 'archive-1',
+        packetFormat: 'zip',
+        packetParts: ['Visit Note.pdf', 'PhotoID.png'],
+      })
+    );
+  });
+
   it('ignores a failed newest attempt and re-sends', async () => {
     const failed = childAttempt('attempt-2', 'attempt-1', hoursAgo(0.1));
     failed.status = 'failed';

@@ -189,6 +189,21 @@ describe('document link email attempt', () => {
     });
   });
 
+  it('records an archive send, so a re-sent link still says it downloads a zip of those files', async () => {
+    await sendDocumentLinkEmailAttempt({
+      ...baseInput(),
+      packetParts: ['Visit Note.pdf', 'PhotoID.png'],
+      packetFormat: 'zip',
+    });
+
+    expect(getOutboundDeliveryPacketSnapshot(create.mock.calls[0][0] as Task)).toEqual({
+      pageCount: undefined,
+      parts: ['Visit Note.pdf', 'PhotoID.png'],
+      format: 'zip',
+    });
+    expect(mockSendEmail.mock.calls[0][1].content).toContain('Download documents (.zip, 2 files)');
+  });
+
   it('reuses a supplied email client instead of initializing another one', async () => {
     await sendDocumentLinkEmailAttempt(baseInput(), {
       getFeatureFlag: mockGetFeatureFlag,
@@ -226,6 +241,17 @@ describe('document link token and email body', () => {
       `Sam &quot;Doc&quot; Stone at ${BRANDING_CONFIG.projectName} sent you information from their Electronic Health Record system.`
     );
     expect(content).toContain('<a href="https://patient.example.test/documents#t">Open documents</a>');
+  });
+
+  it('says the link downloads a zip, and how many files it holds, for an archive send', () => {
+    const many = buildDocumentLinkEmail({ url: 'https://patient.example.test/documents#t', archiveFileCount: 3 });
+    const one = buildDocumentLinkEmail({ url: 'https://patient.example.test/documents#t', archiveFileCount: 1 });
+
+    expect(many.content).toContain(
+      '<a href="https://patient.example.test/documents#t">Download documents (.zip, 3 files)</a>'
+    );
+    expect(one.content).toContain('Download documents (.zip, 1 file)');
+    expect(many.content).not.toContain('Open documents');
   });
 
   it('ends with the do-not-share, origin and confidentiality notices, and no portal footer', () => {

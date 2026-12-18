@@ -100,6 +100,8 @@ export interface RevokeActionLogOutput {
   revokedCount: number;
 }
 
+export type OutboundDeliveryPacketFormat = 'zip';
+
 export interface OutboundDeliveryAttemptData {
   channel: ActionLogChannel;
   patientId: string;
@@ -111,6 +113,7 @@ export interface OutboundDeliveryAttemptData {
   documentReferenceId?: string;
   packetPageCount?: number;
   packetParts?: string[];
+  packetFormat?: OutboundDeliveryPacketFormat;
   communicationReference?: string;
   requesterReference?: string;
   senderOrganizationReference?: string;
