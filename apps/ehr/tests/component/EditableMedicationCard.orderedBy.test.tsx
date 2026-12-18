@@ -93,4 +93,17 @@ describe('EditableMedicationCard - the default Ordered by of a new order', () =>
     expect(screen.getByTestId('ordered-by')).toHaveTextContent('prov-default');
     expect(renderedViews.at(-1)?.localValues).toMatchObject({ route: 'route-1', providerId: 'prov-default' });
   });
+
+  it('is saved to the draft along with a field changed through a callback from before the default was filled in', async () => {
+    render(<EditableMedicationCard type="order-new" />);
+    await waitFor(() => expect(screen.getByTestId('ordered-by')).toHaveTextContent('prov-default'));
+    const changeFieldFromFirstRender = renderedViews[0].onFieldValueChange;
+
+    act(() => changeFieldFromFirstRender('route', 'route-1'));
+
+    expect(useInHouseMedicationOrderStore.getState().getDraft('enc-ordered-by')).toMatchObject({
+      route: 'route-1',
+      providerId: 'prov-default',
+    });
+  });
 });

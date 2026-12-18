@@ -236,7 +236,7 @@ export const EditableMedicationCard: React.FC<{
   ): void => {
     isSavedRef.current = false;
     const changes: Partial<MedicationData> = { [field]: field === 'dose' ? Number(value) : value };
-    const newValues: Partial<MedicationData> = { ...localValues, ...changes };
+    const newValues: Partial<MedicationData> = { ...localValuesRef.current, ...changes };
     if (field === 'lotNumber') {
       const lot = { ...medication, ...newValues };
       const isSavedLot =
