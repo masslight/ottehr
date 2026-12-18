@@ -167,12 +167,15 @@ describe('service line prior authorization numbers', () => {
       z3: { deleteObject: vi.fn() },
     } as unknown as Oystehr;
 
-    await deleteAttachment(oystehr, {
-      claimId: 'claim-1',
-      documentReferenceId: 'doc-1',
-      agent: { who: { reference: 'Practitioner/x' } },
-      secrets: { PROJECT_ID: 'project', PROJECT_API: 'https://api' },
-    } as unknown as Parameters<typeof deleteAttachment>[1]);
+    await deleteAttachment(
+      oystehr,
+      {
+        claimId: 'claim-1',
+        documentReferenceId: 'doc-1',
+        secrets: { PROJECT_ID: 'project', PROJECT_API: 'https://api' },
+      } as unknown as Parameters<typeof deleteAttachment>[1],
+      { agent: { who: { reference: 'Practitioner/x' } } }
+    );
 
     const [{ requests }] = transaction.mock.calls[0];
     expect(JSON.parse(atob(requests[0].resource.data))).toEqual([
