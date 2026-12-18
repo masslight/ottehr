@@ -3,8 +3,9 @@ import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { TASK_ASSIGNED_DATE_TIME_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
-import { JournalRow } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalRow } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
+import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import {
@@ -260,6 +261,59 @@ describe('get-provider-journal access', () => {
     )?.[0];
     expect(chained.params).toEqual(
       expect.arrayContaining([{ name: 'encounter.participant', value: `Practitioner/${PRACTITIONER_ID}` }])
+    );
+  });
+
+  it('dates each "Reply to patient message" from its own thread’s newest unread patient message, in one search', async () => {
+    mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
+    const threadA = { system: SUPPORT_CHAT_THREAD_SYSTEM, code: '6f1c1c2e-5555-4a5a-9c2b-00000000000a' };
+    const threadB = { system: SUPPORT_CHAT_THREAD_SYSTEM, code: '6f1c1c2e-5555-4a5a-9c2b-00000000000b' };
+    const request = (id: string, thread: object): object => ({
+      ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Prescription Refill for Ava Chen' }),
+      id,
+      authoredOn: '2026-11-05T12:00:00.000Z',
+      owner: { reference: `Practitioner/${PRACTITIONER_ID}` },
+      meta: { tag: [{ code: 'task' }, thread, SUPPORT_CHAT_UNREAD_TAG] },
+    });
+    const message = (id: string, thread: object, sent: string, sender?: string): object => ({
+      resourceType: 'Communication',
+      id,
+      status: 'in-progress',
+      sent,
+      meta: { tag: [thread] },
+      sender: sender ? { reference: sender } : undefined,
+    });
+    mockGetAllPages.mockImplementation(async ({ resourceType, params }) => {
+      const has = (name: string): boolean => params.some((p: { name: string }) => p.name === name);
+      if (resourceType === 'Task' && has('owner')) return [request('task-a', threadA), request('task-b', threadB)];
+      if (resourceType === 'Communication')
+        return [
+          message('m1', threadA, '2026-11-07T14:00:00.000Z', 'RelatedPerson/rp-1'),
+          message('m2', threadA, '2026-11-07T14:50:00.000Z', 'RelatedPerson/rp-1'),
+          // Staff and bot messages aren't the patient writing.
+          message('m3', threadA, '2026-11-07T14:55:00.000Z', 'Practitioner/p-1'),
+          message('m4', threadA, '2026-11-07T14:56:00.000Z'),
+          message('m5', threadB, '2026-11-06T09:00:00.000Z', 'RelatedPerson/rp-2'),
+        ];
+      return [];
+    });
+    const journal = JSON.parse((await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'UTC' })).body);
+    const items = journal.notTied.flatMap((row: JournalRow) => row.items);
+    expect(items.find((i: JournalItem) => i.id === 'task-a')).toMatchObject({
+      label: 'Reply to patient message',
+      when: 'received',
+      since: '2026-11-07T14:50:00.000Z',
+    });
+    expect(items.find((i: JournalItem) => i.id === 'task-b')).toMatchObject({ since: '2026-11-06T09:00:00.000Z' });
+    const searches = mockGetAllPages.mock.calls.filter(([search]) => search.resourceType === 'Communication');
+    expect(searches).toHaveLength(1);
+    expect(searches[0][0].params).toEqual(
+      expect.arrayContaining([
+        {
+          name: '_tag',
+          value: `${SUPPORT_CHAT_THREAD_SYSTEM}|${threadA.code},${SUPPORT_CHAT_THREAD_SYSTEM}|${threadB.code}`,
+        },
+      ])
     );
   });
 

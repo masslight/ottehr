@@ -23,7 +23,7 @@ export interface CompleteJournalTaskOutput {
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
-export type JournalItemKind = 'unsigned-note' | 'external-lab' | 'radiology' | 'fax' | 'task';
+export type JournalItemKind = 'unsigned-note' | 'external-lab' | 'radiology' | 'patient-request' | 'fax' | 'task';
 
 /** What the age counts from: "Review CBC, resulted 2d 5h ago". */
 export type JournalItemWhen =
@@ -83,6 +83,10 @@ export interface JournalItem {
   faxFiled?: boolean;
   /** Provider journals: a task on their visit that someone else holds, by that person's name ("assigned to Joe Lin"). */
   assignedTo?: string;
+  /** Text tasks: the patient has unread texts ("Reply to text"); Support Chat requests: unread messages. */
+  unread?: boolean;
+  /** Unread Support Chat requests: the task title, for the Support Chat dialog. Text tasks: for "Mark … done". */
+  title?: string;
   /** The Tasks page's alert, e.g. an abnormal lab result. */
   alert?: TaskAlertCode;
 }

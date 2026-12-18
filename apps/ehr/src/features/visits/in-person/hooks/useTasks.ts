@@ -67,7 +67,8 @@ const GO_TO_TASK = 'Go to task';
 const GO_TO_ORDER = 'Go to Order';
 const TASK_CHANGED_MESSAGE = 'This task was changed by someone else. Refresh the page and try again.';
 
-const PATIENT_REQUEST_ACTION: Record<string, { name: string; path: string }> = {
+/** Exported for the Provider Journal's task menu, which names the same buttons. */
+export const PATIENT_REQUEST_ACTION: Record<string, { name: string; path: string }> = {
   [PATIENT_REQUEST_TASK.code.prescriptionRefill]: { name: 'eRX', path: 'erx' },
   [PATIENT_REQUEST_TASK.code.schoolWorkNote]: { name: 'Plan', path: 'plan' },
   [PATIENT_REQUEST_TASK.code.followUp]: { name: 'Progress Note', path: 'review-and-sign' },

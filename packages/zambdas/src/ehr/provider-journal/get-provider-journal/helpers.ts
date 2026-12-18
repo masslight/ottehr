@@ -23,6 +23,7 @@ import {
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
+import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
@@ -113,6 +114,8 @@ export interface JournalSources {
   taskEncounters?: Encounter[];
   /** Results of tasks with no encounter (unsolicited labs), for the patient. */
   diagnosticReports?: DiagnosticReport[];
+  /** Task id → sent time of the newest unread patient message in the request's Support Chat thread. */
+  unreadMessageSentAt?: Map<string, string>;
 }
 
 interface Visit {
@@ -172,6 +175,9 @@ const taskAlert = (task: Task): TaskAlertCode | undefined => {
   return Object.values(TaskAlertCode).includes(code as TaskAlertCode) ? (code as TaskAlertCode) : undefined;
 };
 
+const hasTag = (task: Task, tag: { system: string; code: string }): boolean =>
+  Boolean(task.meta?.tag?.some((t) => t.system === tag.system && t.code === tag.code));
+
 const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: VisitStatusLabel): JournalVisit => {
   const category = appointment.serviceCategory
     ?.flatMap((codeableConcept) => codeableConcept.coding ?? [])
@@ -228,6 +234,7 @@ export function taskToJournalItem(
     appointmentId?: string;
     encounterId?: string;
     isFollowUpVisit?: boolean;
+    unreadMessageSentAt?: string;
   }
 ): JournalItem {
   const category = task.groupIdentifier?.value;
@@ -281,6 +288,24 @@ export function taskToJournalItem(
       since: task.authoredOn ?? '',
       orderId: basedOnId(task, 'ServiceRequest'),
       diagnosticReportId: basedOnId(task, 'DiagnosticReport'),
+    };
+  }
+  if (category === PATIENT_REQUEST_TASK.category) {
+    const code = getCoding(task.code, PATIENT_REQUEST_TASK.system)?.code;
+    const unread = hasTag(task, SUPPORT_CHAT_UNREAD_TAG);
+    return {
+      ...base,
+      kind: 'patient-request',
+      label: unread ? 'Reply to patient message' : task.description ?? 'Patient request',
+      ...(unread
+        ? {
+            when: 'received' as const,
+            since: context.unreadMessageSentAt ?? task.authoredOn ?? '',
+            unread,
+            title: task.description,
+          }
+        : assignedOrCreated()),
+      code,
     };
   }
   if (category === FAX_TASK.category) {
@@ -482,6 +507,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
       appointmentId,
       encounterId,
       isFollowUpVisit: Boolean(encounter?.partOf),
+      unreadMessageSentAt: sources.unreadMessageSentAt?.get(task.id),
     });
     if (assignedTo) item.assignedTo = assignedTo;
     const bucket = patientId ? bucketFor(patientId) : undefined;
