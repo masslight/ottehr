@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TaskAlertCode } from '../data/tasks/types';
 import { VisitStatusLabel } from './appointment.types';
 
 export const GetProviderJournalInputSchema = z.object({
@@ -22,7 +23,7 @@ export interface CompleteJournalTaskOutput {
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
-export type JournalItemKind = 'unsigned-note' | 'fax' | 'task';
+export type JournalItemKind = 'unsigned-note' | 'external-lab' | 'radiology' | 'fax' | 'task';
 
 /** What the age counts from: "Review CBC, resulted 2d 5h ago". */
 export type JournalItemWhen =
@@ -31,6 +32,8 @@ export type JournalItemWhen =
   | 'seen'
   /** The same, on a visit the provider never saw (still in intake or ready for provider). */
   | 'visit'
+  | 'resulted'
+  | 'read'
   | 'received'
   | 'assigned'
   | 'created';
@@ -54,8 +57,11 @@ export interface JournalItem {
   followUpEncounterId?: string;
   /** ServiceRequest id of the lab or radiology order, or of a referral task's referral; other tasks: the order the task was created from. */
   orderId?: string;
+  diagnosticReportId?: string;
   /** Task.code for patient requests, faxes and lab results, for the quick-action mapping. */
   code?: string;
+  /** A reflex lab result (no Ottehr order): opens its report page, as on the Tasks page. */
+  isReflex?: boolean;
   /** Other tasks: Task category and inputs, for the Tasks page's "Go to task" link. */
   category?: string;
   /** A completed practice form's PDF (Patient Follow-up tasks from submit-paperwork). */
@@ -77,6 +83,8 @@ export interface JournalItem {
   faxFiled?: boolean;
   /** Provider journals: a task on their visit that someone else holds, by that person's name ("assigned to Joe Lin"). */
   assignedTo?: string;
+  /** The Tasks page's alert, e.g. an abnormal lab result. */
+  alert?: TaskAlertCode;
 }
 
 export interface JournalVisit {
