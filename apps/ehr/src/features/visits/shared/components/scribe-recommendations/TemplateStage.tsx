@@ -20,6 +20,7 @@ import { AI_SURFACE } from './ScribeStage';
 import { roundedButtonSx, scaled } from './scribeTheme';
 import { SectionRail } from './SectionRail';
 import { ScribeRecommendation, TemplateRecommendation } from './types';
+import { AutochartLockReason } from './useAutochartLock';
 
 interface TemplateStageProps {
   recommendation: TemplateRecommendation;
@@ -29,6 +30,7 @@ interface TemplateStageProps {
   locked: boolean;
   /** The chart is signed and locked; the apply button says so. */
   visitLocked?: boolean;
+  lockedReason?: AutochartLockReason;
   onEdit: (patch: Partial<ScribeRecommendation>) => void;
   /** Resolves once the apply has finished, successfully or not. */
   onApply: (sectionActions: TemplateSectionActions, options?: TemplatePreviewApplyOptions) => Promise<void>;
@@ -43,6 +45,7 @@ export const TemplateStage: FC<TemplateStageProps> = ({
   templates,
   locked,
   visitLocked = false,
+  lockedReason,
   onEdit,
   onApply,
 }) => {
@@ -135,7 +138,7 @@ export const TemplateStage: FC<TemplateStageProps> = ({
                   </Typography>
                 </Box>
               ) : (
-                <LockedHint locked={visitLocked}>
+                <LockedHint locked={visitLocked} reason={lockedReason}>
                   <RoundedButton
                     variant="contained"
                     size="small"

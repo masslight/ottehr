@@ -9,6 +9,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { index } from '../../src/ehr/delete-chart-data/index';
 import { createProcedureServiceRequest } from '../../src/shared/chart-data/index';
 
+vi.mock('../../src/ehr/easy-chart-shared/visit-lock', () => ({
+  assertVisitAllowsOrders: vi.fn().mockResolvedValue(undefined),
+}));
+
 const { transaction, resources, search } = vi.hoisted(() => ({
   transaction: vi.fn().mockResolvedValue({ resourceType: 'Bundle', type: 'transaction-response', entry: [] }),
   resources: [] as FhirResource[],
