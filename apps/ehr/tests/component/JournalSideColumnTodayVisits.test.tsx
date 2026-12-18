@@ -25,7 +25,9 @@ const renderSide = (section: JournalSectionKey, visits: JournalVisit[]): void =>
     visits,
     items: [],
   };
-  render(<JournalSideColumn selected={rowRef(section, row)} kind="provider" now={now} actions={[]} />);
+  render(
+    <JournalSideColumn selected={rowRef(section, row)} kind="provider" now={now} actions={[]} onOpenChat={() => {}} />
+  );
 };
 
 describe('JournalSideColumn visits today', () => {

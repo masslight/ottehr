@@ -4,7 +4,8 @@ import { DateTime } from 'luxon';
 import { ReactElement, ReactNode } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
-import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -16,6 +17,7 @@ import {
   isInProgress,
   isReadyInToday,
   JOURNAL_COLORS,
+  journalItemLink,
   JournalRowRef,
   lookaheadLabel,
   rowRole,
@@ -30,6 +32,7 @@ interface Props {
   kind: JournalKind;
   now: DateTime;
   actions: JournalAction[];
+  onOpenChat: (row: JournalRow, item: JournalItem) => void;
 }
 
 const PANEL_SX = {
@@ -81,11 +84,11 @@ const Dot = (): ReactElement => (
   </Box>
 );
 
-const SideButton = ({ action }: { action: JournalAction }): ReactElement => {
+const SideButton = ({ action, primary }: { action: JournalAction; primary?: boolean }): ReactElement => {
   const disabled = !!action.disabledReason;
   const main = (
     <Button
-      variant="outlined"
+      variant={primary ? 'contained' : 'outlined'}
       size="small"
       startIcon={action.icon}
       disabled={disabled}
@@ -134,7 +137,7 @@ const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   </>
 );
 
-export const JournalSideColumn = ({ selected, kind, now, actions }: Props): ReactElement => {
+export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat }: Props): ReactElement => {
   if (!selected) {
     return (
       <Panel>
@@ -158,6 +161,39 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
     </Box>
   );
 
+  // An item with no patient (an unmatched fax, eRx notifications): the to-do and an Open button
+  // (Match for an unmatched fax, as on the Tasks page).
+  if (!patient) {
+    const item = row.items[0];
+    if (!item) return <Panel>Select a row</Panel>;
+    const buttonLabel =
+      item.kind === 'fax' && item.code === FAX_TASK.code.matchInboundFax && item.communicationId ? 'Match' : 'Open';
+    return (
+      <Panel>
+        <Typography component="h3" sx={{ fontSize: 18, fontWeight: 600, color: 'primary.dark' }}>
+          {item.label}
+        </Typography>
+        <Box sx={{ ...LINE_SX, color: JOURNAL_COLORS.text2, fontVariantNumeric: 'tabular-nums' }}>
+          {item.when} {formatAge(item.since, now)} ago
+        </Box>
+        <Box
+          sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, borderTop: `1px solid ${JOURNAL_COLORS.divider}`, pt: 1.5 }}
+        >
+          <SideButton
+            primary
+            action={{
+              key: 'record',
+              label: buttonLabel,
+              tooltip: buttonLabel,
+              icon: null,
+              href: journalItemLink(item),
+            }}
+          />
+        </Box>
+      </Panel>
+    );
+  }
+
   // A flagged reason reads as the tracking board shows it, in every section.
   const reasonText = (reason: string): ReactNode =>
     isFlaggedReason(reason) ? <FlaggedReason reason={reason} /> : reason;
@@ -167,15 +203,25 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
     </Box>
   );
   const todo = (item: JournalRow['items'][number]): ReactElement => (
-    <Box key={item.id} sx={TODO_SX}>
-      <JournalItemLink item={item} now={now} inPanel />
+    <Box
+      key={item.id}
+      sx={item.assignedTo ? { ...TODO_SX, border: `1px dashed ${JOURNAL_COLORS.rowLineDash}` } : TODO_SX}
+    >
+      <JournalItemLink item={item} now={now} onOpenChat={(item) => onOpenChat(row, item)} inPanel />
     </Box>
   );
+  // Tasks on this provider's visits that someone else holds sit apart, under their own heading.
+  const ownItems = row.items.filter((item) => !item.assignedTo);
+  const othersItems = row.items.filter((item) => item.assignedTo);
+
   // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
   const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;
   let meta: string | undefined = todayVisits > 1 ? `${todayVisits} visits today` : undefined;
   let body: ReactNode;
-  if (section === 'cu' && row.visit) {
+  if (section === 'np') {
+    meta = 'No recent visit';
+    body = ownItems.map(todo);
+  } else if (section === 'cu' && row.visit) {
     const reason = row.visit.reasonForVisit;
     body = (
       <>
@@ -199,7 +245,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             </>
           )}
         </Box>
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   } else if (
@@ -227,7 +273,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             inProgressLabel(rowRole(row, kind))
           )}
         </Box>
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   } else {
@@ -240,7 +286,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
       <>
         {visit && visitLine(visit)}
         {visit?.reasonForVisit && <Box sx={LINE_SX}>{reasonText(visit.reasonForVisit)}</Box>}
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   }
@@ -255,6 +301,12 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
         {meta && <Box sx={{ ...META_SX, ml: 'auto' }}>{meta}</Box>}
       </Box>
       {body}
+      {othersItems.length > 0 && (
+        <>
+          <Box sx={SECTION_HEADING_SX}>Assigned to others</Box>
+          {othersItems.map(todo)}
+        </>
+      )}
       {phoneNumbers.length > 0 && <Phones numbers={phoneNumbers} />}
       {buttons}
     </Panel>

@@ -1,8 +1,13 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
+import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { JournalRow } from 'utils/lib/types/api/provider-journal.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
+import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import { MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { APIErrorCode, NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTask } from '../../src/shared/tasks';
 import type { ZambdaInput } from '../../src/shared/types/common';
 
 const { mockRequireRole, mockPractitionerRoles, mockGetAllPages } = vi.hoisted(() => ({
@@ -107,12 +112,24 @@ describe('get-provider-journal access', () => {
       comingUp: [],
       today: [],
       recent: [],
+      notTied: [],
     });
     const [encounterSearch] = mockGetAllPages.mock.calls[0];
     expect(encounterSearch.resourceType).toBe('Encounter');
     expect(encounterSearch.params).toEqual(
       expect.arrayContaining([{ name: 'participant', value: `Practitioner/${PRACTITIONER_ID}` }])
     );
+  });
+
+  it('includes task results with the untyped Task:based-on (FHIR refuses the typed form with a 400)', async () => {
+    mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
+    await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'America/New_York' });
+    const includes = mockGetAllPages.mock.calls
+      .filter(([search]) => search.resourceType === 'Task')
+      .flatMap(([search]) => search.params.filter((p: { name: string }) => p.name === '_include'))
+      .map((p: { value: string }) => p.value);
+    expect(includes).toContain('Task:based-on');
+    expect(includes.filter((value: string) => value.startsWith('Task:based-on:'))).toEqual([]);
   });
 
   it('also reads a provider’s open visits of any age, for notes still to sign', async () => {
@@ -192,6 +209,75 @@ describe('get-provider-journal access', () => {
     );
     const from = week?.params.find((p: { name: string; value: string }) => p.value.startsWith('ge'))?.value;
     expect(from?.slice(2)).toBe(DateTime.now().toUTC().minus({ days: 7 }).startOf('day').toISO());
+  });
+
+  it.each([
+    ['a pre-visit lab on a visit months ago', { months: -4 }, 'fulfilled', LAB_ORDER_TASK.category],
+    ['a text linked to an upcoming booking', { days: 7 }, 'booked', PATIENT_REQUEST_TASK.category],
+  ] as const)('keeps open tasks on this person’s visits of any date: %s', async (_case, offset, status, category) => {
+    mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
+    const start = DateTime.now().plus(offset).toUTC().toISO()!;
+    const visit = [
+      {
+        resourceType: 'Encounter',
+        id: 'enc-1',
+        status: status === 'booked' ? 'planned' : 'finished',
+        subject: { reference: 'Patient/pat-1' },
+        appointment: [{ reference: 'Appointment/appt-1' }],
+        participant: [
+          {
+            type: [
+              { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType', code: 'ATND' }] },
+            ],
+            individual: { reference: `Practitioner/${PRACTITIONER_ID}` },
+          },
+        ],
+      },
+      { resourceType: 'Appointment', id: 'appt-1', status, start },
+    ];
+    const task = { ...createTask({ category, title: 'Open task', encounterId: 'enc-1' }), id: 'task-1' };
+    mockGetAllPages.mockImplementation(async ({ resourceType, params }) => {
+      const has = (name: string): boolean => params.some((p: { name: string }) => p.name === name);
+      if (resourceType === 'Task' && has('encounter.participant')) return [task, ...visit];
+      if (resourceType === 'Patient') return [{ resourceType: 'Patient', id: 'pat-1', name: [{ given: ['Lee'] }] }];
+      return [];
+    });
+    const journal = JSON.parse((await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'UTC' })).body);
+    expect(journal.recent.map((row: JournalRow) => row.items.map((item) => item.id))).toEqual([['task-1']]);
+    const chained = mockGetAllPages.mock.calls.find(([search]) =>
+      search.params.some((p: { name: string }) => p.name === 'encounter.participant')
+    )?.[0];
+    expect(chained.params).toEqual(
+      expect.arrayContaining([{ name: 'encounter.participant', value: `Practitioner/${PRACTITIONER_ID}` }])
+    );
+  });
+
+  const followUp = (id: string, authoredOn: string, locationId?: string): Task => ({
+    ...createTask({
+      category: MANUAL_TASK.category.patientFollowUp,
+      title: 'Call Helen',
+      location: locationId ? { id: locationId, name: locationId } : undefined,
+    }),
+    id,
+    authoredOn,
+    owner: { reference: `Practitioner/${PRACTITIONER_ID}` },
+    input: [
+      { type: { coding: [{ code: MANUAL_TASK.input.patient }] }, valueReference: { reference: 'Patient/pat-1' } },
+    ],
+  });
+
+  it('leaves a malformed to-do Location id out of the Location search (FHIR refuses a non-UUID _id with a 400)', async () => {
+    mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
+    mockGetAllPages.mockImplementation(async ({ resourceType, params }) => {
+      const has = (name: string): boolean => params.some((p: { name: string }) => p.name === name);
+      if (resourceType === 'Task' && has('owner')) return [followUp('task-new', '2026-11-19T12:00:00Z', 'not a uuid!')];
+      if (resourceType === 'Patient') return [{ resourceType: 'Patient', id: 'pat-1', name: [{ given: ['Helen'] }] }];
+      if (resourceType === 'Location') throw new Error('400 Valid UUID value expected');
+      return [];
+    });
+    const response = await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'UTC' });
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body).notTied[0].location).toBeUndefined();
   });
 
   it('builds a clinician journal for a Clinician', async () => {

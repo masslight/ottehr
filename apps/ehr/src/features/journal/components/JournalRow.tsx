@@ -5,7 +5,7 @@ import { FlaggedReasonIcon } from 'src/components/FlaggedReasonIcon';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { FLAGGED_REASON_FOR_VISIT_TOOLTIP } from 'src/constants';
-import { JournalKind } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalKind, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
 import { buildJournalActions, ROW_ICON_ORDER } from '../helpers/journalActions';
 import {
   formatAge,
@@ -32,6 +32,7 @@ interface Props {
   now: DateTime;
   selected: boolean;
   onSelect: (key: string) => void;
+  onOpenChat: (row: JournalRowData, item: JournalItem) => void;
 }
 
 /*
@@ -78,12 +79,19 @@ export const ItemSeparator = (): ReactElement => (
 );
 
 /** Memoized: a journal can have hundreds of rows, and picking one should redraw only the two that change. */
-export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected, onSelect }: Props): ReactElement {
+export const JournalRow = memo(function JournalRow({
+  rowRef,
+  kind,
+  now,
+  selected,
+  onSelect,
+  onOpenChat,
+}: Props): ReactElement {
   const { row, section } = rowRef;
   const actions = useMemo(() => buildJournalActions(rowRef), [rowRef]);
   const items = row.items.map((item, index) => (
     <Box component="span" key={item.id}>
-      <JournalItemLink item={item} now={now} />
+      <JournalItemLink item={item} now={now} onOpenChat={(item) => onOpenChat(row, item)} />
       {index < row.items.length - 1 && <ItemSeparator />}
     </Box>
   ));
@@ -205,22 +213,26 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
       })}
     >
       <JournalDot color={dotColor(rowRef, kind)} />
-      <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <Typography
-          component="span"
-          sx={{
-            fontWeight: 600,
-            fontSize: 14,
-            minWidth: 0,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {row.patient.name}
-        </Typography>
-        {row.patient.birthDate && <PatientDateOfBirth dateOfBirth={row.patient.birthDate} />}
-      </Box>
+      {row.patient ? (
+        <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          <Typography
+            component="span"
+            sx={{
+              fontWeight: 600,
+              fontSize: 14,
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {row.patient.name}
+          </Typography>
+          {row.patient.birthDate && <PatientDateOfBirth dateOfBirth={row.patient.birthDate} />}
+        </Box>
+      ) : (
+        <span />
+      )}
       <Box
         className="journal-todo"
         sx={{

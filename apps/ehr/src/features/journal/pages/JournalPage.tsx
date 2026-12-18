@@ -1,8 +1,12 @@
 import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
-import { ReactElement, ReactNode, useCallback, useMemo, useState } from 'react';
+import { enqueueSnackbar } from 'notistack';
+import { ReactElement, ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/misc.helper';
 import PageContainer from 'src/layout/PageContainer';
+import { JournalItem, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
+import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
+import { NOTE_CREATED_PREVIEW_LENGTH } from '../../tasks/pages/Tasks';
 import { JournalDot } from '../components/JournalDot';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
@@ -13,6 +17,7 @@ import {
   JOURNAL_COLORS,
   JournalRowRef,
   journalTitle,
+  opensTaskNotes,
   plural,
   rowRef,
   summarizeItems,
@@ -111,6 +116,10 @@ export const JournalPage = (): ReactElement => {
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [notesTaskId, setNotesTaskId] = useState<string>();
+  const openChat = (row: JournalRowData, item: JournalItem): void => {
+    if (opensTaskNotes(item)) setNotesTaskId(item.taskId);
+  };
 
   // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
   // even one that returns the same journal, which React Query hands back as the same object.
@@ -127,6 +136,7 @@ export const JournalPage = (): ReactElement => {
         .map((r) => rowRef('td', r)),
       tdd: data.todayDone.map((r) => rowRef('tdd', r)),
       rc: data.recent.filter((r) => r.items.length).map((r) => rowRef('rc', r)),
+      np: data.notTied.map((r) => rowRef('np', r)),
       pa: data.past.map((r) => rowRef('pa', r)),
     };
   }, [data]);
@@ -144,6 +154,10 @@ export const JournalPage = (): ReactElement => {
 
   const kind = data?.kind ?? 'provider';
 
+  // Rows are memoized, so they get handlers that never change and call this render's.
+  const latest = useRef({ openChat });
+  latest.current = { openChat };
+  const rowOpenChat = useCallback((row: JournalRowData, item: JournalItem) => latest.current.openChat(row, item), []);
   const toggleSelected = useCallback(
     (key: string) => setSelectedKey((current) => (current === key ? undefined : key)),
     []
@@ -157,6 +171,7 @@ export const JournalPage = (): ReactElement => {
       now={now}
       selected={ref.key === selectedKey}
       onSelect={toggleSelected}
+      onOpenChat={rowOpenChat}
     />
   );
 
@@ -170,7 +185,7 @@ export const JournalPage = (): ReactElement => {
       </Typography>
     );
   } else {
-    const { cu, td, rc } = refs;
+    const { cu, td, rc, np } = refs;
     const readyCount = cu.filter((r) => !r.row.lookahead).length;
 
     content = (
@@ -223,6 +238,7 @@ export const JournalPage = (): ReactElement => {
             </Box>
           )}
         </Section>
+        {np.length > 0 && <Section title="Not Tied to a Recent Visit">{np.map(renderRow)}</Section>}
         {refs.pa.length > 0 && (
           <Section>
             <Box
@@ -387,11 +403,25 @@ export const JournalPage = (): ReactElement => {
                   kind={kind}
                   now={now}
                   actions={selected ? buildJournalActions(selected) : []}
+                  onOpenChat={openChat}
                 />
               )}
             </Box>
           </Box>
         </Box>
+        {notesTaskId && (
+          // The Tasks page's Task notes dialog, with its "Note created" message.
+          <TaskNotesDialog
+            taskId={notesTaskId}
+            onClose={() => setNotesTaskId(undefined)}
+            onNoteCreated={(text) => {
+              setNotesTaskId(undefined);
+              const preview =
+                text.length > NOTE_CREATED_PREVIEW_LENGTH ? `${text.slice(0, NOTE_CREATED_PREVIEW_LENGTH)}…` : text;
+              enqueueSnackbar(`Note created: ${preview}`, { variant: 'success' });
+            }}
+          />
+        )}
       </Box>
     </PageContainer>
   );

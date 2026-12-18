@@ -16,6 +16,7 @@ const journal: GetProviderJournalResponse = {
   seenTodayCount: 0,
   recent: [],
   past: [],
+  notTied: [],
 };
 
 const state = vi.hoisted(() => ({

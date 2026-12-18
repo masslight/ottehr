@@ -12,7 +12,7 @@ export type GetProviderJournalInput = z.infer<typeof GetProviderJournalInputSche
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
-export type JournalItemKind = 'unsigned-note';
+export type JournalItemKind = 'unsigned-note' | 'fax' | 'task';
 
 /** What the age counts from: "Review CBC, resulted 2d 5h ago". */
 export type JournalItemWhen =
@@ -20,7 +20,10 @@ export type JournalItemWhen =
   /** An unsigned note on a visit that was never discharged: counts from the visit. */
   | 'seen'
   /** The same, on a visit the provider never saw (still in intake or ready for provider). */
-  | 'visit';
+  | 'visit'
+  | 'received'
+  | 'assigned'
+  | 'created';
 
 export interface JournalItem {
   /** Task id, or `note:<encounterId>` for an unsigned note. */
@@ -31,6 +34,7 @@ export interface JournalItem {
   when: JournalItemWhen;
   /** ISO time the age counts from. */
   since: string;
+  taskId?: string;
   patientId?: string;
   appointmentId?: string;
   encounterId?: string;
@@ -38,6 +42,24 @@ export interface JournalItem {
   isFollowUpVisit?: boolean;
   /** An unsigned follow-up note: the follow-up's encounter, which the link opens; `encounterId` is its visit's. */
   followUpEncounterId?: string;
+  /** ServiceRequest id of the lab or radiology order, or of a referral task's referral; other tasks: the order the task was created from. */
+  orderId?: string;
+  /** Task.code for patient requests, faxes and lab results, for the quick-action mapping. */
+  code?: string;
+  /** Other tasks: Task category and inputs, for the Tasks page's "Go to task" link. */
+  category?: string;
+  /** A completed practice form's PDF (Patient Follow-up tasks from submit-paperwork). */
+  documentReferenceId?: string;
+  /** The Progress Note section the task was created from, e.g. "vitals". */
+  progressNoteSection?: string;
+  /** Review-fax task: the folder the document was filed into. */
+  folderId?: string;
+  /** Fax task: the fax's Communication id, for the Tasks page's Match Inbound Fax link. */
+  communicationId?: string;
+  /** Manual "Patient Follow-up" tasks: the Free form note dialog offers to complete them. */
+  isCallTask?: boolean;
+  /** Provider journals: a task on their visit that someone else holds, by that person's name ("assigned to Joe Lin"). */
+  assignedTo?: string;
 }
 
 export interface JournalVisit {
@@ -73,7 +95,8 @@ export interface JournalPatient {
 }
 
 export interface JournalRow {
-  patient: JournalPatient;
+  /** Missing only for items with no patient (unmatched fax, eRx notifications) in "Not Tied to a Recent Visit". */
+  patient?: JournalPatient;
   /** This journal's visits for the patient, newest first: the past week's, plus the 90-day window's on a row with a to-do. */
   visits: JournalVisit[];
   /** Open items, newest first. */
@@ -104,6 +127,7 @@ export interface GetProviderJournalResponse {
   todayDone: JournalRow[];
   seenTodayCount: number;
   recent: JournalRow[];
+  notTied: JournalRow[];
   /** Last 7 days (not today), nothing left to do. */
   past: JournalRow[];
 }

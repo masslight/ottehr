@@ -1,7 +1,11 @@
-import { Appointment, Encounter, Patient, RelatedPerson } from 'fhir/r4b';
+import { Appointment, DiagnosticReport, Encounter, Patient, RelatedPerson, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { getAppointmentRoom, getReasonForVisitAndAdditionalDetailsFromAppointment } from 'utils/lib/fhir/appointments';
-import { PRIVATE_EXTENSION_BASE_URL, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
+import {
+  PRIVATE_EXTENSION_BASE_URL,
+  SERVICE_CATEGORY_SYSTEM,
+  TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
+} from 'utils/lib/fhir/constants';
 import { getFollowupSubtype, isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { getCoding } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
@@ -9,15 +13,20 @@ import { getFirstName, getFullestAvailableName, getLastName, getSMSNumberForIndi
 import { getAdmitterPractitionerId, getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import {
   GetProviderJournalResponse,
   JournalItem,
+  JournalItemWhen,
   JournalKind,
   JournalPatient,
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
+import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
+import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import { FAX_TASK, getTaskInputValue, MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { getTrackingBoardVisitStatus } from '../../../shared/queueingUtils';
@@ -28,6 +37,14 @@ export const PAST_WINDOW_DAYS = 7;
 /** Past starts this many days back, and the visits fetched in full start there too. */
 export const pastWeekStart = (now: DateTime): DateTime => now.minus({ days: PAST_WINDOW_DAYS }).startOf('day');
 
+/** The Tasks board hides these codes too (`TASK_CODES_TO_EXCLUDE` in the EHR's useTasks). */
+const EXCLUDED_TASK_CODES: string[] = [
+  LAB_ORDER_TASK.code.preSubmission,
+  LAB_ORDER_TASK.code.reviewCancelledResult,
+  IN_HOUSE_LAB_TASK.code.collectSampleTask,
+  IN_HOUSE_LAB_TASK.code.inputResultsTask,
+];
+const OPEN_TASK_STATUSES: Task['status'][] = ['ready', 'in-progress'];
 /** The chart (and so the progress note) exists once intake has started. */
 const STATUSES_WITHOUT_PROGRESS_NOTE: VisitStatusLabel[] = [
   'pending',
@@ -79,6 +96,12 @@ export interface JournalSources {
   appointments: Appointment[];
   patients: Patient[];
   relatedPersons: RelatedPerson[];
+  /** Open board tasks owned by the practitioner or linked to one of the encounters. */
+  tasks: Task[];
+  /** Encounters of owned tasks that are not the practitioner's visits (for the patient and appointment). */
+  taskEncounters?: Encounter[];
+  /** Results of tasks with no encounter (unsolicited labs), for the patient. */
+  diagnosticReports?: DiagnosticReport[];
 }
 
 interface Visit {
@@ -97,6 +120,25 @@ interface PatientBucket {
   visits: Visit[];
   items: JournalItem[];
 }
+
+export const isBoardTask = (task: Task): boolean => Boolean(task.meta?.tag?.some((tag) => tag.code === 'task'));
+
+export const isOpenBoardTask = (task: Task): boolean =>
+  isBoardTask(task) &&
+  OPEN_TASK_STATUSES.includes(task.status) &&
+  !task.code?.coding?.some((coding) => coding.code && EXCLUDED_TASK_CODES.includes(coding.code));
+
+export const taskOwnerId = (task: Task): string | undefined =>
+  getIdFromReference(task.owner?.reference, 'Practitioner');
+
+const taskAssignedAt = (task: Task): string | undefined =>
+  task.owner?.extension?.find((extension) => extension.url === TASK_ASSIGNED_DATE_TIME_EXTENSION_URL)?.valueDateTime;
+
+const basedOnId = (
+  task: Task,
+  resourceType: 'ServiceRequest' | 'DiagnosticReport' | 'DeviceRequest'
+): string | undefined =>
+  task.basedOn?.map((reference) => getIdFromReference(reference.reference, resourceType)).find(Boolean);
 
 const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: VisitStatusLabel): JournalVisit => {
   const category = appointment.serviceCategory
@@ -136,12 +178,97 @@ export const toJournalPatient = (patient: Patient, relatedPersons: RelatedPerson
 });
 
 const bySinceDesc = (a: JournalItem, b: JournalItem): number => compareDates(a.since, b.since);
+/** The provider's own items before ones held by someone else; then newest first. */
+const byOwnThenSinceDesc = (a: JournalItem, b: JournalItem): number =>
+  Number(Boolean(a.assignedTo)) - Number(Boolean(b.assignedTo)) || bySinceDesc(a, b);
 const byStartDesc = (a: Visit, b: Visit): number => compareDates(a.journal.start, b.journal.start);
+
+/**
+ * One open item per task. The label is the action ("Review CBC"), `when` says what the age counts
+ * from, and the ids let the page link to the order, visit or chart.
+ */
+export function taskToJournalItem(
+  task: Task,
+  context: {
+    patientId?: string;
+    appointmentId?: string;
+    encounterId?: string;
+    isFollowUpVisit?: boolean;
+  }
+): JournalItem {
+  const category = task.groupIdentifier?.value;
+  const owned = Boolean(task.owner);
+  const base = {
+    id: task.id!,
+    taskId: task.id,
+    patientId: context.patientId,
+    appointmentId: context.appointmentId,
+    encounterId: context.encounterId,
+    isFollowUpVisit: context.isFollowUpVisit || undefined,
+  };
+  const assignedOrCreated = (): { when: JournalItemWhen; since: string } => ({
+    when: owned ? 'assigned' : 'created',
+    since: (owned ? taskAssignedAt(task) : undefined) ?? task.authoredOn ?? '',
+  });
+
+  if (category === FAX_TASK.category) {
+    const faxCode = getCoding(task.code, FAX_TASK.system)?.code;
+    return {
+      ...base,
+      kind: 'fax',
+      // Tasks page wording (useTasks fhirTaskToTask): 'Inbound fax' for an unmatched fax, 'Review fax' for a review fax.
+      label: task.description || (faxCode === FAX_TASK.code.matchInboundFax ? 'Inbound fax' : 'Review fax'),
+      when: 'received',
+      since: getTaskInputValue(task, FAX_TASK.input.receivedDate) ?? task.authoredOn ?? '',
+      code: faxCode,
+      folderId: getTaskInputValue(task, FAX_TASK.input.folderId),
+      communicationId: getTaskInputValue(task, FAX_TASK.input.communicationId),
+    };
+  }
+  // submit-paperwork files a completed practice form as a Patient Follow-up task with the form's PDF: not a call.
+  const documentReferenceId = getTaskInputValue(task, MANUAL_TASK.input.documentReferenceId);
+  const isCallTask = category === MANUAL_TASK.category.patientFollowUp && !documentReferenceId;
+  return {
+    ...base,
+    kind: 'task',
+    label: task.description ?? 'Task',
+    ...assignedOrCreated(),
+    category,
+    documentReferenceId,
+    // A DME "Dispense" task names its DeviceRequest in basedOn (makeDmeDispenseTask), as the Tasks page reads it.
+    orderId:
+      category === DME_TASK.category
+        ? basedOnId(task, 'DeviceRequest')
+        : getTaskInputValue(task, MANUAL_TASK.input.orderId),
+    progressNoteSection: getTaskInputValue(task, MANUAL_TASK.input.progressNoteSection),
+    isCallTask: isCallTask || undefined,
+  };
+}
+
+/** The patient a task is about, read from the task itself or its linked resources. */
+export function resolveTaskPatientId(
+  task: Task,
+  encounter: Encounter | undefined,
+  diagnosticReports: DiagnosticReport[]
+): string | undefined {
+  const fromInput =
+    task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === MANUAL_TASK.input.patient))
+      ?.valueReference?.reference ?? getTaskInputValue(task, FAX_TASK.input.patientId);
+  const fromInputId = fromInput?.startsWith('Patient/') ? getIdFromReference(fromInput, 'Patient') : fromInput;
+  if (fromInputId) return fromInputId;
+  if (encounter?.subject?.reference) return getIdFromReference(encounter.subject.reference, 'Patient');
+  const reportId = basedOnId(task, 'DiagnosticReport');
+  const report = reportId ? diagnosticReports.find((dr) => dr.id === reportId) : undefined;
+  return getIdFromReference(report?.subject?.reference, 'Patient');
+}
 
 export function buildJournal(sources: JournalSources): GetProviderJournalResponse {
   const { kind, practitionerId, now } = sources;
   const appointmentsById = new Map(sources.appointments.map((appointment) => [appointment.id!, appointment]));
   const patientsById = new Map(sources.patients.map((patient) => [patient.id!, patient]));
+  const encountersById = new Map(
+    [...sources.encounters, ...(sources.taskEncounters ?? [])].map((encounter) => [encounter.id!, encounter])
+  );
 
   // This journal's visits: a provider's where they are the "Pr:", a clinician's where they are the "In:". A provider who is also the
   // visit's "In:" does its intake too, so their journal covers that step as a clinician's would (decision 11-22).
@@ -187,8 +314,9 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
       },
     ];
   });
-  // Notes to sign belong to the "Pr:", not the "In:".
+  // Unassigned tasks and notes to sign belong to the "Pr:", not the "In:".
   const providerVisits = kind === 'provider' ? visits.filter((visit) => visit.isAttender) : [];
+  const visitEncounterIds = new Set(providerVisits.map((visit) => visit.encounter.id!));
   const { provider, clinician } = JOURNAL_RULES;
   const isSeen = (visit: Visit): boolean =>
     (visit.isAttender && provider.seen.includes(visit.journal.status)) ||
@@ -206,6 +334,10 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   };
   visits.forEach((visit) => bucketFor(visit.patientId)?.visits.push(visit));
   buckets.forEach((bucket) => bucket.visits.sort(byStartDesc));
+
+  const notTied: JournalRow[] = [];
+  // One row per patient; to-dos with no patient (faxes, eRx notifications, unmatched results) get a row each.
+  const notTiedByPatient = new Map<PatientBucket, JournalRow>();
 
   const isToday = (visit: Visit): boolean =>
     DateTime.fromISO(visit.journal.start).setZone(now.zone).hasSame(now, 'day');
@@ -256,7 +388,42 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     });
   });
 
-  buckets.forEach((bucket) => bucket.items.sort(bySinceDesc));
+  // Tasks: owned by this person, or (provider journals) linked to one of this journal's visits. A clinician sees
+  // only tasks assigned to them, so an unassigned result reaches the "Pr:" before anyone else can close it.
+  const seenTaskIds = new Set<string>();
+  sources.tasks.forEach((task) => {
+    if (!task.id || seenTaskIds.has(task.id) || !isOpenBoardTask(task)) return;
+    seenTaskIds.add(task.id);
+    const encounterId = getIdFromReference(task.encounter?.reference, 'Encounter');
+    const owned = taskOwnerId(task) === practitionerId;
+    if (!owned && !(kind === 'provider' && encounterId && visitEncounterIds.has(encounterId))) return;
+    // A task on this provider's visit that someone else holds: shown with their name, not counted as an action.
+    const assignedTo = !owned && taskOwnerId(task) ? task.owner?.display || 'someone else' : undefined;
+    const encounter = encounterId ? encountersById.get(encounterId) : undefined;
+    const appointmentId =
+      getTaskInputValue(task, MANUAL_TASK.input.appointmentId) ??
+      getIdFromReference(encounter?.appointment?.[0]?.reference, 'Appointment');
+    const patientId = resolveTaskPatientId(task, encounter, sources.diagnosticReports ?? []);
+    const item = taskToJournalItem(task, {
+      patientId,
+      appointmentId,
+      encounterId,
+      isFollowUpVisit: Boolean(encounter?.partOf),
+    });
+    if (assignedTo) item.assignedTo = assignedTo;
+    const bucket = patientId ? bucketFor(patientId) : undefined;
+    const notTiedRow = bucket && notTiedByPatient.get(bucket);
+    if (bucket && bucket.visits.length) {
+      bucket.items.push(item);
+    } else if (notTiedRow) {
+      notTiedRow.items.push(item);
+    } else {
+      const row = { patient: bucket?.patient, visits: [], items: [item] };
+      notTied.push(row);
+      if (bucket) notTiedByPatient.set(bucket, row);
+    }
+  });
+  [...buckets.values(), ...notTied].forEach((row) => row.items.sort(byOwnThenSinceDesc));
 
   const pastStart = pastWeekStart(now);
   const isPastWeek = (visit: Visit): boolean =>
@@ -337,6 +504,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   todayDone.sort(byVisitStart);
   recent.sort((a, b) => compareDates(a.lastSeen, b.lastSeen));
   past.sort(byVisitStart);
+  notTied.sort((a, b) => bySinceDesc(a.items[0], b.items[0]));
 
   return {
     kind,
@@ -345,6 +513,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     todayDone,
     seenTodayCount: today.length + todayDone.length,
     recent,
+    notTied,
     past,
   };
 }
