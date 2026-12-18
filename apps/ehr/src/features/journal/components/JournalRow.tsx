@@ -134,6 +134,8 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
       aria-pressed={selected}
       onClick={() => onSelect(rowRef.key)}
       onKeyDown={(e) => {
+        // The row's own keys only: its icons and links get theirs.
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect(rowRef.key);
