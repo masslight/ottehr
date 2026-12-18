@@ -91,8 +91,10 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
-    await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
+    const agentBlank = page.getByTestId(dataTestIds.allergies.knownAllergiesInput);
+    await expect(agentBlank).toBeVisible(DEFAULT_TIMEOUT);
+    await agentBlank.click();
+    await expect(page.getByRole('listbox', { name: 'Quick picks' })).toBeVisible(DEFAULT_TIMEOUT);
   });
 
   test('allergy quick pick added from admin page appears in the Quick Picks menu on the allergies tab', async () => {
@@ -159,11 +161,14 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
-    await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
-    await quickPicksButton.click();
+    const agentBlank = page.getByTestId(dataTestIds.allergies.knownAllergiesInput);
+    await expect(agentBlank).toBeVisible(DEFAULT_TIMEOUT);
+    await agentBlank.click();
+    await page.getByRole('combobox', { name: 'Agent/Substance' }).fill(addedAllergyName);
 
-    await expect(page.getByRole('menuitem', { name: addedAllergyName }).first()).toBeVisible(DEFAULT_TIMEOUT);
+    await expect(
+      page.getByRole('listbox', { name: 'Quick picks' }).getByRole('option', { name: addedAllergyName }).first()
+    ).toBeVisible(DEFAULT_TIMEOUT);
   });
 
   test('selecting an admin-added allergy quick pick adds it to the allergies list', async () => {
@@ -175,13 +180,18 @@ test.describe('Admin-added quick picks are visible and usable on appointment tab
     await page.goto(`/in-person/${resourceHandler.appointment.id}/allergies`);
     await page.waitForURL(new RegExp('/in-person/.*/allergies'));
 
-    const quickPicksButton = page.getByRole('textbox', { name: 'Quick Picks' });
-    await expect(quickPicksButton).toBeVisible(DEFAULT_TIMEOUT);
-    await quickPicksButton.click();
+    const agentBlank = page.getByTestId(dataTestIds.allergies.knownAllergiesInput);
+    await expect(agentBlank).toBeVisible(DEFAULT_TIMEOUT);
+    await agentBlank.click();
+    await page.getByRole('combobox', { name: 'Agent/Substance' }).fill(addedAllergyName);
 
-    const menuItem = page.getByRole('menuitem', { name: addedAllergyName, exact: false });
+    const menuItem = page
+      .getByRole('listbox', { name: 'Quick picks' })
+      .getByRole('option', { name: addedAllergyName, exact: false })
+      .first();
     await expect(menuItem).toBeVisible(DEFAULT_TIMEOUT);
     await menuItem.click();
+    await page.getByTestId(dataTestIds.allergies.knownAllergiesAddButton).click();
 
     const allergiesList = page.getByTestId(dataTestIds.allergies.knownAllergiesList);
     await expect(allergiesList).toBeVisible(DEFAULT_TIMEOUT);
