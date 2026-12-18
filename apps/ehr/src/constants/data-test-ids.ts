@@ -973,6 +973,9 @@ export const dataTestIds = {
     addNoteButton: 'add-screening-note-button',
     askPatientQuestion: (fieldId: string) => `ask-patient-question-${fieldId}`,
     vaccinationNoteField: 'vaccination-note-field',
+    externalImmunizations: 'screening-external-immunizations',
+    addExternalImmunizationButton: 'screening-add-external-immunization',
+    recordExternalImmunizationsButton: 'screening-record-external-immunizations',
     answerDropdown: 'answer-dropdown',
   },
 
