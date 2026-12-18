@@ -1,11 +1,16 @@
 import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { completeJournalTask } from 'src/api/api';
+import { visitQuickTextsContext } from 'src/features/chat/chat.queries';
+import ChatModal from 'src/features/chat/ChatModal';
+import { getOfficePhoneNumber, PLACEHOLDER_PHONE_NUMBER } from 'src/helpers/getOfficePhoneNumber';
 import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/misc.helper';
 import { useApiClients } from 'src/hooks/useAppClients';
+import { useSupportPhonesMap } from 'src/hooks/useLocationSupportPhones';
 import PageContainer from 'src/layout/PageContainer';
+import { AppointmentMessaging } from 'utils/lib/types/api/messaging.types';
 import { JournalItem, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
 import { SupportChatModal } from '../../support-chat/components/SupportChatModal';
 import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
@@ -14,8 +19,9 @@ import { JournalDot } from '../components/JournalDot';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
 import { journalItemTask, JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
-import { buildJournalActions } from '../helpers/journalActions';
+import { buildJournalActions, JournalActionHandlers } from '../helpers/journalActions';
 import {
+  getChartVisit,
   inProgressLabel,
   isInProgress,
   JOURNAL_COLORS,
@@ -120,6 +126,11 @@ export const JournalPage = (): ReactElement => {
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [chatRef, setChatRef] = useState<JournalRowRef>();
+  const chatRow = chatRef?.row;
+  /** Chats marked read since the last load, like the tracking board row's local unread state (reset on new data). */
+  const [readChatPatientIds, setReadChatPatientIds] = useState<string[]>([]);
+  useEffect(() => setReadChatPatientIds([]), [data]);
   /** A Support Chat request: the Tasks page's Support Chat dialog, or its "Complete the request" dialog. */
   const [supportChat, setSupportChat] = useState<{ item: JournalItem; completing: boolean }>();
   const [notesTaskId, setNotesTaskId] = useState<string>();
@@ -151,6 +162,8 @@ export const JournalPage = (): ReactElement => {
 
   const allRefs = useMemo(() => (refs ? Object.values(refs).flat() : []), [refs]);
   const selected = allRefs.find((r) => r.key === selectedKey);
+  /** The chat keeps the row's section: it fills quick texts from the visit Progress Note opens. */
+  const setChatRow = (row?: JournalRowData): void => setChatRef(row && allRefs.find((r) => r.row === row));
 
   const changeOwner = (id: string): void => {
     setPickedOwnerId(id);
@@ -175,9 +188,21 @@ export const JournalPage = (): ReactElement => {
     await refetch();
   };
 
+  const handlers: JournalActionHandlers = {
+    onSelect: (key) => setSelectedKey(key),
+    onText: (row) => setChatRow(row),
+  };
+
   // Rows are memoized, so they get handlers that never change and call this render's.
-  const latest = useRef({ openTask });
-  latest.current = { openTask };
+  const latest = useRef({ handlers, openTask });
+  latest.current = { handlers, openTask };
+  const rowHandlers = useMemo<JournalActionHandlers>(
+    () => ({
+      onSelect: (key) => latest.current.handlers.onSelect(key),
+      onText: (row) => latest.current.handlers.onText(row),
+    }),
+    []
+  );
   const rowOpenTask = useCallback(
     (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => latest.current.openTask(row, item, anchor),
     []
@@ -194,10 +219,34 @@ export const JournalPage = (): ReactElement => {
       kind={kind}
       now={now}
       selected={ref.key === selectedKey}
+      handlers={rowHandlers}
       onSelect={toggleSelected}
       onOpenTask={rowOpenTask}
     />
   );
+
+  const { phonesByLocationName } = useSupportPhonesMap();
+  const chatVisit = chatRef && getChartVisit(chatRef);
+  // The paperwork link, AI interview link and booking time: today's visit, or the patient's upcoming booking, never a visit that's over.
+  const linkVisit =
+    chatRef?.section === 'cu' || chatRef?.section === 'td' || chatRef?.section === 'tdd'
+      ? chatRow?.visit
+      : chatRow?.visits.filter((v) => v.status === 'pending' && DateTime.fromISO(v.start) >= now.startOf('day')).at(-1);
+  // A row with no visit: its newest to-do's own Location.
+  const chatLocation = chatVisit?.location ?? chatRow?.location;
+  const chatMessaging: AppointmentMessaging | undefined = useMemo(() => {
+    if (!chatRow?.patient) return undefined;
+    const { patient } = chatRow;
+    return {
+      id: chatVisit?.appointmentId ?? patient.patientId,
+      encounterId: chatVisit?.encounterId ?? patient.patientId,
+      patient: { id: patient.patientId, firstName: patient.firstName, lastName: patient.lastName, dateOfBirth: '' },
+      smsModel: {
+        recipients: patient.phones.map((p) => ({ recipientResourceUri: p.recipientResourceUri, smsNumber: p.number })),
+        hasUnreadMessages: Boolean(patient.hasUnreadTexts) && !readChatPatientIds.includes(patient.patientId),
+      },
+    };
+  }, [chatRow, chatVisit, readChatPatientIds]);
 
   let content: ReactNode;
   if (ownersLoading || (isLoading && ownerId)) {
@@ -426,7 +475,7 @@ export const JournalPage = (): ReactElement => {
                   selected={selected}
                   kind={kind}
                   now={now}
-                  actions={selected ? buildJournalActions(selected) : []}
+                  actions={selected ? buildJournalActions(selected, kind, handlers) : []}
                   onOpenTask={openTask}
                 />
               )}
@@ -464,6 +513,36 @@ export const JournalPage = (): ReactElement => {
             onClose={() => {
               setSupportChat(undefined);
               void refetch();
+            }}
+          />
+        )}
+        {chatRow?.patient && chatMessaging && (
+          <ChatModal
+            appointment={chatMessaging}
+            onClose={() => setChatRow(undefined)}
+            onMarkAllRead={() => setReadChatPatientIds((ids) => [...ids, chatRow.patient!.patientId])}
+            quickTextsContext={{
+              ...visitQuickTextsContext({
+                patientFirstName: chatRow.patient.firstName,
+                patientLastName: chatRow.patient.lastName,
+                visitId: linkVisit?.appointmentId,
+                start: linkVisit?.start,
+                location: chatLocation,
+                // The visit's or to-do's own Location only, never the tracking board's last-selected one.
+                officePhone: chatLocation ? getOfficePhoneNumber(chatLocation) : PLACEHOLDER_PHONE_NUMBER,
+                phonesByLocationName,
+              }),
+              noVisit: !chatVisit,
+              noLinkVisit: !linkVisit,
+              noLocation: !chatVisit && !chatLocation,
+              linkVisitLocation:
+                linkVisit?.location && linkVisit.location.id !== chatLocation?.id
+                  ? visitQuickTextsContext({
+                      location: linkVisit.location,
+                      officePhone: getOfficePhoneNumber(linkVisit.location),
+                      phonesByLocationName,
+                    })
+                  : undefined,
             }}
           />
         )}

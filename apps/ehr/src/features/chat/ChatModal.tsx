@@ -34,12 +34,11 @@ import { dataTestIds } from '../../constants/data-test-ids';
 import { useApiClients } from '../../hooks/useAppClients';
 import useEvolveUser, { EvolveUser } from '../../hooks/useEvolveUser';
 import {
-  buildQuickTextVariables,
   CHAT_MESSAGES_POLL_MS,
   hasUnresolvedTokens,
   markChatMessagesReadInCache,
   QuickTextsContext,
-  resolveQuickText,
+  resolveOfferedQuickTexts,
   useFetchChatMessagesQuery,
   useGetMessagingConfigQuery,
   useQuickTextsQuery,
@@ -249,10 +248,10 @@ const ChatModal = memo(
     };
 
     const { data: rawQuickTexts = [] } = useQuickTextsQuery();
-    const quickTexts = useMemo(() => {
-      const vars = buildQuickTextVariables(quickTextsContext);
-      return rawQuickTexts.map((quickPick) => resolveQuickText(quickPick, vars));
-    }, [rawQuickTexts, quickTextsContext]);
+    const quickTexts = useMemo(
+      () => resolveOfferedQuickTexts(rawQuickTexts, quickTextsContext),
+      [rawQuickTexts, quickTextsContext]
+    );
     const visibleQuickTexts = useMemo(
       // Templates whose tokens have no value here (e.g. {{office-phone}} with no known office) are hidden rather
       // than offered with a literal placeholder the user could send to the patient.

@@ -1,12 +1,16 @@
 import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
 import { QueryClient, useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
+import { Location } from 'fhir/r4b';
+import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
+import { LOCATION_REVIEW_LINK_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
 import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { getSupportPhoneFor } from 'utils/lib/utils/support-dialog';
 import { getConversation, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { MessageModel } from './ChatModal';
@@ -97,7 +101,41 @@ export interface QuickTextsContext {
   bookingTime?: string;
   officePhone?: string;
   supportPhone?: string;
+  /** No visit to link to (a journal row with no visit): quick texts that need a visit aren't offered. */
+  noVisit?: boolean;
+  /** No visit today or upcoming booking (a journal row whose visits are over): no paperwork link, AI interview link or booking time. */
+  noLinkVisit?: boolean;
+  /** No Location (a journal row with no visit whose to-dos have none): no office phone or location values. */
+  noLocation?: boolean;
+  /** The journal chat's visit-link visit, when at another Location: quick texts with a visit value take its location values. */
+  linkVisitLocation?: Pick<QuickTextsContext, 'locationName' | 'locationReviewLink' | 'officePhone' | 'supportPhone'>;
 }
+
+/** A visit's quick-text values (the tracking board row's and the journal chat's). */
+export const visitQuickTextsContext = (visit: {
+  patientFirstName?: string;
+  patientLastName?: string;
+  visitId?: string;
+  /** ISO start. */
+  start?: string;
+  location?: Location;
+  officePhone: string;
+  phonesByLocationName: Record<string, string>;
+}): QuickTextsContext => {
+  const start = visit.start ? DateTime.fromISO(visit.start) : undefined;
+  return {
+    patientAppUrl: import.meta.env.VITE_APP_PATIENT_APP_URL,
+    patientFirstName: visit.patientFirstName,
+    patientLastName: visit.patientLastName,
+    visitId: visit.visitId,
+    locationName: visit.location?.name,
+    locationReviewLink: visit.location?.extension?.find((ext) => ext.url === LOCATION_REVIEW_LINK_EXTENSION_URL)
+      ?.valueUrl,
+    bookingTime: start?.isValid ? start.toFormat('h:mm a') : undefined,
+    officePhone: visit.officePhone,
+    supportPhone: getSupportPhoneFor(visit.location?.name, visit.phonesByLocationName) || '',
+  };
+};
 
 export interface ResolvedQuickText {
   name: string;
@@ -131,6 +169,46 @@ export const buildQuickTextVariables = (ctx: QuickTextsContext): Record<string, 
   'office-phone': ctx.officePhone ?? '',
   'support-phone': ctx.supportPhone ?? '',
 });
+
+const VISIT_ONLY_TOKEN_IDS: readonly (typeof QUICK_TEXT_TOKEN_IDS)[number][] = [
+  'paperwork-url',
+  'ai-interview-url',
+  'booking-time',
+];
+
+/** The quick texts the chat lists: none that need a value the chat doesn't have (a visit link, booking time, location). */
+export const offeredQuickTexts = <T extends QuickTextQuickPickData>(quickPicks: T[], ctx: QuickTextsContext): T[] => {
+  const missing = [
+    ...(ctx.noVisit ? VISIT_ONLY_TOKEN_IDS : []),
+    ...(ctx.noLinkVisit ? VISIT_ONLY_TOKEN_IDS : []),
+    ...(ctx.noLocation ? ['office-phone', 'location-name', 'location-review-link', 'support-phone'] : []),
+  ];
+  return quickPicks.filter((quickPick) => !usesToken(quickPick, missing));
+};
+
+const usesToken = (quickPick: QuickTextQuickPickData, ids: readonly string[]): boolean =>
+  ids.some((id) => `${quickPick.english} ${quickPick.spanish ?? ''}`.includes(`{{${id}}}`));
+
+/** The chat's quick texts, offered and filled in. */
+export const resolveOfferedQuickTexts = (
+  quickPicks: QuickTextQuickPickData[],
+  ctx: QuickTextsContext
+): ResolvedQuickText[] => {
+  const vars = buildQuickTextVariables(ctx);
+  const link = ctx.linkVisitLocation;
+  const linkVars =
+    link &&
+    buildQuickTextVariables({
+      ...ctx,
+      locationName: link.locationName,
+      locationReviewLink: link.locationReviewLink,
+      officePhone: link.officePhone,
+      supportPhone: link.supportPhone,
+    });
+  return offeredQuickTexts(quickPicks, ctx).map((quickPick) =>
+    resolveQuickText(quickPick, linkVars && usesToken(quickPick, VISIT_ONLY_TOKEN_IDS) ? linkVars : vars)
+  );
+};
 
 // replaceTemplateVariablesHandlebars leaves a {{token}} in place when it has no value; such text must not be sent.
 export const hasUnresolvedTokens = (text: string | undefined): boolean => /\{\{[\w-]+\}\}/.test(text ?? '');
