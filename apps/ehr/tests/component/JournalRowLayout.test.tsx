@@ -77,6 +77,15 @@ describe('journal row layout', () => {
     expect(pageCss()).not.toMatch(new RegExp(`@media [^{]*\\{\\.${narrow?.[2]}\\{`));
   });
 
+  it('puts the to-dos under the name and beside the icons, which span both lines, in a narrow list', () => {
+    const row = renderRow();
+    const narrow = pageCss().match(/@container \(max-width: ?\d+px\)\{(.*?\})\}/)?.[1] ?? '';
+    const cell = (selector: string): string => narrow.match(new RegExp(`\\.${selector}\\{([^}]*)\\}`))?.[1] ?? '';
+    expect(row.querySelector('.journal-todo')).toBeInTheDocument();
+    expect(cell('journal-todo')).toBe('grid-column:2;grid-row:2;');
+    expect(cell(ROW_ACTIONS_CLASS)).toBe('grid-column:3;grid-row:1/span 2;');
+  });
+
   it('wraps the icons when they don’t fit next to the name, so they never cover it', () => {
     const row = renderRow();
     expect(row.querySelector(`.${ROW_ACTIONS_CLASS}`)).toHaveStyle({ flexWrap: 'wrap', justifyContent: 'flex-end' });
