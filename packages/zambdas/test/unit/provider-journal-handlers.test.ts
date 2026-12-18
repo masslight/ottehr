@@ -264,6 +264,80 @@ describe('get-provider-journal access', () => {
     );
   });
 
+  it('flags unread texts, and leaves phone labels to get-journal-phone-labels', async () => {
+    mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
+    const owned = {
+      ...createTask({ category: MANUAL_TASK.category.other, title: 'Call' }),
+      id: 'task-1',
+      owner: { reference: `Practitioner/${PRACTITIONER_ID}` },
+      input: [
+        { type: { coding: [{ code: MANUAL_TASK.input.patient }] }, valueReference: { reference: 'Patient/pat-1' } },
+      ],
+    };
+    const text = {
+      ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Text message from Ava Chen' }),
+      id: 'task-text',
+      owner: { reference: `Practitioner/${PRACTITIONER_ID}` },
+      code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
+      input: owned.input,
+    };
+    const booking = {
+      resourceType: 'Appointment',
+      id: 'appt-1',
+      start: '2026-11-01T15:00:00.000Z',
+      participant: [{ actor: { reference: 'Patient/pat-1' } }],
+      meta: { tag: [{ system: CREATED_BY_SYSTEM, display: 'Patient (410) 555-0123' }] },
+    };
+    const intake = {
+      resourceType: 'QuestionnaireResponse',
+      encounter: { reference: 'Encounter/enc-1' },
+      meta: { tag: [INTAKE_PAPERWORK_QR_TAG] },
+      item: [
+        { linkId: 'full-name', answer: [{ valueString: 'Mei Chen' }] },
+        { linkId: 'consent-form-signer-relationship', answer: [{ valueString: 'Parent' }] },
+      ],
+    };
+    const accountPhone = {
+      resourceType: 'RelatedPerson',
+      id: 'rp-1',
+      patient: { reference: 'Patient/pat-1' },
+      relationship: [
+        { coding: [{ system: `${PRIVATE_EXTENSION_BASE_URL}/relationship`, code: 'user-relatedperson' }] },
+      ],
+      telecom: [{ system: 'sms', value: '+14105550123' }],
+    };
+    mockGetAllPages.mockImplementation(async ({ resourceType, params }) => {
+      const has = (name: string): boolean => params.some((p: { name: string }) => p.name === name);
+      if (resourceType === 'Task' && has('owner')) return [owned, text];
+      if (resourceType === 'Patient')
+        return [{ resourceType: 'Patient', id: 'pat-1', name: [{ given: ['Ava'], family: 'Chen' }] }, accountPhone];
+      if (resourceType === 'Appointment') return [booking];
+      if (resourceType === 'Encounter' && has('appointment'))
+        return [{ resourceType: 'Encounter', id: 'enc-1', appointment: [{ reference: 'Appointment/appt-1' }] }, intake];
+      return [];
+    });
+    // The tracking board's search: SMS Communications from the account phone numbers, with their senders.
+    const unreadText = {
+      resourceType: 'Communication',
+      id: 'sms-1',
+      status: 'completed',
+      sender: { reference: 'RelatedPerson/rp-1' },
+    };
+    mockFhir.search.mockResolvedValue({ unbundle: () => [unreadText, accountPhone] });
+    const journal = JSON.parse((await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'UTC' })).body);
+    expect(journal.notTied[0].patient.phones).toEqual([
+      { number: '+14105550123', recipientResourceUri: 'RelatedPerson/rp-1' },
+    ]);
+    // Reading every booking of every shown patient made the journal slow; the side column asks for one patient.
+    expect(mockGetAllPages.mock.calls.some(([search]) => search.resourceType === 'Appointment')).toBe(false);
+    expect(journal.notTied[0].patient.hasUnreadTexts).toBe(true);
+    const textItem = journal.notTied
+      .flatMap((row: JournalRow) => row.items)
+      .find((i: JournalItem) => i.id === 'task-text');
+    expect(textItem).toMatchObject({ label: 'Reply to text', unread: true });
+    expect(mockFhir.search.mock.calls[0][0]).toMatchObject({ resourceType: 'Communication' });
+  });
+
   it('dates each "Reply to patient message" from its own thread’s newest unread patient message, in one search', async () => {
     mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
     const threadA = { system: SUPPORT_CHAT_THREAD_SYSTEM, code: '6f1c1c2e-5555-4a5a-9c2b-00000000000a' };
@@ -505,10 +579,14 @@ describe('complete-journal-task', () => {
     expect(mockFhir.patch).not.toHaveBeenCalled();
   });
 
-  it('completes every kind the Tasks page completes: manual tasks, patient requests, faxes and eRX', async () => {
+  it('completes every kind the Tasks page completes: manual tasks, patient requests, texts, faxes and eRX', async () => {
     const kinds: Partial<Task>[] = [
       createTask({ category: MANUAL_TASK.category.other, title: 'Call pharmacy' }),
       createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Prescription Refill' }),
+      {
+        ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Text message from Robert Hill' }),
+        code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
+      },
       {
         ...createTask({ category: FAX_TASK.category, title: 'Inbound fax' }),
         code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.matchInboundFax }] },

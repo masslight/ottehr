@@ -489,6 +489,7 @@ export const JournalPage = (): ReactElement => {
             onDone={closeTaskMenu}
             onNotes={setNotesTaskId}
             onSupportChat={(item, completing) => setSupportChat({ item, completing })}
+            onText={() => setChatRow(taskMenu.row)}
             onComplete={completeTask}
             onChanged={() => void refetch()}
           />
@@ -520,7 +521,11 @@ export const JournalPage = (): ReactElement => {
           <ChatModal
             appointment={chatMessaging}
             onClose={() => setChatRow(undefined)}
-            onMarkAllRead={() => setReadChatPatientIds((ids) => [...ids, chatRow.patient!.patientId])}
+            onMarkAllRead={() => {
+              // ChatModal marks read on close without waiting, so reload once the read is saved.
+              setReadChatPatientIds((ids) => [...ids, chatRow.patient!.patientId]);
+              void refetch();
+            }}
             quickTextsContext={{
               ...visitQuickTextsContext({
                 patientFirstName: chatRow.patient.firstName,

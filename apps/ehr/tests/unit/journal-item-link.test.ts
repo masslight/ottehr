@@ -8,7 +8,7 @@ import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { FAX_TASK, MANUAL_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
-import { journalItemLink, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
+import { journalItemLink, summarizeItems, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
 import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
 
 const item = (overrides: Partial<JournalItem>): JournalItem => ({
@@ -67,6 +67,11 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     const fax = item({ kind: 'fax', appointmentId: undefined, patientId: undefined, communicationId: 'comm-1' });
     expect(journalItemLink({ ...fax, code: FAX_TASK.code.matchInboundFax })).toBe('/inbound-fax/comm-1/match');
     expect(journalItemLink({ ...fax, code: FAX_TASK.code.reviewInboundFax })).toBe('/tasks');
+  });
+
+  it('counts a text as unread only while the patient has unread texts, like Support Chat requests', () => {
+    const text = (id: string, unread?: boolean): JournalItem => item({ id, kind: 'text-message', unread });
+    expect(summarizeItems([text('a', true), text('b')])).toBe('2 actions to take: 1 unread text, 1 text');
   });
 
   it('opens a referral task where the Tasks page\'s "Go to task" does, not its Task notes', () => {
