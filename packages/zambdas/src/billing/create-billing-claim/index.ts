@@ -19,7 +19,6 @@ import { getResourcesFromBatchInlineRequests } from 'utils/lib/fhir/helpers';
 import { getCandidPlanTypeCodeFromCoverage } from 'utils/lib/helpers/helpers';
 import { InternalError } from 'utils/lib/helpers/oystehrApi';
 import {
-  CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_CMS_PLACE_OF_SERVICE,
   CODE_SYSTEM_HL7_HCPCS,
   CODE_SYSTEM_ICD_10,
@@ -51,6 +50,7 @@ import {
   determineRulesEngineForClaim,
   ensureClaimInsurance,
   findRef,
+  getClaimTypeCoding,
   kickOffRulesEngine,
   payerDisplay,
   prepareWorkingCopy,
@@ -271,8 +271,8 @@ function buildClaim(copies: OriginalResources, params: CreateClaimParams, payerN
   const claim: Claim = {
     resourceType: 'Claim',
     status: 'draft',
-    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }, ...statusTags] },
-    type: { coding: [{ system: CODE_SYSTEM_CLAIM_TYPE, code: 'professional' }] },
+    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }, getClaimTypeCoding(), ...statusTags] },
+    type: { coding: [getClaimTypeCoding()] },
     use: 'claim',
     created: serviceDate,
     patient: { reference: `Patient/${copies.patient.id}` },
