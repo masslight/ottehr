@@ -25,20 +25,16 @@ export const getInsurancePlansAndOrgs = async (
   return results.map(settledValueOrThrow);
 };
 
-export const parseEligibilityCheckResponsePromiseResult = async (
-  eligibilityCheckResponse: PromiseFulfilledResult<Response> | PromiseRejectedResult
-): Promise<InsuranceCheckStatusWithDate> => {
+export const parseEligibilityCheckResponsePromiseResult = (
+  eligibilityCheckResponse: PromiseSettledResult<CoverageEligibilityResponse>
+): InsuranceCheckStatusWithDate => {
   const now = DateTime.now().toISO();
   if (eligibilityCheckResponse.status === 'rejected') {
     console.log('eligibility check service failure reason: ', JSON.stringify(eligibilityCheckResponse.reason, null, 2));
     return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
-  } else if (!eligibilityCheckResponse.value.ok) {
-    const message = await eligibilityCheckResponse.value.json();
-    console.log('eligibility check service failure reason: ', JSON.stringify(message, null, 2));
-    return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
   }
   try {
-    const coverageResponse = (await eligibilityCheckResponse.value.json()) as CoverageEligibilityResponse;
+    const coverageResponse = eligibilityCheckResponse.value;
     console.log('coverageResponse: ', JSON.stringify(coverageResponse, null, 2));
     return parseCoverageEligibilityResponse(coverageResponse);
   } catch (error: any) {

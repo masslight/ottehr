@@ -128,7 +128,13 @@ describe('open-document-link', () => {
     mockSendDocumentLinkEmailAttempt.mockResolvedValue({ resourceType: 'Task', id: 'attempt-2' });
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({ ok: true, json: async () => ({ signedUrl: 'https://z3.example.test/signed' }) })
+      // The SDK reads a body as JSON only when the response says that is what it is.
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ signedUrl: 'https://z3.example.test/signed' }), {
+            headers: { 'content-type': 'application/json' },
+          })
+      )
     );
   });
   afterEach(() => vi.unstubAllGlobals());
