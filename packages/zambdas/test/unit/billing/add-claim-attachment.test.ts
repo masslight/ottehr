@@ -454,12 +454,11 @@ describe('add-claim-attachment', () => {
       supportingInfo: [1, 3].map((sequence) => ({ sequence, category: { coding: [] } })),
     });
     const oystehr = makeClient();
-    await performEffect(oystehr, {
+    await attach(oystehr, {
       claimId: 'claim-id',
       name: 'My Title',
       fileName: 'File.new.pdf',
       secrets: { PROJECT_API: 'https://project-api.zapehr.com/v1', PROJECT_ID: 'project-id' },
-      agent: TEST_AGENT,
     });
     const [{ requests }] = (oystehr.fhir.transaction as Mock).mock.calls[0];
     expect(requests[1].operations[0].value.sequence).toBe(4);
