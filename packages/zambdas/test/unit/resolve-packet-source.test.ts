@@ -493,6 +493,21 @@ describe('resolveDocumentPacketPlan', () => {
       expect(keepOriginals).toBe(true);
     });
 
+    it('builds the merged PDF unless the caller says no recipient needs it', async () => {
+      documentsById = { 'doc-1': docRef('doc-1', 'https://z3.example/a.pdf') };
+
+      await resolve(documents(['doc-1']));
+      await resolveDocumentPacketPlan({
+        oystehr,
+        token: 'token',
+        secrets: null,
+        source: documents(['doc-1']),
+        needsPdf: false,
+      });
+
+      expect(mockBuildDocumentPacketSection.mock.calls.map(([args]) => args.renderPdf)).toEqual([true, false]);
+    });
+
     it('keeps the requested order for documents of the same date', async () => {
       documentsById = {
         'doc-a': docRef('doc-a', 'https://z3.example/a.pdf', { date: '2026-05-01T00:00:00.000Z' }),

@@ -75,8 +75,13 @@ export const resolveDocumentPacketPlan = async (args: {
   token: string;
   secrets: Secrets | null;
   source: DocumentPacketSource;
+  /**
+   * Whether any recipient gets the merged PDF. Only a Docs-table send acts on `false`: its email recipients get
+   * a zip of the originals, so with no fax recipient it skips rendering and merging altogether. Defaults to `true`.
+   */
+  needsPdf?: boolean;
 }): Promise<DocumentPacketPlan> => {
-  const { oystehr, token, secrets, source } = args;
+  const { oystehr, token, secrets, source, needsPdf = true } = args;
 
   switch (source.type) {
     case 'visit':
@@ -112,6 +117,7 @@ export const resolveDocumentPacketPlan = async (args: {
         sourceType: source.type,
         patientId: source.patientId,
         documentReferenceIds: source.documentReferenceIds,
+        needsPdf,
       });
     case 'document':
       return resolveDocuments({
@@ -120,6 +126,7 @@ export const resolveDocumentPacketPlan = async (args: {
         sourceType: source.type,
         patientId: source.patientId,
         documentReferenceIds: [source.documentReferenceId],
+        needsPdf,
       });
     case 'referral':
       return resolveReferral({ oystehr, token, secrets, referralId: source.referralId });
@@ -350,8 +357,9 @@ const resolveDocuments = async (args: {
   sourceType: Extract<DocumentPacketSource['type'], 'documents' | 'document'>;
   patientId: string;
   documentReferenceIds: string[];
+  needsPdf: boolean;
 }): Promise<DocumentPacketPlan> => {
-  const { oystehr, token, sourceType, patientId, documentReferenceIds } = args;
+  const { oystehr, token, sourceType, patientId, documentReferenceIds, needsPdf } = args;
 
   const documents = await getPacketSourceDocuments(oystehr, patientId, documentReferenceIds);
   const parts = collectDocumentsParts(documents);
@@ -376,6 +384,7 @@ const resolveDocuments = async (args: {
             parts,
             budget: createDocumentPacketByteBudget(sourceType),
             keepOriginals: true,
+            renderPdf: needsPdf,
           }),
         ]
       : [],

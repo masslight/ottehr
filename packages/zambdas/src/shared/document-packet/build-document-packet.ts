@@ -38,6 +38,8 @@ export interface DocumentPacketSection {
   pageCount: number;
   parts: DocumentPacketPart[];
   originals?: DocumentPacketOriginal[];
+  /** Set when the section was built with `renderPdf: false`: `bytes` is empty and it cannot be faxed. */
+  withoutPdf?: true;
 }
 
 export interface DocumentPacketOriginal {
@@ -105,8 +107,14 @@ export async function buildDocumentPacketSection(args: {
   budget?: DocumentPacketByteBudget;
   /** Also return the downloaded source files unchanged (see `DocumentPacketSection.originals`). */
   keepOriginals?: boolean;
+  /**
+   * `false` downloads and size-checks the files without rendering or merging them, for a send whose every
+   * recipient gets the originals; the section then has no PDF (empty bytes, zero pages). Requires `keepOriginals`.
+   */
+  renderPdf?: boolean;
 }): Promise<DocumentPacketSection> {
-  const { token, subject, parts, keepOriginals } = args;
+  const { token, subject, parts, keepOriginals, renderPdf = true } = args;
+  if (!renderPdf && !keepOriginals) throw new Error('A document packet section without a PDF must keep its originals');
   const budget = args.budget ?? createDocumentPacketByteBudget('visit');
   const originals: DocumentPacketOriginal[] = [];
 
@@ -128,6 +136,7 @@ export async function buildDocumentPacketSection(args: {
     if (keepOriginals) {
       originals[index] = { title: part.title, contentType: part.contentType, z3Url: part.z3Url, bytes: raw };
     }
+    if (!renderPdf) return undefined;
 
     try {
       return await normalizeFileToPdf(raw, part.contentType ?? (part.z3Url ? getMimeType(part.z3Url) : undefined));
@@ -147,9 +156,11 @@ export async function buildDocumentPacketSection(args: {
     }
   });
 
+  if (!renderPdf) return { subject, bytes: new Uint8Array(), pageCount: 0, parts, originals, withoutPdf: true };
+
   let merged: Awaited<ReturnType<typeof mergePdfDocuments>>;
   try {
-    merged = await mergePdfDocuments(partBytes);
+    merged = await mergePdfDocuments(partBytes.filter((bytes): bytes is Uint8Array => bytes !== undefined));
   } catch (error) {
     throw new Error('A document packet source document is not a valid PDF. The entire packet was not sent.', {
       cause: error,

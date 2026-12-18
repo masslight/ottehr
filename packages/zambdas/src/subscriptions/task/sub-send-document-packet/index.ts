@@ -9,6 +9,7 @@ import {
   DocumentPacketJobFailureReason,
   DocumentPacketSource,
   DocumentPacketTaskPayload,
+  isEmailRecipient,
 } from 'utils/lib/types/api/document-packet.types';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { DocumentPacketTooLargeError } from '../../../shared/document-packet/build-document-packet';
@@ -83,7 +84,13 @@ export const index = wrapTaskHandler(
       const organizationId = getSecret(SecretsKeys.ORGANIZATION_ID, secrets);
 
       const [plan, organization, senderPractitioner] = await Promise.all([
-        resolveDocumentPacketPlan({ oystehr, token, secrets, source }),
+        resolveDocumentPacketPlan({
+          oystehr,
+          token,
+          secrets,
+          source,
+          needsPdf: payload.recipients.some((recipient) => !isEmailRecipient(recipient)),
+        }),
         oystehr.fhir.get<Organization>({ resourceType: 'Organization', id: organizationId }),
         oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: payload.senderPractitionerId }),
       ]);

@@ -494,6 +494,30 @@ describe('deliverDocumentPacket for a Docs-table send (zip by email)', () => {
     ]);
   });
 
+  it('refuses to fax a packet that was prepared without its PDF', async () => {
+    const withoutPdf = zipPlan();
+    withoutPdf.sections[0] = { ...withoutPdf.sections[0], bytes: new Uint8Array(), pageCount: 0, withoutPdf: true };
+
+    await expect(
+      deliverDocumentPacket(
+        deliverArgs([{ email: 'a@example.com' }, { faxNumber: '+12125551111' }], { plan: withoutPdf })
+      )
+    ).rejects.toThrow(/prepared without a PDF/);
+    expect(mockUploadDocumentArchive).not.toHaveBeenCalled();
+    expect(mockSendFaxAttempt).not.toHaveBeenCalled();
+  });
+
+  it('emails the zip from a packet prepared without its PDF', async () => {
+    const withoutPdf = zipPlan();
+    withoutPdf.sections[0] = { ...withoutPdf.sections[0], bytes: new Uint8Array(), pageCount: 0, withoutPdf: true };
+
+    const results = await deliverDocumentPacket(deliverArgs([{ email: 'a@example.com' }], { plan: withoutPdf }));
+
+    expect(results.map((result) => result.status)).toEqual(['sent']);
+    expect(mockBuildPacketForRecipient).not.toHaveBeenCalled();
+    expect(mockUploadDocumentArchive).toHaveBeenCalledTimes(1);
+  });
+
   it('still faxes the merged PDF with a cover sheet when the send also has email recipients', async () => {
     const results = await deliverDocumentPacket(
       deliverArgs([{ faxNumber: '+12125551111' }, { email: 'a@example.com' }], { plan: zipPlan() })

@@ -538,6 +538,41 @@ describe('buildDocumentPacketSection', () => {
     await expect(buildDocumentPacketSection(section('second'))).rejects.toThrow(/exceeds the 20 MB limit/);
   });
 
+  it('keeps the downloaded files without rendering or merging them when no recipient needs the PDF', async () => {
+    const notAPdf = new Uint8Array([1, 2, 3]);
+
+    const section = await buildDocumentPacketSection({
+      token: 'token',
+      subject,
+      parts: [{ title: 'notes.pdf', contentType: 'application/pdf', bytes: notAPdf }],
+      keepOriginals: true,
+      renderPdf: false,
+    });
+
+    expect(section).toMatchObject({ pageCount: 0, withoutPdf: true });
+    expect(section.bytes).toHaveLength(0);
+    expect(section.originals).toEqual([{ title: 'notes.pdf', contentType: 'application/pdf', bytes: notAPdf }]);
+  });
+
+  it('still enforces the size limit when it skips the PDF', async () => {
+    await expect(
+      buildDocumentPacketSection({
+        token: 'token',
+        subject,
+        parts: [{ title: 'huge.pdf', bytes: new Uint8Array(DOCUMENT_PACKET_MAX_BYTES + 1) }],
+        budget: createDocumentPacketByteBudget('documents'),
+        keepOriginals: true,
+        renderPdf: false,
+      })
+    ).rejects.toThrow(DocumentPacketTooLargeError);
+  });
+
+  it('refuses to skip the PDF without keeping the files, which would leave nothing to send', async () => {
+    await expect(
+      buildDocumentPacketSection({ token: 'token', subject, parts: [{ title: 'a.pdf' }], renderPdf: false })
+    ).rejects.toThrow(/must keep its originals/);
+  });
+
   it('reports an exceeded budget as a too-large error', () => {
     const budget = createDocumentPacketByteBudget('document');
 

@@ -179,6 +179,31 @@ describe('sub-send-document-packet', () => {
     expect(mockSendErrors).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { recipients: [{ email: 'a@example.com' }], needsPdf: false },
+    { recipients: [{ email: 'a@example.com' }, { faxNumber: '+12125551234' }], needsPdf: true },
+  ])(
+    'asks for the merged PDF only when a recipient gets a fax (needsPdf: $needsPdf)',
+    async ({ recipients, needsPdf }) => {
+      mockResolveDocumentPacketPlan.mockResolvedValue({ patient: { resourceType: 'Patient', id: 'patient-1' } });
+      mockDeliverDocumentPacket.mockResolvedValue([]);
+      const documentsPayload: DocumentPacketTaskPayload = {
+        ...payload,
+        source: { type: 'documents', patientId: 'patient-1', documentReferenceIds: ['doc-1'] },
+        recipients,
+      };
+
+      await runHandler({
+        ...task,
+        input: [
+          { type: { coding: [DOCUMENT_PACKET_REQUEST_TASK_INPUT] }, valueString: JSON.stringify(documentsPayload) },
+        ],
+      });
+
+      expect(mockResolveDocumentPacketPlan).toHaveBeenCalledWith(expect.objectContaining({ needsPdf }));
+    }
+  );
+
   it('marks a referral Sent only as the version its packet was built from', async () => {
     const referralPayload: DocumentPacketTaskPayload = {
       ...payload,

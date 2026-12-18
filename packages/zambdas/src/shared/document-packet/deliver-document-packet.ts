@@ -80,6 +80,10 @@ export const deliverDocumentPacket = async (args: {
   const body = toDocumentPacketBody(plan.sections);
   const getsArchive = (recipient: DocumentPacketRecipient): boolean =>
     plan.emailFormat === 'zip' && isEmailRecipient(recipient);
+  // A plan resolved for archive-only recipients never rendered its PDF, so it has nothing to fax.
+  if (plan.sections.some((section) => section.withoutPdf) && !recipients.every(getsArchive)) {
+    throw new Error('The document packet was prepared without a PDF, but a recipient needs one. Nothing was sent.');
+  }
   // Each section requires at least one cover page. Reject a body that cannot possibly fit before
   // repeating cover rendering and full-packet merging for every recipient. The page limit belongs to the
   // PDF, so a send whose recipients all get the archive is not held to it.
