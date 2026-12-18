@@ -651,6 +651,7 @@ export interface ClaimDetailResponse {
     revenueCode: string;
     drug?: { ndc: string; quantity: number; units: string };
     orderingProvider?: { firstName: string; lastName: string; npi?: string; providerId?: string };
+    priorAuthorizationNumber?: string;
   }[];
   billed: number;
   allowed: number;
@@ -687,6 +688,7 @@ export interface ClaimDetailResponse {
   accidentType: CLAIM_ACCIDENT_TYPE[];
   accidentState: string;
   accidentDate: string;
+  priorAuthorizationNumber: string;
   attachments: ClaimAttachment[];
   writeOffs: ClaimWriteOff[];
   invoices: ClaimInvoiceSummary[];

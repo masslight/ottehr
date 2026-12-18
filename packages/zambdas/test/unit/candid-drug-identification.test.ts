@@ -89,6 +89,17 @@ describe('buildDrugIdentification', () => {
     });
   });
 
+  it('sends a dose in mcg as mg, since Candid has no mcg unit', () => {
+    const ma = makeMedicationAdministration({ id: 'ma-1', ndcCode: '00487-9501-25', dose: 50, doseUnit: 'mcg' });
+
+    expect(buildDrugIdentification(makeProcedure('ma-1'), [ma])).toEqual({
+      serviceIdQualifier: 'N4',
+      nationalDrugCode: '00487-9501-25',
+      nationalDrugUnitCount: '0.05',
+      measurementUnitCode: 'ME',
+    });
+  });
+
   it('returns undefined when procedure has no partOf', () => {
     const ma = makeMedicationAdministration({ id: 'ma-1', ndcCode: '12345-6789-01', dose: 1, doseUnit: 'mg' });
     const procedure = makeProcedure(); // no partOf

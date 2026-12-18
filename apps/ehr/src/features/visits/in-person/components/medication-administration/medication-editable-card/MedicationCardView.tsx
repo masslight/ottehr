@@ -82,6 +82,7 @@ type MedicationCardViewProps = {
   ) => MedicationData[Field] | '' | undefined;
   showErrors: boolean;
   fieldErrors: Record<string, boolean>;
+  ndcError?: string;
   getFieldType: (field: keyof MedicationData) => InHouseMedicationFieldType;
   isEditable: boolean;
   saveButtonText: string;
@@ -117,6 +118,7 @@ export const MedicationCardView: React.FC<MedicationCardViewProps> = ({
   type,
   showErrors,
   fieldErrors,
+  ndcError,
   getFieldType,
   isEditable,
   saveButtonText,
@@ -509,6 +511,7 @@ export const MedicationCardView: React.FC<MedicationCardViewProps> = ({
             isRequired={(field) => fieldsConfig[field]?.isRequired ?? false}
             getFieldValue={getFieldValue}
             onFieldValueChange={onFieldValueChange}
+            ndcError={ndcError}
             selectsOptions={selectsOptions}
             quickPicks={menuQuickPicks}
             quickPicksLoading={Boolean(showFhirQuickPicks) && fhirQuickPicksLoading}
@@ -600,6 +603,7 @@ export const MedicationCardView: React.FC<MedicationCardViewProps> = ({
                 onChange={onFieldValueChange}
                 required={config!.isRequired}
                 showError={showErrors || fieldErrors[field]}
+                errorMessage={field === 'ndc' ? ndcError : undefined}
                 selectsOptions={selectsOptions}
                 {...(field === 'lotNumber' ? { inventoryLots, onInventoryLotPick } : {})}
               />
