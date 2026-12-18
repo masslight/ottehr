@@ -27,3 +27,13 @@ export interface GetChatDataResponse {
   // absent when no encounter was named, or it is not one of this patient's
   visit?: ChatVisitData;
 }
+
+export const GetChatUnreadStatusInputSchema = z.object({
+  patientId: z.string().trim().uuid(),
+});
+
+export type GetChatUnreadStatusInput = z.output<typeof GetChatUnreadStatusInputSchema>;
+
+export interface GetChatUnreadStatusResponse {
+  hasUnreadMessages: boolean;
+}

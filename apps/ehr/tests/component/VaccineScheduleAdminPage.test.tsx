@@ -25,7 +25,6 @@ describe('VaccineScheduleAdminPage', () => {
     expect(within(laneCard('Hep B')).getByText('HepB 3-dose series · Target: 3')).toBeInTheDocument();
     expect(screen.getAllByText('Routine')).toHaveLength(11);
     expect(within(laneCard('MenB')).getByText('Shared decision')).toBeInTheDocument();
-    expect(screen.queryByText('Awaiting clinical review')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
@@ -76,7 +75,7 @@ describe('VaccineScheduleAdminPage', () => {
     for (const name of ['Hep A', 'Polio'])
       expect(within(laneCard(name)).getByText(/does not start it at 19 or older/)).toBeInTheDocument();
     const hpv = laneCard('HPV');
-    expect(within(hpv).getByText('19–26 years:').nextSibling).toHaveTextContent('Awaiting clinical review');
+    expect(within(hpv).getByText('19–26 years:').nextSibling).toHaveTextContent('Routine');
     expect(within(hpv).getByText('27–45 years:').nextSibling).toHaveTextContent('Shared decision');
     expect(within(hpv).getByRole('row', { name: /^Dose 1 / })).toHaveTextContent('46 years');
     const intervalCells = (row: string): string[][] =>
@@ -101,7 +100,7 @@ describe('VaccineScheduleAdminPage', () => {
     expect(within(flu).getByText(/Season: 07\/01\/2026 – 06\/30\/2027/)).toBeInTheDocument();
     expect(firstCells(flu)).toEqual(['Dose 1Conditional', 'Dose 2 (every season)Conditional']);
     expect(within(flu).getByText('Dose is not required for those 9 years or older')).toBeInTheDocument();
-    expect(within(flu).getByText('Awaiting clinical review')).toBeInTheDocument();
+    expect(within(flu).getByText('Routine')).toBeInTheDocument();
     const [infants, twoPlus] = [laneCard('COVID-19', 0), laneCard('COVID-19', 1)];
     expect(
       within(infants).getByText(/COVID-19 start at 6mo-23mo series .* Season: 09\/02\/2026 – Open/)
@@ -110,6 +109,10 @@ describe('VaccineScheduleAdminPage', () => {
     expect(within(twoPlus).getByText('2–18 years, in the AAP risk groups:').nextSibling).toHaveTextContent(
       'Risk-based'
     );
+    expect(within(twoPlus).getByText('2–17 years, not at increased risk:').nextSibling).toHaveTextContent(
+      'Shared decision'
+    );
+    expect(within(infants).getByText('Shared decision')).toBeInTheDocument();
     expect(firstCells(laneCard('RSV antibody'))).toEqual(['Dose 1']);
   });
 

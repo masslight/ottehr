@@ -103,7 +103,7 @@ const NO_LOT_DETAILS = { lotNumber: undefined, expDate: undefined, ndc: undefine
 const QUICK_PICK_LOT_DETAILS = {
   lotNumber: 'OLD-LOT',
   expDate: '2025-01-31',
-  ndc: '0000-0000-00',
+  ndc: '00000-0000-00',
   manufacturer: 'Old Maker',
 };
 
