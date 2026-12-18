@@ -1,12 +1,13 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, DiagnosticReport, Encounter, Patient, RelatedPerson, Task } from 'fhir/r4b';
+import { Appointment, Communication, DiagnosticReport, Encounter, Patient, RelatedPerson, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { chunkThings } from 'utils/lib/fhir/chat';
 import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { GetProviderJournalInputSchema, JournalKind } from 'utils/lib/types/api/provider-journal.types';
+import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { isValidUUID } from 'utils/lib/validation/helper';
@@ -19,6 +20,7 @@ import {
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
+import { getThreadIdFromTask, isUnreadFor } from '../../../shared/support-chat/thread';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
 import { buildJournal, JOURNAL_WINDOW_DAYS, pastWeekStart, resolveTaskPatientId } from './helpers';
@@ -121,7 +123,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     ]),
   ].filter(isValidUUID);
 
-  const [olderVisitResources, extraPatientResources] = await Promise.all([
+  const [olderVisitResources, extraPatientResources, unreadMessageSentAt] = await Promise.all([
     // Older visits matter only on rows with a to-do: they keep the row in Recent and give its "Seen" and chart links.
     // To-dos are tasks and notes to sign, and every note to sign is on an unfinished visit above.
     Promise.all(
@@ -148,6 +150,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
           oystehr
         )
       : [],
+    getUnreadMessageSentAt(oystehr, tasks),
   ]);
 
   const visitResources = deduplicateUnbundledResources([
@@ -178,9 +181,51 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     tasks,
     taskEncounters,
     diagnosticReports,
+    unreadMessageSentAt,
   });
   return lambdaResponse(200, journal);
 });
+
+/** Unread portal requests: the newest unread patient message in each request's Support Chat thread. */
+async function getUnreadMessageSentAt(oystehr: Oystehr, tasks: Task[]): Promise<Map<string, string>> {
+  const threadIds = new Map(
+    tasks.flatMap((task): [string, string][] => {
+      const threadId = getThreadIdFromTask(task);
+      const unread = task.meta?.tag?.some((t) => t.system === SUPPORT_CHAT_UNREAD_TAG.system);
+      // Thread ids are account ids; a malformed one would break the combined tag search.
+      return task.id && threadId && unread && isValidUUID(threadId) ? [[task.id, threadId]] : [];
+    })
+  );
+  // One search per 50 threads, not one per request (searchUnread's query for many threads at once).
+  const messages = (
+    await Promise.all(
+      chunkThings([...new Set(threadIds.values())], IDS_PER_SEARCH).map((chunk) =>
+        getAllFhirSearchPages<Communication>(
+          {
+            resourceType: 'Communication',
+            params: [
+              { name: '_tag', value: chunk.map((id) => `${SUPPORT_CHAT_THREAD_SYSTEM}|${id}`).join(',') },
+              { name: 'status', value: 'in-progress' },
+            ],
+          },
+          oystehr
+        )
+      )
+    )
+  ).flat();
+  const newestByThread = new Map<string, string>();
+  messages.forEach((message) => {
+    const threadId = message.meta?.tag?.find((tag) => tag.system === SUPPORT_CHAT_THREAD_SYSTEM)?.code;
+    if (!threadId || !message.sent || !isUnreadFor(message, 'staff')) return;
+    if (message.sent > (newestByThread.get(threadId) ?? '')) newestByThread.set(threadId, message.sent);
+  });
+  const sentAt = new Map<string, string>();
+  threadIds.forEach((threadId, taskId) => {
+    const newest = newestByThread.get(threadId);
+    if (newest) sentAt.set(taskId, newest);
+  });
+  return sentAt;
+}
 
 /** Open board tasks owned by this person, and on a provider journal those on any of their visits. */
 const searchTasks = (

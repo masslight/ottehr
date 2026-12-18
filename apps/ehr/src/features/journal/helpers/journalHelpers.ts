@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
-import { getManualTaskLink, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
+import { getManualTaskLink, PATIENT_REQUEST_ACTION, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
   getDrExternalLabEditUrl,
@@ -187,6 +187,10 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
       return button(item.code === LAB_ORDER_TASK.code.matchUnsolicitedResult ? 'Match' : 'Go to Lab Test');
     case 'radiology':
       return button('Go to Order');
+    case 'patient-request': {
+      const visitButton = item.appointmentId && item.code ? PATIENT_REQUEST_ACTION[item.code]?.name : undefined;
+      return button(visitButton ?? 'Patient Record');
+    }
     case 'fax':
       return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
     case 'task': {
@@ -240,6 +244,13 @@ export const journalItemLink = (item: JournalItem): string => {
       return TASKS_URL;
     case 'radiology':
       return item.orderId && appointmentId ? chart(getRadiologyOrderEditUrl(appointmentId, item.orderId)) : TASKS_URL;
+    case 'patient-request':
+      if (appointmentId) {
+        if (item.code === 'prescription-refill') return chart(chartUrl(appointmentId, 'erx'));
+        if (item.code === 'school-work-note') return chart(chartUrl(appointmentId, 'plan'));
+        if (item.code === 'follow-up') return chart(chartUrl(appointmentId, 'review-and-sign'));
+      }
+      return patientUrl ?? TASKS_URL;
     case 'fax':
       if (appointmentId) return chart(getVisitDocumentsUrl(appointmentId));
       if (patientId) {
@@ -280,6 +291,7 @@ const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string
     many: 'results to review',
   },
   { matches: (i) => i.kind === 'task' && !!i.isCallTask, one: 'follow-up call', many: 'follow-up calls' },
+  { matches: (i) => i.kind === 'patient-request', one: 'patient request', many: 'patient requests' },
   { matches: (i) => i.kind === 'fax', one: 'fax', many: 'faxes' },
   { matches: (i) => i.kind === 'task' && !i.isCallTask, one: 'task', many: 'tasks' },
 ];
