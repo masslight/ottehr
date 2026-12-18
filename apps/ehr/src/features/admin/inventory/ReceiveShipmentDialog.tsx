@@ -34,6 +34,11 @@ import {
   ReceiveExpirationConflict,
   ReceiveMedicationShipmentInput,
 } from 'utils/lib/types/api/config/in-house-medications';
+import {
+  isDashed542Ndc,
+  NDC_FORMAT_ERROR_MESSAGE,
+  toDashed542Ndc,
+} from 'utils/lib/types/data/billing/billing.constants';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import {
   VACCINE_FUNDING_SOURCE_LABELS,
@@ -243,7 +248,11 @@ export default function ReceiveShipmentDialog({
   const expired = isVaccine && isExpirationDatePast(expirationIso, DateTime.now().toISODate() ?? '');
 
   const errors = {
-    ndc: !form.ndc.trim() ? 'Enter the NDC from the box' : undefined,
+    ndc: !form.ndc.trim()
+      ? 'Enter the NDC from the box'
+      : !isDashed542Ndc(toDashed542Ndc(form.ndc))
+      ? NDC_FORMAT_ERROR_MESSAGE
+      : undefined,
     lotNumber: !form.lotNumber.trim() ? 'Enter the lot number' : undefined,
     expirationDate: !form.expirationDate?.isValid ? 'Enter a valid expiration date' : undefined,
     quantity: !(Number.isInteger(quantity) && quantity >= 1) ? 'Enter a whole number of 1 or more' : undefined,

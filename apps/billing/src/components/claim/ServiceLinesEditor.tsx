@@ -4,11 +4,13 @@ import { ReactElement, useState } from 'react';
 import { CMS_PLACE_OF_SERVICE_CODES, CODE_SYSTEM_CLAIM_TYPE_CODES } from 'utils/lib/helpers/rcm/constants';
 import { DateInput } from '../DateInput';
 import { ProcedureCodeAutocomplete } from '../ProcedureCodeAutocomplete';
+import { AdditionalFieldsDialog, showsAdditionalFields } from './AdditionalFieldsDialog';
 import { MedicationDetailDialog, ServiceLineDrug } from './MedicationDetailDialog';
 import { OrderingProviderDialog, ServiceLineOrderingProvider } from './OrderingProviderDialog';
 import { ServiceLineIndicators } from './ServiceLineIndicators';
 
 export interface ServiceLineRow {
+  sequence?: number;
   cptCode: string;
   modifiers: string;
   units: string;
@@ -19,6 +21,7 @@ export interface ServiceLineRow {
   revenueCode: string;
   drug: ServiceLineDrug | null;
   orderingProvider: ServiceLineOrderingProvider | null;
+  priorAuthorizationNumber: string;
 }
 
 /** A diagnosis as referenced by a service line's `diagnosisPointers` (1-based sequence + its code). */
@@ -38,6 +41,7 @@ export const emptyServiceLineRow = (overrides?: Partial<ServiceLineRow>): Servic
   revenueCode: '',
   drug: null,
   orderingProvider: null,
+  priorAuthorizationNumber: '',
   ...overrides,
 });
 
@@ -64,6 +68,7 @@ export function ServiceLinesEditor({
 }: ServiceLinesEditorProps): ReactElement {
   const [drugIndex, setDrugIndex] = useState<number | null>(null);
   const [providerIndex, setProviderIndex] = useState<number | null>(null);
+  const [additionalFieldsIndex, setAdditionalFieldsIndex] = useState<number | null>(null);
 
   const setRow = <K extends keyof ServiceLineRow>(index: number, field: K, fieldValue: ServiceLineRow[K]): void =>
     onChange(value.map((row, i) => (i === index ? { ...row, [field]: fieldValue } : row)));
@@ -85,12 +90,16 @@ export function ServiceLinesEditor({
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {value.map((row, i) => (
         <Box key={i} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'nowrap' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', width: 76, flexShrink: 0 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', width: 100, flexShrink: 0 }}>
             <ServiceLineIndicators
               drug={row.drug}
               orderingProvider={row.orderingProvider}
+              additionalFields={row}
               onDrugClick={() => setDrugIndex(i)}
               onProviderClick={() => setProviderIndex(i)}
+              onAdditionalFieldsClick={
+                showsAdditionalFields(claimType, row) ? () => setAdditionalFieldsIndex(i) : undefined
+              }
             />
             <Typography variant="body2" color="text.secondary" sx={{ minWidth: 16, ml: 0.25 }}>
               {i + 1}
@@ -226,6 +235,16 @@ export function ServiceLinesEditor({
         }
         onClose={() => setProviderIndex(null)}
       />
+      {additionalFieldsIndex !== null && value[additionalFieldsIndex] && (
+        <AdditionalFieldsDialog
+          value={value[additionalFieldsIndex]}
+          onSave={(fields) => {
+            onChange(value.map((row, i) => (i === additionalFieldsIndex ? { ...row, ...fields } : row)));
+            setAdditionalFieldsIndex(null);
+          }}
+          onClose={() => setAdditionalFieldsIndex(null)}
+        />
+      )}
     </Box>
   );
 }

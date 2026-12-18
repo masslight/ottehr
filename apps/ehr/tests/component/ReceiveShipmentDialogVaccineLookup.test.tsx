@@ -364,18 +364,18 @@ describe('Receive Shipment dialog: looking a vaccine package NDC up', () => {
     renderDialog(MMR);
     await choose(user, /Manufacturer/, 'Sanofi Pasteur');
 
-    await user.type(ndcField(), '5063200101');
+    await user.type(ndcField(), '50632-001-01');
 
     expect(
       await screen.findByText(
-        'NDC 5063200101 could not be identified in the CDC NDC crosswalk. Check the box before saving.'
+        'NDC 50632-001-01 could not be identified in the CDC NDC crosswalk. Check the box before saving.'
       )
     ).toBeInTheDocument();
     expect(manufacturer()).toHaveTextContent('Sanofi Pasteur');
     await fillAllButNdc(user);
     await user.click(receiveButton());
     await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1]).toMatchObject({ ndc: '5063200101', mvx: 'PMC' });
+    expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1]).toMatchObject({ ndc: '50632-001-01', mvx: 'PMC' });
   });
 
   it('asks about a package of another vaccine and an expired lot in one confirmation', async () => {
