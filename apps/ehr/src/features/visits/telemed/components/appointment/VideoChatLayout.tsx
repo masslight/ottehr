@@ -1,15 +1,17 @@
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import PictureInPictureIcon from '@mui/icons-material/PictureInPicture';
 import PushPinIcon from '@mui/icons-material/PushPin';
-import { Box, Card, Container, Dialog, Divider, PaperProps, useTheme } from '@mui/material';
+import { Box, Card, Container, Dialog, Divider, PaperProps, Tooltip, useTheme } from '@mui/material';
 import { FC, PropsWithChildren, useRef, useState } from 'react';
 import Draggable from 'react-draggable';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { VirtualAppointmentFooter } from 'src/features/visits/in-person/components/VirtualAppointmentFooter';
 import { IconButtonContained } from 'src/features/visits/shared/components/IconButtonContained';
+import { VideoMinimizedContext } from './videoLayoutContext';
 import { VideoProviderReminderPopover } from './VideoProviderReminderPopover';
 
-type LayoutType = 'pip' | 'pinned' | 'fullscreen';
+type LayoutType = 'pip' | 'pinned' | 'fullscreen' | 'minimized';
 
 const PaperComponent: FC<PaperProps> = (props) => {
   const nodeRef = useRef(null);
@@ -18,10 +20,15 @@ const PaperComponent: FC<PaperProps> = (props) => {
     <Draggable
       nodeRef={nodeRef}
       handle=".handle"
+      cancel="button, input, label"
       bounds="parent"
       defaultPosition={{ x: 350 / 2, y: 260 + 24 - window.innerHeight / 2 }}
     >
-      <Card ref={nodeRef} {...props} sx={{ borderRadius: 2, height: '400px', width: '550px' }}></Card>
+      <Card
+        ref={nodeRef}
+        {...props}
+        sx={{ borderRadius: 2, height: '400px', width: '640px', display: 'flex', flexDirection: 'column' }}
+      ></Card>
     </Draggable>
   );
 };
@@ -29,23 +36,27 @@ const PaperComponent: FC<PaperProps> = (props) => {
 export const VideoChatLayout: FC<PropsWithChildren> = ({ children }) => {
   const [type, setType] = useState<LayoutType>('pip');
 
-  if (type === 'pip') {
+  if (type === 'pip' || type === 'minimized') {
+    const isMinimized = type === 'minimized';
     return (
-      <>
-        <Dialog
-          open={true}
-          hideBackdrop
-          disableEnforceFocus
-          disableScrollLock
-          style={{ pointerEvents: 'none' }}
-          PaperProps={{ style: { pointerEvents: 'auto' } }}
-          PaperComponent={PaperComponent}
-        >
+      <Dialog
+        open={true}
+        hideBackdrop
+        disableEnforceFocus
+        disableScrollLock
+        maxWidth={false}
+        style={{ pointerEvents: 'none' }}
+        PaperProps={{
+          style: { pointerEvents: 'auto', ...(isMinimized && { height: 'auto', width: 'auto' }) },
+        }}
+        PaperComponent={PaperComponent}
+      >
+        <VideoMinimizedContext.Provider value={isMinimized ? () => setType('pip') : null}>
           <VideoRoomContainer type={type} setType={setType}>
             {children}
           </VideoRoomContainer>
-        </Dialog>
-      </>
+        </VideoMinimizedContext.Provider>
+      </Dialog>
     );
   }
 
@@ -104,7 +115,7 @@ const VideoRoomContainer: FC<
         sx={{
           py: 1,
           px: 2,
-          display: 'flex',
+          display: type === 'minimized' ? 'none' : 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
           cursor: type === 'pip' ? 'move' : 'default',
@@ -142,12 +153,23 @@ const VideoRoomContainer: FC<
           >
             <OpenInFullIcon fontSize="small" />
           </IconButtonContained>
+          <Tooltip title="Hide video">
+            <IconButtonContained
+              size="small"
+              onClick={() => setType('minimized')}
+              aria-label="Hide video"
+              data-testid={dataTestIds.telemedEhrFlow.minimizeVideoCallButton}
+              sx={{ color: theme.palette.primary.contrastText, p: '3px' }}
+            >
+              <KeyboardArrowDownIcon />
+            </IconButtonContained>
+          </Tooltip>
         </Box>
 
         <VideoProviderReminderPopover />
       </Box>
 
-      <Box sx={{ backgroundColor: theme.palette.primary.dark, height: '100%' }}>{children}</Box>
+      <Box sx={{ backgroundColor: theme.palette.primary.dark, flex: 1, minHeight: 0, display: 'flex' }}>{children}</Box>
     </Box>
   );
 };

@@ -8,7 +8,7 @@ import { useAppointmentData, useSaveChartData } from 'src/features/visits/shared
 import { formatVideoTimerTime } from '../../utils/appointments';
 import { InnerStatePopover } from '../InnerStatePopover';
 
-export const VideoTimer: FC = () => {
+export const VideoTimer: FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { encounter } = useAppointmentData();
   const [difference, setDifference] = useState<Duration>();
   const { chartData, setPartialChartData } = useChartData();
@@ -54,19 +54,29 @@ export const VideoTimer: FC = () => {
     return null;
   }
 
+  const time = (
+    <Typography fontWeight={500} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+      {formatVideoTimerTime(difference)}
+    </Typography>
+  );
+
+  if (compact) {
+    return time;
+  }
+
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <Typography fontWeight={500} sx={{ width: '45px' }}>
-        {formatVideoTimerTime(difference)}
-      </Typography>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+      {time}
 
       <FormControlLabel
         sx={{
-          mr: 0,
+          m: 0,
+          gap: 1,
         }}
         control={
           <Checkbox
             sx={{
+              p: 0,
               color: '#C79DFF',
               '&.Mui-checked': {
                 color: '#C79DFF',
@@ -80,7 +90,11 @@ export const VideoTimer: FC = () => {
             onChange={(e) => onChange(e.target.checked)}
           />
         }
-        label={<Typography sx={{ color: isLoading ? darken('#FFF', 0.4) : '#FFF' }}>Add to visit note</Typography>}
+        label={
+          <Typography sx={{ color: isLoading ? darken('#FFF', 0.4) : '#FFF', whiteSpace: 'nowrap' }}>
+            Add to visit note
+          </Typography>
+        }
       />
 
       <InnerStatePopover

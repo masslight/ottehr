@@ -3,11 +3,13 @@ import {
   LocalVideo,
   RemoteVideo,
   RosterAttendeeType,
+  useContentShareState,
   useLocalVideo,
   useRemoteVideoTileState,
   useRosterState,
 } from 'amazon-chime-sdk-component-library-react';
 import { FC, useEffect, useMemo, useState } from 'react';
+import { SharedScreenView } from 'src/telemed/features/video-call/SharedScreenView';
 import { useVideoCallStore } from 'src/telemed/features/video-call/video-call.store';
 import { VideoControls } from 'src/telemed/features/video-call/VideoControls';
 import { getSelectors } from 'utils/lib/store';
@@ -24,6 +26,7 @@ export const VideoRoom: FC = () => {
   const { attendeeIdToTileId } = useRemoteVideoTileState();
   const { isVideoEnabled } = useLocalVideo();
   const { roster } = useRosterState();
+  const { tiles: contentTileIds } = useContentShareState();
   const videoCallState = getSelectors(useVideoCallStore, ['meetingData']);
   const isMobile = useIsMobile();
 
@@ -46,6 +49,9 @@ export const VideoRoom: FC = () => {
     setActiveParticipant((currentActiveParticipant) => selectActiveParticipant(participants, currentActiveParticipant));
   }, [participants]);
 
+  const contentTileId: number | undefined = contentTileIds[contentTileIds.length - 1];
+  const mainParticipant = contentTileId === undefined ? activeParticipant : null;
+
   return (
     <Box sx={{ position: 'relative', width: '100%', height: isMobile ? '100vh' : 'auto' }}>
       <Box
@@ -67,7 +73,7 @@ export const VideoRoom: FC = () => {
             color: 'white',
           }}
         >
-          {activeParticipant && (
+          {(contentTileId !== undefined || mainParticipant) && (
             <Box
               sx={{
                 height: '100%',
@@ -77,7 +83,11 @@ export const VideoRoom: FC = () => {
                 flex: isMobile ? 1 : undefined,
               }}
             >
-              {activeParticipant.tileId && <RemoteVideo tileId={activeParticipant.tileId} />}
+              {contentTileId !== undefined ? (
+                <SharedScreenView tileId={contentTileId} />
+              ) : (
+                mainParticipant?.tileId && <RemoteVideo tileId={mainParticipant.tileId} />
+              )}
             </Box>
           )}
 
@@ -88,7 +98,7 @@ export const VideoRoom: FC = () => {
               flexDirection: isMobile ? 'row' : 'column',
               gap: 2,
               ...(isMobile
-                ? { left: 16, bottom: 16 }
+                ? { left: 16, right: 16, bottom: 16, overflowX: 'auto' }
                 : {
                     right: 16,
                     top: 16,
@@ -100,6 +110,7 @@ export const VideoRoom: FC = () => {
                 position: 'relative',
                 width: isMobile ? 120 : 150,
                 height: isMobile ? 120 : 150,
+                flexShrink: 0,
                 borderRadius: '8px',
                 overflow: 'hidden',
                 color: 'white',
@@ -128,13 +139,14 @@ export const VideoRoom: FC = () => {
             </Box>
 
             {participants
-              .filter((participant) => participant.chimeAttendeeId !== activeParticipant?.chimeAttendeeId)
+              .filter((participant) => participant.chimeAttendeeId !== mainParticipant?.chimeAttendeeId)
               .map((participant) => (
                 <Box
                   key={participant.chimeAttendeeId}
                   sx={{
                     width: isMobile ? 120 : 150,
                     height: isMobile ? 120 : 150,
+                    flexShrink: 0,
                     borderRadius: '8px',
                     overflow: 'hidden',
                     color: 'white',

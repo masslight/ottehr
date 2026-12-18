@@ -11,6 +11,7 @@ import { LogLevel, MeetingSessionConfiguration } from 'amazon-chime-sdk-js';
 import { FC, useCallback, useEffect, useRef, useState } from 'react';
 import { getSelectors } from 'utils/lib/store';
 import { useApplyVirtualBackground } from '../../hooks/useApplyVirtualBackground';
+import { cancelPendingScreenCapture } from '../../hooks/useScreenShare';
 import { useVideoCallStore } from '../../state/video-call/video-call.store';
 import { VideoChatLayout } from './VideoChatLayout';
 import { VideoRoom } from './VideoRoom';
@@ -32,6 +33,8 @@ export const VideoChatContainer: FC = () => {
   logger.setLogLevel(LogLevel.OFF);
 
   const stopAudioVideoUsage = useCallback(async (): Promise<void> => {
+    cancelPendingScreenCapture();
+    audioVideo?.stopContentShare();
     await audioVideo?.stopVideoInput();
     await audioVideo?.stopAudioInput();
   }, [audioVideo]);

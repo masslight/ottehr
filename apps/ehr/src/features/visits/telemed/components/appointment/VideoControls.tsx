@@ -6,7 +6,7 @@ import MicOffIcon from '@mui/icons-material/MicOff';
 import SettingsIcon from '@mui/icons-material/Settings';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import VideocamOffIcon from '@mui/icons-material/VideocamOff';
-import { Box, useTheme } from '@mui/material';
+import { Box, Tooltip, useTheme } from '@mui/material';
 import {
   useLocalVideo,
   useMeetingManager,
@@ -21,8 +21,10 @@ import { IconButtonContained } from 'src/features/visits/shared/components/IconB
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { useApplyVirtualBackground } from '../../hooks/useApplyVirtualBackground';
+import { useScreenShare } from '../../hooks/useScreenShare';
 import { useVideoCallStore, VirtualBackgroundSetting } from '../../state/video-call/video-call.store';
 import { CallSettings } from './CallSettings';
+import { ShareScreenIcon } from './ShareScreenIcon';
 
 export const VideoControls: FC = () => {
   const theme = useTheme();
@@ -35,6 +37,7 @@ export const VideoControls: FC = () => {
   const { devices: videoDevices, selectedDevice: selectedVideoDevice } = useVideoInputs();
   const virtualBackground = useVideoCallStore((s) => s.virtualBackground);
   const { applyBackground, isBackgroundBlurSupported } = useApplyVirtualBackground();
+  const screenShare = useScreenShare();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isEndCallOpen, setIsEndCallOpen] = useState(false);
@@ -112,6 +115,18 @@ export const VideoControls: FC = () => {
             <BlurOnIcon sx={{ color: theme.palette.primary.contrastText }} />
           )}
         </IconButtonContained>
+        {screenShare.isSupported && (
+          <Tooltip title={screenShare.isSharing ? 'Stop sharing' : 'Share screen'}>
+            <IconButtonContained
+              aria-label={screenShare.isSharing ? 'Stop sharing' : 'Share screen'}
+              onClick={() => void screenShare.toggle()}
+              variant={screenShare.isSharing || screenShare.isLoading ? 'primary' : 'primary.lighter'}
+              data-testid={dataTestIds.telemedEhrFlow.shareScreenButton}
+            >
+              <ShareScreenIcon sx={{ color: theme.palette.primary.contrastText }} />
+            </IconButtonContained>
+          </Tooltip>
+        )}
         <IconButtonContained onClick={toggleVideo} variant="primary.lighter">
           {isVideoEnabled ? (
             <VideocamIcon sx={{ color: theme.palette.primary.contrastText }} />
