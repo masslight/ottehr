@@ -102,8 +102,14 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       { name: 'appointment.date', value: `ge${pastStart}` },
       { name: 'appointment.date', value: `le${windowEnd}` },
     ]),
-    // Unfinished visits of any age: their notes still need signing (Incomplete Encounters report).
-    kind === 'provider' ? searchVisits([{ name: 'status', value: 'in-progress' }]) : [],
+    // Unfinished visits of any age: their notes still need signing (Incomplete Encounters report). An unsigned
+    // follow-up note is one of them, and brings the visit it belongs to.
+    kind === 'provider'
+      ? searchVisits(
+          [{ name: 'status', value: 'in-progress' }],
+          [...visitIncludes, { name: '_include', value: 'Encounter:part-of' }]
+        )
+      : [],
     searchTasks(oystehr, practitionerId, kind),
   ]);
 

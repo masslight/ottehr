@@ -19,7 +19,14 @@ import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
-import { JournalItem, JournalPatient, JournalPhone, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import {
+  GetProviderJournalResponse,
+  JournalItem,
+  JournalPatient,
+  JournalPhone,
+  JournalRow,
+  JournalVisit,
+} from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
@@ -302,6 +309,106 @@ describe('buildJournal: follow-ups', () => {
     expect(journal.comingUp.map((row) => row.visit)).toMatchObject([
       { encounterId: 'enc-follow-up', status: 'ready for provider', isFollowUp: true },
     ]);
+  });
+});
+
+describe('buildJournal: unsigned follow-up notes', () => {
+  const maria = patient('pat-maria', 'Maria', 'Lopez');
+  // Signed four days ago.
+  const SIGNED: VisitSpec = {
+    id: 'signed',
+    patientId: 'pat-maria',
+    start: '2026-11-03T15:00:00.000Z',
+    appointmentStatus: 'fulfilled',
+    encounterStatus: 'finished',
+    attender: { id: ME, start: '2026-11-03T15:05:00.000Z', end: '2026-11-03T15:20:00.000Z' },
+  };
+  // As the Add Follow-up Visit page saves it: part of the visit's encounter, on the visit's appointment.
+  const followUpNote = (of: { encounter: Encounter }, overrides: Partial<Encounter> = {}): Encounter => ({
+    resourceType: 'Encounter',
+    id: 'enc-follow-up',
+    status: 'in-progress',
+    class: { code: 'VR' },
+    type: buildFollowupEncounterType('annotation'),
+    subject: of.encounter.subject,
+    partOf: { reference: `Encounter/${of.encounter.id}` },
+    appointment: of.encounter.appointment,
+    period: { start: '2026-11-05T16:00:00.000Z' },
+    participant: [
+      {
+        type: [{ coding: [{ system: PARTICIPATION, code: 'ATND' }] }],
+        individual: { reference: `Practitioner/${ME}` },
+      },
+    ],
+    ...overrides,
+  });
+  const build = (
+    parent: VisitSpec,
+    note: Partial<Encounter> = {},
+    overrides: Partial<JournalSources> = {}
+  ): GetProviderJournalResponse => {
+    const visited = visit(parent);
+    return buildJournal(
+      sources({
+        encounters: [visited.encounter, followUpNote(visited, note)],
+        appointments: [visited.appointment],
+        patients: [maria],
+        ...overrides,
+      })
+    );
+  };
+  const rowsOf = (journal: GetProviderJournalResponse): JournalRow[] => [
+    ...journal.comingUp,
+    ...journal.today,
+    ...journal.todayDone,
+    ...journal.recent,
+    ...journal.past,
+  ];
+
+  it('asks the follow-up’s "Pr:" to sign it, on the patient’s row, with a link to the follow-up', () => {
+    const journal = build(SIGNED);
+    expect(rowsOf(journal)).toHaveLength(1);
+    expect(journal.recent[0].visits.map((v) => v.encounterId)).toEqual(['enc-signed']);
+    expect(journal.recent[0].items).toEqual([
+      {
+        id: 'note:enc-follow-up',
+        kind: 'unsigned-note',
+        label: 'Review & Sign',
+        when: 'visit',
+        since: '2026-11-05T16:00:00.000Z',
+        patientId: 'pat-maria',
+        appointmentId: 'appt-signed',
+        encounterId: 'enc-signed',
+        followUpEncounterId: 'enc-follow-up',
+      },
+    ]);
+  });
+
+  it('puts the follow-up’s visit on this journal however old it is and whoever its "Pr:" is', () => {
+    const journal = build({ ...SIGNED, start: '2026-03-03T15:00:00.000Z', attender: { id: OTHER } });
+    expect(rowsOf(journal)).toHaveLength(1);
+    expect(journal.recent[0].visits.map((v) => v.encounterId)).toEqual(['enc-signed']);
+    expect(journal.recent[0].items.map((item) => item.followUpEncounterId)).toEqual(['enc-follow-up']);
+    // Someone else’s visit doesn’t count as this provider having seen the patient.
+    expect(journal.recent[0].lastSeen).toBeUndefined();
+  });
+
+  it('has nothing to sign once the follow-up is signed, for someone else’s follow-up, or for a Free Form note', () => {
+    const other = [
+      { individual: { reference: `Practitioner/${OTHER}` }, type: followUpNote(visit(SIGNED)).participant![0].type },
+    ];
+    for (const note of [
+      { status: 'finished' as const },
+      { participant: other },
+      { type: buildFollowupEncounterType('free-form') },
+    ]) {
+      expect(rowsOf(build(SIGNED, note)).flatMap((row) => row.items)).toEqual([]);
+    }
+  });
+
+  it('has none on a clinician journal', () => {
+    const journal = build({ ...SIGNED, admitter: { id: ME } }, {}, { kind: 'clinician' });
+    expect(rowsOf(journal).flatMap((row) => row.items)).toEqual([]);
   });
 });
 

@@ -16,7 +16,7 @@ import {
   SERVICE_CATEGORY_SYSTEM,
   TASK_ASSIGNED_DATE_TIME_EXTENSION_URL,
 } from 'utils/lib/fhir/constants';
-import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
+import { getFollowupSubtype, isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { getCoding } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFirstName, getFullestAvailableName, getLastName, getSMSNumberForIndividual } from 'utils/lib/fhir/patient';
@@ -426,6 +426,19 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   // This journal's visits: a provider's where they are the "Pr:", a clinician's where they are the "In:". A provider who is also the
   // visit's "In:" does its intake too, so their journal covers that step as a clinician's would (decision 11-22).
   const windowStart = now.minus({ days: JOURNAL_WINDOW_DAYS }).startOf('day');
+  // Unsigned follow-up notes: signing finishes the follow-up's encounter (sign-appointment). A Free Form note isn't signed.
+  const unsignedFollowUps =
+    kind === 'provider'
+      ? sources.encounters.filter(
+          (encounter) =>
+            getFollowupSubtype(encounter) === 'annotation' &&
+            encounter.status === 'in-progress' &&
+            getAttendingPractitionerId(encounter) === practitionerId
+        )
+      : [];
+  const followUpVisitIds = new Set(
+    unsignedFollowUps.map((followUp) => getIdFromReference(followUp.partOf?.reference, 'Encounter'))
+  );
   const visits: Visit[] = sources.encounters.flatMap((encounter) => {
     // A follow-up annotation shares its visit's appointment without being a visit; the tracking board skips it too.
     if (isAnnotationFollowupEncounter(encounter)) return [];
@@ -434,9 +447,13 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
     const patientId = getIdFromReference(encounter.subject?.reference, 'Patient');
     const isAttender = kind === 'provider' && getAttendingPractitionerId(encounter) === practitionerId;
     const isAdmitter = getAdmitterPractitionerId(encounter) === practitionerId;
-    if (!appointment?.start || !patientId || !(isAttender || isAdmitter)) return [];
+    // The visit of a follow-up note to sign is on this journal however old it is and whoever its "Pr:" is, as a visit to sign is.
+    const hasFollowUpToSign = followUpVisitIds.has(encounter.id);
+    if (!appointment?.start || !patientId || !(isAttender || isAdmitter || hasFollowUpToSign)) return [];
     // The any-age searches (unfinished visits, task-linked visits) are for the "Pr:"; an "In:" only visit keeps the 90-day window.
-    if (!isAttender && DateTime.fromISO(appointment.start).setZone(now.zone) < windowStart) return [];
+    if (!isAttender && !hasFollowUpToSign && DateTime.fromISO(appointment.start).setZone(now.zone) < windowStart) {
+      return [];
+    }
     // The tracking board's status: an on-demand virtual visit stays booked while the patient waits, shown as arrived.
     const status = getTrackingBoardVisitStatus(appointment, encounter);
     return [
@@ -506,6 +523,23 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
         });
       });
   }
+
+  // On the patient's row, as its visit's note would be; the link opens the follow-up. It has no discharge to wait for.
+  unsignedFollowUps.forEach((followUp) => {
+    const visit = visits.find((v) => v.encounter.id === getIdFromReference(followUp.partOf?.reference, 'Encounter'));
+    if (!visit || !followUp.id) return;
+    bucketFor(visit.patientId)?.items.push({
+      id: `note:${followUp.id}`,
+      kind: 'unsigned-note',
+      label: 'Review & Sign',
+      when: 'visit',
+      since: followUp.period?.start ?? visit.journal.start,
+      patientId: visit.patientId,
+      appointmentId: visit.journal.appointmentId,
+      encounterId: visit.journal.encounterId,
+      followUpEncounterId: followUp.id,
+    });
+  });
 
   // Tasks: owned by this person, or (provider journals) linked to one of this journal's visits. A clinician sees
   // only tasks assigned to them, so an unassigned result reaches the "Pr:" before anyone else can close it.

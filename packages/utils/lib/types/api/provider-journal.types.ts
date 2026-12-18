@@ -73,6 +73,8 @@ export interface JournalItem {
   encounterId?: string;
   /** The visit is a scheduled follow-up (chart links need `?encounterId=`). */
   isFollowUpVisit?: boolean;
+  /** An unsigned follow-up note: the follow-up's encounter, which the link opens; `encounterId` is its visit's. */
+  followUpEncounterId?: string;
   /** ServiceRequest id of the lab or radiology order, or of a referral task's referral; other tasks: the order the task was created from. */
   orderId?: string;
   diagnosticReportId?: string;
