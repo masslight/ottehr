@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
+import { isDashed542Ndc, NDC_FORMAT_ERROR_MESSAGE, toDashed542Ndc } from '../../data/billing/billing.constants';
 import type { MvxManufacturer } from '../../data/immunization/vaccine-codes';
 import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
 import { findCvxVaccine } from '../../data/immunization/vaccine-lookup';
@@ -195,7 +196,11 @@ export const ReceiveMedicationShipmentInputSchema = z.object({
   lotNumber: z.string().trim().min(1),
   expirationDate: z.string().regex(ISO_DATE, 'expirationDate must be YYYY-MM-DD'),
   quantity: z.number().int().positive(),
-  ndc: z.string().trim().min(1),
+  ndc: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((ndc) => !ndc || isDashed542Ndc(toDashed542Ndc(ndc)), NDC_FORMAT_ERROR_MESSAGE),
   manufacturer: z.string().trim().min(1).optional(),
   mvx: z.string().trim().min(1).optional(),
   vendor: z.string().trim().min(1).optional(),

@@ -13,9 +13,17 @@ interface ReferralRowProps {
   onToggle: () => void;
   onSendFax: (referralId: string) => void;
   diagnosisQuickPicks?: ReferralDiagnosis[];
+  onDiagnosesAdded?: (diagnoses: ReferralDiagnosis[]) => void;
 }
 
-export const ReferralRow: FC<ReferralRowProps> = ({ referral, expanded, onToggle, onSendFax, diagnosisQuickPicks }) => (
+export const ReferralRow: FC<ReferralRowProps> = ({
+  referral,
+  expanded,
+  onToggle,
+  onSendFax,
+  diagnosisQuickPicks,
+  onDiagnosesAdded,
+}) => (
   <Box
     id={referralElementId(referral.id)}
     sx={{ border: 1, borderColor: expanded ? 'primary.main' : 'divider', borderRadius: 1 }}
@@ -45,6 +53,7 @@ export const ReferralRow: FC<ReferralRowProps> = ({ referral, expanded, onToggle
         encounterId={referral.encounterId}
         referral={referral}
         diagnosisQuickPicks={diagnosisQuickPicks}
+        onDiagnosesAdded={onDiagnosesAdded}
         onSendFax={onSendFax}
       />
     )}

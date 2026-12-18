@@ -1,6 +1,7 @@
 import Oystehr from '@oystehr/sdk';
 import { HealthcareService } from 'fhir/r4b';
 import { SERVICE_CATEGORY_SYSTEM, SERVICE_CATEGORY_TAG } from 'utils/lib/fhir/constants';
+import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { parseServiceCategoryAbbreviation } from 'utils/lib/fhir/healthcareService';
 import { ServiceCategoryCatalogEntry } from './types';
 
@@ -16,12 +17,11 @@ import { ServiceCategoryCatalogEntry } from './types';
  */
 export const fetchServiceCategoryCatalog = async (oystehr: Oystehr): Promise<ServiceCategoryCatalogEntry[]> => {
   try {
-    const resources = (
-      await oystehr.fhir.search<HealthcareService>({
-        resourceType: 'HealthcareService',
-        params: [{ name: '_tag', value: SERVICE_CATEGORY_TAG.code }],
-      })
-    ).unbundle();
+    // Every page: a category past the first would otherwise print without its abbreviation.
+    const resources = await getAllFhirSearchPages<HealthcareService>(
+      { resourceType: 'HealthcareService', params: [{ name: '_tag', value: SERVICE_CATEGORY_TAG.code }] },
+      oystehr
+    );
     return resources.flatMap((r) => {
       const code =
         r.type?.[0]?.coding?.find((c) => c.system === SERVICE_CATEGORY_SYSTEM)?.code ?? r.type?.[0]?.coding?.[0]?.code;

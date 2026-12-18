@@ -40,7 +40,6 @@ const LEVEL_COLORS: Record<VaccineScheduleLevel, { bg: string; text: string }> =
   'Shared decision': { bg: '#E2F0FF', text: '#0D47A1' },
   'Risk-based': { bg: '#FFE0B2', text: '#5F2B00' },
 };
-const AWAITING_REVIEW = 'Awaiting clinical review';
 
 const formatDate = (iso: string): string => DateTime.fromISO(iso).toFormat(DATE_FORMAT);
 
@@ -78,14 +77,12 @@ const IntervalCell = ({ intervals }: { intervals?: VaccineScheduleInterval[] }):
 
 const TagChip = ({ classification }: { classification: VaccineScheduleClassification }): ReactElement => {
   const { level, who } = classification;
-  const chip = level ? (
+  const chip = (
     <Chip
       size="small"
       label={level}
       sx={{ bgcolor: LEVEL_COLORS[level].bg, color: LEVEL_COLORS[level].text, fontWeight: 500 }}
     />
-  ) : (
-    <Chip size="small" variant="outlined" label={AWAITING_REVIEW} />
   );
   if (!who) return chip;
   return (
@@ -144,7 +141,7 @@ const LaneTable = ({ lane }: { lane: VaccineScheduleLane }): ReactElement => {
               <Typography key={classification.who ?? 'all'} variant="body2">
                 <b>
                   {classification.who ? `${classification.who}: ` : ''}
-                  {classification.level ? `${classification.level}. ` : ''}
+                  {`${classification.level}. `}
                 </b>
                 {classification.basis}
               </Typography>

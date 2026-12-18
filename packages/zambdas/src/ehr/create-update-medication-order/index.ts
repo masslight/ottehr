@@ -21,6 +21,7 @@ import {
   getMedicationFromMA,
   getMedicationName,
   getMedicationTypeCode,
+  getNdcCodeFromMedication,
   mapFhirToOrderStatus,
   mapOrderStatusToFhir,
   searchMedicationLocation,
@@ -71,6 +72,7 @@ import {
   syncInventoryForOrder,
   updateMedicationAdministrationData,
   validateAdministrationLocation,
+  validateNdcFormat,
   validateProviderAccess,
 } from './helpers';
 import { validateRequestParameters } from './validateRequestParameters';
@@ -242,6 +244,7 @@ async function updateOrder(
   if (newStatus) validateProviderAccess(orderData, newStatus, orderResources, practitionerIdCalledZambda);
 
   const existingMedicationCopy = getMedicationFromMA(orderResources.medicationAdministration);
+  validateNdcFormat(orderData.ndc, existingMedicationCopy && getNdcCodeFromMedication(existingMedicationCopy));
   let newMedicationCopy: Medication | undefined;
   if (orderData?.medicationId && orderData?.medicationId !== IN_HOUSE_CONTAINED_MEDICATION_ID) {
     console.log('Creating new copy for order');
@@ -377,6 +380,7 @@ async function createOrder(
   console.log('createOrder');
 
   if (!orderData.medicationId) throw INVALID_INPUT_ERROR('No "medicationId" provided');
+  validateNdcFormat(orderData.ndc);
   const inventoryMedication = await getMedicationById(oystehr, orderData.medicationId);
   if (inventoryMedication && getMedicationTypeCode(inventoryMedication) !== INVENTORY_MEDICATION_TYPE_CODE) {
     throw INVALID_INPUT_ERROR(
