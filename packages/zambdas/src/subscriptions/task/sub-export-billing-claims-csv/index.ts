@@ -234,12 +234,10 @@ async function buildRowsV2(
   let total = 0;
   let incomplete = false;
   for await (const page of walkClaimsByFilters({ oystehr, params: filters, pageSize: EXPORT_PAGE_SIZE })) {
-    // Deleted claims count as walked: they're matches the export has passed.
     walked += page.consumed;
     total = page.total;
     incomplete = page.incomplete;
 
-    // A claim an offset page repeats (one edited mid-export) is exported once.
     const fresh = page.claims.filter((claim) => !exported.has(claim.id));
     fresh.forEach((claim) => exported.add(claim.id));
     if (fresh.length) {
@@ -251,7 +249,6 @@ async function buildRowsV2(
       rows.push(...items.map((item) => claimExportRow(item, columns)));
     }
 
-    // Paging on past the limit would run the lambda out of time and leave the Task stuck in-progress.
     if (rows.length >= EXPORT_CLAIMS_MATCH_LIMIT) break;
   }
 

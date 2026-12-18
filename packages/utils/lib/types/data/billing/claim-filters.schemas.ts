@@ -1,9 +1,6 @@
 import { z } from 'zod';
 import { claimFilterDay, isClaimFilterDate, normalizeDiagnosisCode, normalizeNdc } from './claim-filter-values';
 
-// Claim filter conditions sent by the claims list and work queue filter bars. All conditions AND
-// together; a field may repeat (e.g. Billed > $100 and Billed < $500).
-
 export const CLAIM_SELECTION_FILTER_FIELDS = [
   // Claim
   'payer',
@@ -29,7 +26,6 @@ export const CLAIM_SELECTION_FILTER_FIELDS = [
   'placeOfService',
 ] as const;
 
-// Amounts are in dollars; drug quantity in its own units.
 export const CLAIM_AMOUNT_FILTER_FIELDS = [
   'billed',
   'allowed',
@@ -57,14 +53,11 @@ export type ClaimDateFilterOp = (typeof CLAIM_DATE_FILTER_OPS)[number];
 
 const nonEmptyString = z.string().trim().min(1);
 
-// `id` is the option picked from a list; a typed value has only its `label`, which is also what the
-// chip shows. Providers, facilities and responsible parties match on `label` only.
 export const ClaimFilterValueSchema = z.object({
   id: nonEmptyString.optional(),
   label: nonEmptyString,
 });
 
-// One value per claim, so "allOf" with two or more values could never match.
 export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
   'payer',
   'arStage',
@@ -79,13 +72,11 @@ export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
   'responsibleParty',
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
-// Matched by id, so values must be picked from the list, not typed.
 export const CLAIM_PICK_ONLY_FILTER_FIELDS = [
   'payer',
   'nonInsuranceOrg',
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
-// Codes that are normalized before matching; a value that normalizes to nothing is refused.
 const CODE_NORMALIZERS: Partial<Record<ClaimSelectionFilterField, (code: string) => string>> = {
   diagnosisCode: normalizeDiagnosisCode,
   ndcCode: normalizeNdc,
@@ -161,7 +152,6 @@ const filterDate = nonEmptyString.refine(isClaimFilterDate, {
   message: 'Expected an ISO date (YYYY-MM-DD) or timestamp',
 });
 
-// `between` takes `from` and/or `to` (inclusive); the other ops take `date`.
 export const ClaimDateConditionSchema = z
   .object({
     field: z.enum(CLAIM_DATE_FILTER_FIELDS),
@@ -220,14 +210,9 @@ export const isClaimComparisonCondition = (condition: ClaimFilterCondition): con
 export const isClaimDateCondition = (condition: ClaimFilterCondition): condition is ClaimDateCondition =>
   DATE_FIELDS.has(condition.field);
 
-// How the claim search applies a condition:
-//   - 'search': by the FHIR search, so it never makes a result partial;
-//   - 'narrowed': the FHIR search narrows, then it's checked in memory;
-//   - 'memory': checked in memory over at most CLAIM_SCAN_MATCH_LIMIT claims, else flagged incomplete.
 export const CLAIM_FILTER_APPLICATIONS = ['search', 'narrowed', 'memory'] as const;
 export type ClaimFilterApplication = (typeof CLAIM_FILTER_APPLICATIONS)[number];
 
-// Searched whatever the condition.
 const ALWAYS_SEARCHED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'tag',
   'status',
@@ -237,13 +222,11 @@ const ALWAYS_SEARCHED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition
   'nonInsuranceOrg',
   'createdDate',
 ]);
-// Searched for "anyOf"; FHIR has no :not for references, so excluding is in memory.
 const SEARCHED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'payer',
   'patient',
   'facility',
 ]);
-// Searched by name for "anyOf" over several searches, then checked in memory.
 const NARROWED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'billingProvider',
   'renderingProvider',

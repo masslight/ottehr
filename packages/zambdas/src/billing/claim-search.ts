@@ -355,7 +355,6 @@ export const claimScanElements = (
   withServiceDate: boolean,
   withTotal = false,
   withInsurance = false,
-  // Further Claim elements an in-memory filter reads (see compileClaimFilters in ./claim-filters.ts).
   extraElements: string[] = []
 ): ClaimSearchParam => ({
   name: '_elements',
@@ -454,7 +453,6 @@ const claimLastUpdated = (claim: Claim): number => {
   return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-// Merges claims several searches matched, each once, the most recently updated first.
 export const unionClaimsNewestFirst = (claims: FhirResourceReturnValue<Claim>[]): FhirResourceReturnValue<Claim>[] =>
   deduplicateUnbundledResources(claims).sort((a, b) => claimLastUpdated(b) - claimLastUpdated(a));
 
@@ -668,14 +666,8 @@ export async function fetchPrimaryCoverages<T extends Pick<Claim, 'insurance'>>(
   return byClaim;
 }
 
-// The Coverage elements getCoveragePlanType reads: the plan type lives in an extension or a
-// Coverage.type coding, and an extension can't be searched, so both are read and decided here.
 export const COVERAGE_PLAN_TYPE_ELEMENTS = ['type', 'extension'];
 
-/**
- * The claims whose primary coverage has one of the plan types. A claim with no coverage (self-pay
- * stub) has no plan type.
- */
 export async function filterClaimsByPrimaryPlanType<T extends Pick<Claim, 'insurance'>>({
   oystehr,
   claims,
@@ -831,11 +823,6 @@ export async function fetchClaimsPageByIds({
   };
 }
 
-/**
- * Runs a read of a claims list page, or of what its rows show, refusing one too large for the FHIR
- * server as too broad a search. Resolving the filters stays outside it: fewer rows per page, which the
- * error suggests, can't shrink those reads.
- */
 export async function refuseOversizedClaimRead<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
@@ -877,7 +864,6 @@ export async function buildClaimLookups({
   claims: Claim[];
   includedResources: Resource[];
   payersByRef?: Map<string, Organization>;
-  // Whether to read the coverages' subscribers, which only the responsibleParty field needs.
   withSubscribers?: boolean;
 }): Promise<ClaimLookups> {
   const patients = includedResources.filter((r): r is Patient => r.resourceType === 'Patient');
@@ -965,7 +951,6 @@ export interface ClaimLookups {
   locations: Location[];
   providers: (Practitioner | Organization)[];
   coverages: Coverage[];
-  // Set by buildClaimLookups when asked for (withSubscribers).
   subscriberByCoverage?: Map<Coverage, CoverageSubscriber>;
   claimResponsesByClaimId: Map<string, ClaimResponse[]>;
   patientPaidByClaimId: Map<string, number>;
@@ -1021,7 +1006,6 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
     writeOffsTotal: payments.writeOffsTotal,
     claimBalance: payments.balance,
     adjudicated: payments.adjudicated,
-    // The primary coverage's subscriber, whom the Responsible Party filter matches.
     responsibleParty: (coverage && lookups.subscriberByCoverage?.get(coverage)?.displayName) ?? '',
     tags: (claim.meta?.tag ?? [])
       .filter((t) => t.system === CLAIM_TAG_SYSTEM)

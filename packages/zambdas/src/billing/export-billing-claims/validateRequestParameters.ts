@@ -21,7 +21,6 @@ export function validateRequestParameters(input: ZambdaInput): ExportBillingClai
 
   const body = validateJsonBody(input);
 
-  // A body carrying a taskId is asking after an export already under way; anything else starts one.
   if (body?.taskId) {
     return {
       ...safeValidate(GetBillingClaimsExportStatusInputSchema, body),
@@ -29,7 +28,6 @@ export function validateRequestParameters(input: ZambdaInput): ExportBillingClai
     };
   }
 
-  // A body carrying `filters` is V2; it's parsed strictly, so V1 filters sent with it are refused.
   const filters: ExportBillingClaimsRequest = isClaimSearchV2Body(body)
     ? safeValidate(ExportBillingClaimsInputV2Schema, body)
     : safeValidate(ExportBillingClaimsInputSchema, body);

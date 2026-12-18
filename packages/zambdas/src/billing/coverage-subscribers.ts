@@ -7,11 +7,8 @@ import { fhirName } from './shared';
 const SUBSCRIBER_READ_CHUNK_SIZE = 100;
 const SUBSCRIBER_READ_CONCURRENCY = 4;
 
-// The Coverage elements resolveCoverageSubscribers reads (the subscriber may be contained).
 export const COVERAGE_SUBSCRIBER_ELEMENTS = ['subscriber', 'contained'];
 
-// A coverage's subscriber (the responsible party): their name as the claims list shows it, and the
-// words of their names, which the Responsible Party filter matches.
 export interface CoverageSubscriber {
   displayName: string;
   nameWords: string[];
@@ -34,21 +31,12 @@ const toSubscriber = (person: SubscriberPerson): CoverageSubscriber => ({
   nameWords: humanNameWords(person.name),
 });
 
-// Whether the subscriber answers to a name, case ignored: every word of it starts a word of one of the
-// subscriber's names ("jon al" matches "Alex Jones"). Never by id: each claim's coverage points at its
-// own working copy of the subscriber, so a picked person's id is on no claim, or on just one.
 export function subscriberMatches(subscriber: CoverageSubscriber | undefined, name: string): boolean {
   if (!subscriber) return false;
   const typed = nameWordsOf(name);
   return typed.length > 0 && typed.every((word) => subscriber.nameWords.some((name) => name.startsWith(word)));
 }
 
-/**
- * The subscriber of each coverage (which must carry subscriber and contained): the patient themself
- * or a RelatedPerson, read for their names, or one contained in the coverage. A coverage whose
- * subscriber can't be read is left out. Patients the caller already holds (with their names) aren't
- * read again.
- */
 export async function resolveCoverageSubscribers(
   oystehr: Oystehr,
   coverages: Coverage[],

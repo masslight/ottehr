@@ -266,16 +266,10 @@ export const ExportBillingClaimsInputSchema = SearchBillingClaimsInputSchema.omi
   columns: claimExportColumnsSchema,
 });
 
-// V2 of the claim search: every filter is one condition in `filters` (see ./claim-filters.schemas.ts),
-// and they all AND together. A body carrying `filters` is V2 (see isClaimSearchV2Body) and may carry
-// none of V1's flat filters: a mixed body is refused rather than having either half dropped.
 export const SearchBillingClaimsInputV2Schema = z
   .object({
-    // Matched against patient and provider names, the PCN, patient ids and (a full UUID) the claim id.
-    // To search patient names only (V1's patientNameOnly), send a patient filter with a typed name.
     searchText: nonEmptyString.optional(),
     filters: z.array(ClaimFilterConditionSchema),
-    // Unset keeps the default order: most recently updated first.
     sort: ClaimSortSchema.optional(),
     offset: nonNegativeInt.optional(),
     pageSize: nonNegativeInt.optional(),
@@ -1435,7 +1429,6 @@ export type GetPatientCoveragesInput = z.output<typeof GetPatientCoveragesInputS
 export type GetBillingBillingProviderInput = z.output<typeof GetBillingProviderInputSchema>;
 export type SearchBillingClaimsInput = z.output<typeof SearchBillingClaimsInputSchema>;
 export type SearchBillingClaimsInputV2 = z.output<typeof SearchBillingClaimsInputV2Schema>;
-// What search-billing-claims accepts: V1 or V2, told apart by `filters`.
 export type SearchBillingClaimsRequest = SearchBillingClaimsInput | SearchBillingClaimsInputV2;
 export type ClaimSort = z.output<typeof ClaimSortSchema>;
 export type ClaimSortField = ClaimSort['field'];
@@ -1446,7 +1439,6 @@ export type PatientPaymentsDrilldownParams = z.output<typeof PatientPaymentsDril
 export type NetCollectionsDrilldownParams = z.output<typeof NetCollectionsDrilldownParamsSchema>;
 export type ExportBillingClaimsInput = z.output<typeof ExportBillingClaimsInputSchema>;
 export type ExportBillingClaimsInputV2 = z.output<typeof ExportBillingClaimsInputV2Schema>;
-// What export-billing-claims accepts: V1 or V2, told apart by `filters`.
 export type ExportBillingClaimsRequest = ExportBillingClaimsInput | ExportBillingClaimsInputV2;
 export type GetBillingClaimsExportStatusInput = z.output<typeof GetBillingClaimsExportStatusInputSchema>;
 export type SearchBillingPatientARClaimsInput = z.output<typeof SearchBillingPatientARClaimsInputSchema>;

@@ -904,8 +904,6 @@ export function deriveClaimBillablePeriodFromEncounter(encounter: Encounter): Pe
   return start ? { start, end } : undefined;
 }
 
-// The claim's rendering provider: the care team member in the rendering role (82), wherever it sits;
-// claims written before roles were set have it first.
 export function getClaimRenderingProvider(claim: Pick<Claim, 'careTeam'>): Reference | undefined {
   const rendering = claim.careTeam?.find(
     (member) =>

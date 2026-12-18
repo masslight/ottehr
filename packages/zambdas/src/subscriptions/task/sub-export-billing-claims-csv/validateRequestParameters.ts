@@ -26,7 +26,6 @@ export function validateRequestParameters(input: TaskSubscriptionInput): ExportB
     (taskInput) => taskInput.type?.coding?.some((coding) => coding.code === EXPORT_CLAIMS_FILTERS_CODE)
   )?.valueString;
 
-  // The Task keeps the export request as sent: V2 when it carries `filters`.
   const body: unknown = filters ? JSON.parse(filters) : {};
   const data: ExportBillingClaimsRequest = isClaimSearchV2Body(body)
     ? safeValidate(ExportBillingClaimsInputV2Schema, body)
