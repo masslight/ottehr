@@ -61,15 +61,18 @@ export abstract class BaseAssessmentPage {
     await diagnosisAutocomplete.locator('input').fill(searchText);
     const option = this.#page.getByRole('option', { name: new RegExp(searchText, 'i') }).first();
     await option.waitFor();
+    const selectedCode = (await option.textContent())?.trim().split(/\s+/)[0];
+    if (!selectedCode) throw new Error(`The diagnosis option found for "${searchText}" shows no ICD code`);
     await option.click();
-    await this.waitForDiagnosesSaved(searchText);
+    await this.waitForDiagnosisSaved(selectedCode);
   }
 
-  async waitForDiagnosesSaved(diagnosisText: string): Promise<void> {
+  async waitForDiagnosisSaved(code: string): Promise<void> {
     const { primaryDiagnosis, secondaryDiagnosis, primaryDiagnosisDeleteButton, secondaryDiagnosisDeleteButton } =
       dataTestIds.diagnosisContainer;
     const diagnoses = this.#page.getByTestId(primaryDiagnosis).or(this.#page.getByTestId(secondaryDiagnosis));
-    const addedDiagnosis = diagnoses.filter({ hasText: new RegExp(diagnosisText, 'i') }).first();
+    const exactCode = new RegExp(`(^|\\s)${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`);
+    const addedDiagnosis = diagnoses.filter({ hasText: exactCode }).first();
     await expect(addedDiagnosis).toBeVisible(DEFAULT_TIMEOUT);
     await expect(
       this.#page.locator(
