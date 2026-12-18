@@ -97,6 +97,8 @@ export interface JournalItem {
   title?: string;
   /** The Tasks page's alert, e.g. an abnormal lab result. */
   alert?: TaskAlertCode;
+  /** Referral tasks past their due date: "Overdue", as on the Tasks page. */
+  overdue?: boolean;
 }
 
 export interface JournalVisit {

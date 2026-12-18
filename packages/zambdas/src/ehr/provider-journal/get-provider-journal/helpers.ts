@@ -23,6 +23,7 @@ import {
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
@@ -34,6 +35,7 @@ import {
   getTaskInputValue,
   isInboundFaxDeleting,
   isInboundFaxFiled,
+  isTaskOverdue,
   MANUAL_TASK,
   PATIENT_REQUEST_TASK,
   RADIOLOGY_TASK,
@@ -235,6 +237,8 @@ export function taskToJournalItem(
     encounterId?: string;
     isFollowUpVisit?: boolean;
     unreadMessageSentAt?: string;
+    /** For a referral task's "Overdue". */
+    now?: DateTime;
   }
 ): JournalItem {
   const category = task.groupIdentifier?.value;
@@ -335,6 +339,7 @@ export function taskToJournalItem(
   // submit-paperwork files a completed practice form as a Patient Follow-up task with the form's PDF: not a call.
   const documentReferenceId = getTaskInputValue(task, MANUAL_TASK.input.documentReferenceId);
   const isCallTask = category === MANUAL_TASK.category.patientFollowUp && !documentReferenceId;
+  const isReferral = category === REFERRAL_TASK.category;
   return {
     ...base,
     kind: 'task',
@@ -342,15 +347,27 @@ export function taskToJournalItem(
     ...assignedOrCreated(),
     category,
     documentReferenceId,
-    // A DME "Dispense" task names its DeviceRequest in basedOn (makeDmeDispenseTask), as the Tasks page reads it.
+    // A DME "Dispense" task names its DeviceRequest in basedOn (makeDmeDispenseTask), and a referral task its referral
+    // in an input, as the Tasks page reads them.
     orderId:
       category === DME_TASK.category
         ? basedOnId(task, 'DeviceRequest')
+        : isReferral
+        ? referralIdOf(task)
         : getTaskInputValue(task, MANUAL_TASK.input.orderId),
     progressNoteSection: getTaskInputValue(task, MANUAL_TASK.input.progressNoteSection),
     isCallTask: isCallTask || undefined,
+    // The Tasks page shows "Overdue" on referral tasks only (useTasks fhirTaskToTask).
+    overdue: (isReferral && isTaskOverdue(task, context.now)) || undefined,
   };
 }
+
+const referralIdOf = (task: Task): string | undefined =>
+  getIdFromReference(
+    task.input?.find((input) => input.type?.coding?.some((coding) => coding.code === REFERRAL_TASK.input.referralId))
+      ?.valueReference?.reference,
+    'ServiceRequest'
+  );
 
 /** The patient a task is about, read from the task itself or its linked resources. */
 export function resolveTaskPatientId(
@@ -517,6 +534,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
       encounterId,
       isFollowUpVisit: Boolean(encounter?.partOf),
       unreadMessageSentAt: sources.unreadMessageSentAt?.get(task.id),
+      now,
     });
     if (assignedTo) item.assignedTo = assignedTo;
     const bucket = patientId ? bucketFor(patientId) : undefined;

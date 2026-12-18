@@ -9,8 +9,9 @@ vi.mock('utils/lib/frontend/sentry', () => ({
   safelyCaptureException: vi.fn(),
 }));
 
+import { isTaskOverdue } from 'utils/lib/types/data/tasks/types';
 import { TASK_CATEGORY_LABEL } from '../../src/features/tasks/common';
-import { fhirTaskToTask, isTaskOverdue } from '../../src/features/visits/in-person/hooks/useTasks';
+import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
 
 const input = (
   code: string,
