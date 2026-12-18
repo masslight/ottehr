@@ -1,12 +1,4 @@
-import {
-  Appointment,
-  DiagnosticReport,
-  Encounter,
-  Patient,
-  QuestionnaireResponse,
-  RelatedPerson,
-  Task,
-} from 'fhir/r4b';
+import { Appointment, DiagnosticReport, Encounter, Patient, RelatedPerson, Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
   FHIR_EXTENSION,
@@ -22,8 +14,6 @@ import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import {
   GetProviderJournalResponse,
   JournalItem,
-  JournalPatient,
-  JournalPhone,
   JournalRow,
   JournalVisit,
 } from 'utils/lib/types/api/provider-journal.types';
@@ -36,12 +26,11 @@ import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK, TaskAlertCode } 
 import { describe, expect, it } from 'vitest';
 import { makeDmeDispenseTask } from '../../src/ehr/dme/shared/order-helpers';
 import {
+  bookingPhoneOf,
   buildJournal,
-  consentSignerLabel,
   isOpenBoardTask,
   JournalSources,
   markTextUnread,
-  phonesByBookingAppointment,
   quickTextLocation,
   taskToJournalItem,
   visitLocationIds,
@@ -948,54 +937,24 @@ describe('buildJournal: task ownership and placement', () => {
   });
 });
 
-describe('account phone labels', () => {
-  const booked = (id: string, start: string, createdBy: string): Appointment => ({
+describe('bookingPhoneOf', () => {
+  const booked = (createdBy: string): Appointment => ({
     resourceType: 'Appointment',
-    id,
     status: 'fulfilled',
-    start,
     participant: [{ actor: { reference: 'Patient/pat-ava' }, status: 'accepted' }],
     meta: { tag: [{ system: CREATED_BY_SYSTEM, display: createdBy }] },
   });
-  const phone = (number: string): JournalPhone => ({ number, recipientResourceUri: `RelatedPerson/${number}` });
 
-  it('picks, per account phone, the newest visit that phone booked (walk-in QR too); staff bookings give none', () => {
-    const mom = phone('+14105550123');
-    const dad = phone('+14105550124');
-    const never = phone('+14105550199');
-    const ava: JournalPatient = { patientId: 'pat-ava', name: 'Ava Chen', phones: [mom, dad, never] };
-    const bookings = phonesByBookingAppointment(
-      [ava],
-      [
-        booked('old', '2026-09-01T15:00:00.000Z', 'Patient (410) 555-0123'),
-        booked('new', '2026-11-01T15:00:00.000Z', 'QR - Patient (410) 555-0123'),
-        booked('dad', '2026-10-01T15:00:00.000Z', 'Patient (410) 555-0124'),
-        booked('staff', '2026-11-05T15:00:00.000Z', 'Staff someone@example.com'),
-      ]
-    );
-    expect([...bookings.entries()]).toEqual([
-      ['new', [mom]],
-      ['dad', [dad]],
-    ]);
+  it('reads the phone a portal booking names, walk-in QR too', () => {
+    expect(bookingPhoneOf(booked('Patient (410) 555-0123'))).toBe('(410) 555-0123');
+    expect(bookingPhoneOf(booked('QR - Patient (410) 555-0124'))).toBe('(410) 555-0124');
   });
 
-  it('labels with the consent signer and relationship, except the patient’s own number', () => {
-    const qr = (name: string, relationship: string): QuestionnaireResponse => ({
-      resourceType: 'QuestionnaireResponse',
-      status: 'completed',
-      item: [
-        {
-          linkId: 'consent-forms-page',
-          item: [
-            { linkId: 'full-name', answer: [{ valueString: name }] },
-            { linkId: 'consent-form-signer-relationship', answer: [{ valueString: relationship }] },
-          ],
-        },
-      ],
-    });
-    expect(consentSignerLabel(qr('Mei Chen', 'Parent'))).toBe('Mei Chen (Parent)');
-    expect(consentSignerLabel(qr('Ava Chen', 'Self'))).toBeUndefined();
-    expect(consentSignerLabel({ resourceType: 'QuestionnaireResponse', status: 'completed' })).toBeUndefined();
+  it('gives none for staff and M2M bookings, or no tag', () => {
+    expect(bookingPhoneOf(booked('Staff someone@example.com'))).toBeUndefined();
+    expect(bookingPhoneOf(booked('M2M Client 1234'))).toBeUndefined();
+    expect(bookingPhoneOf(booked('Patient'))).toBeUndefined();
+    expect(bookingPhoneOf({ resourceType: 'Appointment', status: 'fulfilled', participant: [] })).toBeUndefined();
   });
 });
 

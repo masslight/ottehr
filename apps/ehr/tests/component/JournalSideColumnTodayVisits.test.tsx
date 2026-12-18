@@ -2,13 +2,9 @@ import { render, screen } from '@testing-library/react';
 import { DateTime } from 'luxon';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import { JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { JournalSideColumn } from '../../src/features/journal/components/JournalSideColumn';
 import { JournalSectionKey, rowRef } from '../../src/features/journal/helpers/journalHelpers';
-
-vi.mock('../../src/features/journal/hooks/useJournalPhoneLabels', () => ({
-  useJournalPhoneLabels: () => ({ data: undefined, isLoading: false }),
-}));
 
 const now = DateTime.now().set({ hour: 15, minute: 0 });
 

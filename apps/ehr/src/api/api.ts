@@ -190,8 +190,6 @@ import {
 import {
   CompleteJournalTaskInput,
   CompleteJournalTaskOutput,
-  GetJournalPhoneLabelsInput,
-  GetJournalPhoneLabelsResponse,
   GetProviderJournalInput,
   GetProviderJournalResponse,
 } from 'utils/lib/types/api/provider-journal.types';
@@ -1136,23 +1134,6 @@ export const completeJournalTask = async (
     throw error;
   }
 };
-
-export const getJournalPhoneLabels = async (
-  oystehr: Oystehr,
-  parameters: GetJournalPhoneLabelsInput
-): Promise<GetJournalPhoneLabelsResponse> => {
-  try {
-    const response = await oystehr.zambda.execute({
-      id: 'get-journal-phone-labels',
-      ...parameters,
-    });
-    return chooseJson(response);
-  } catch (error: unknown) {
-    console.log(error);
-    throw error;
-  }
-};
-
 export const deleteFreeFormEncounter = async (
   oystehr: Oystehr,
   parameters: DeleteFreeFormEncounterInput

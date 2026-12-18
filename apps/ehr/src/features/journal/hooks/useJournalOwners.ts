@@ -15,8 +15,10 @@ export const useJournalOwners = (): {
   myPractitionerId?: string;
   iAmProvider: boolean;
   isLoading: boolean;
+  /** The staff list failed to load, which an empty list doesn't mean. */
+  isError: boolean;
 } => {
-  const { data, isLoading } = useGetEmployeesWithDetails();
+  const { data, isLoading, isError } = useGetEmployeesWithDetails();
   const user = useEvolveUser();
   const myPractitionerId = user?.profile?.split('/')[1];
 
@@ -36,5 +38,5 @@ export const useJournalOwners = (): {
   );
 
   const iAmProvider = canBeAssignedAsProvider({ roles: user?.roles?.map((role) => role.name) ?? [] });
-  return { owners, myPractitionerId, iAmProvider, isLoading };
+  return { owners, myPractitionerId, iAmProvider, isLoading, isError };
 };

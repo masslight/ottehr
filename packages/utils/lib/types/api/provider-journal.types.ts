@@ -20,17 +20,6 @@ export interface CompleteJournalTaskOutput {
   taskId: string;
   status: 'completed';
 }
-
-export const GetJournalPhoneLabelsInputSchema = z.object({
-  patientId: z.string().uuid(),
-});
-export type GetJournalPhoneLabelsInput = z.infer<typeof GetJournalPhoneLabelsInputSchema>;
-
-export interface GetJournalPhoneLabelsResponse {
-  /** The patient's account phones that have a label; read when the side column opens, not with the journal. */
-  labels: { recipientResourceUri: string; signer: string }[];
-}
-
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
@@ -120,6 +109,8 @@ export interface JournalVisit {
   reasonForVisit?: string;
   /** The progress note exists once the visit has reached intake (the chart is open). */
   hasProgressNote: boolean;
+  /** The phone that booked the visit in the patient portal, from its created-by tag; none when staff booked it. */
+  bookingPhone?: string;
   /** The encounter's Location, trimmed to what quick texts use: name, phone, review link. */
   location?: Location;
   /** The visit's "Pr:" Practitioner id, so Assign Chart to Me hides for the provider who already holds it. */

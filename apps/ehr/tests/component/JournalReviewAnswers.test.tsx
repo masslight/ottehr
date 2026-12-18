@@ -2,16 +2,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { JournalItem, JournalRow as JournalRowData, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { JournalRow } from '../../src/features/journal/components/JournalRow';
 import { JournalSideColumn } from '../../src/features/journal/components/JournalSideColumn';
 import { JournalAction } from '../../src/features/journal/helpers/journalActions';
 import { rowRef, summarizeItems } from '../../src/features/journal/helpers/journalHelpers';
-
-// The side column loads phone labels from the server; these tests are about to-dos.
-vi.mock('../../src/features/journal/hooks/useJournalPhoneLabels', () => ({
-  useJournalPhoneLabels: () => ({ data: undefined, isLoading: false }),
-}));
 
 const NOW = DateTime.fromISO('2026-11-21T15:00:00.000Z');
 const visit: JournalVisit = {

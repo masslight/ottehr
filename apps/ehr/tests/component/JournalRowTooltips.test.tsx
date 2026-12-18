@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DateTime } from 'luxon';
 import { JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { JournalRow } from '../../src/features/journal/components/JournalRow';
 import { JournalActionHandlers } from '../../src/features/journal/helpers/journalActions';
 import { rowRef } from '../../src/features/journal/helpers/journalHelpers';
@@ -53,20 +53,6 @@ describe('journal row icon hover popups', () => {
     const text = screen.getByRole('button', { name: 'Text the patient' });
     await userEvent.hover(text.parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('No phone number on file');
-  });
-
-  it('stay closed when an icon gets focus without the keyboard, as when the dialog it opened closes', async () => {
-    renderRow();
-    const record = screen.getByRole('link', { name: 'Patient Record' });
-    // jsdom takes every focus for keyboard focus; a browser doesn't when a dialog closed by a click hands focus back.
-    const matches = vi.spyOn(record, 'matches').mockReturnValue(false);
-    await act(async () => record.focus());
-    expect(screen.queryByRole('tooltip')).toBeNull();
-
-    matches.mockRestore();
-    await act(async () => record.blur());
-    await act(async () => record.focus());
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Patient Record');
   });
 
   it('show on keyboard focus, and a click on an icon still works the first time', async () => {
