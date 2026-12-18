@@ -164,6 +164,9 @@ export const journalItemLink = (item: JournalItem): string => {
   const chart = (url: string): string => withEncounterIdParam(url, item.isFollowUpVisit ? item.encounterId : undefined);
   switch (item.kind) {
     case 'unsigned-note':
+      if (appointmentId && item.followUpEncounterId) {
+        return withEncounterIdParam(chartUrl(appointmentId, 'follow-up-note'), item.followUpEncounterId);
+      }
       return appointmentId ? chart(chartUrl(appointmentId, 'review-and-sign')) : TASKS_URL;
   }
 };

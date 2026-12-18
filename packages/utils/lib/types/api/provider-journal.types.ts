@@ -36,6 +36,8 @@ export interface JournalItem {
   encounterId?: string;
   /** The visit is a scheduled follow-up (chart links need `?encounterId=`). */
   isFollowUpVisit?: boolean;
+  /** An unsigned follow-up note: the follow-up's encounter, which the link opens; `encounterId` is its visit's. */
+  followUpEncounterId?: string;
 }
 
 export interface JournalVisit {
