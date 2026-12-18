@@ -42,7 +42,12 @@ import {
   moveRequestTask,
   Visit,
 } from '../../src/shared/support-chat/request-task';
-import { buildThreadMessage, getLastThreadMessage, ThreadMessage } from '../../src/shared/support-chat/thread';
+import {
+  buildThreadMessage,
+  getLastThreadMessage,
+  hasStaffReplySinceConfirmation,
+  ThreadMessage,
+} from '../../src/shared/support-chat/thread';
 
 const SARAH = { id: 'patient-sarah', label: 'Sarah Black' };
 const OLIVER = { id: 'patient-oliver', label: 'Oliver Black' };
@@ -103,7 +108,7 @@ describe('support chat bot', () => {
       action: { action: 'select-topic', topic: SupportChatTopic.schoolWorkNote },
     });
 
-    expect(kinds(result)).toEqual(['greeting', 'recap', 'patient-prompt']);
+    expect(kinds(result)).toEqual(['greeting', 'patient-prompt']);
     expect(result.task).toBeUndefined();
   });
 
@@ -124,23 +129,23 @@ describe('support chat bot', () => {
     it('asks who the request is for, listing every patient', () => {
       const result = step({ action: selectTopic });
 
-      expect(kinds(result)).toEqual(['recap', 'patient-prompt']);
-      expect(result.messages[1]).toMatchObject({ text: BOT_TEXT.patientPrompt, options: patients });
+      expect(kinds(result)).toEqual(['patient-prompt']);
+      expect(result.messages[0]).toMatchObject({ text: BOT_TEXT.patientPrompt, options: patients });
       expect(result.task).toBeUndefined();
     });
 
     it('does not ask about the patient on a single-patient account', () => {
       const result = step({ action: selectTopic, patients: [SARAH] });
 
-      expect(kinds(result)).toEqual(['recap', 'visit-prompt']);
+      expect(kinds(result)).toEqual(['visit-prompt']);
       expect(result.patientId).toBe(SARAH.id);
     });
 
     it("asks for one of the chosen patient's visits", () => {
       const result = step({ last: topicPatientPrompt, action: { action: 'select-patient', patientId: SARAH.id } });
 
-      expect(result.messages[0].text).toBe('Specified: Prescription Refill for Sarah Black');
-      expect(result.messages[1]).toMatchObject({ kind: 'visit-prompt', options: sarahVisitOptions });
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0]).toMatchObject({ kind: 'visit-prompt', options: sarahVisitOptions });
       expect(result.patientId).toBe(SARAH.id);
       expect(result.task).toBeUndefined();
     });
@@ -148,8 +153,8 @@ describe('support chat bot', () => {
     it('asks for the visit even when the patient has one visit', () => {
       const result = step({ last: topicPatientPrompt, action: { action: 'select-patient', patientId: OLIVER.id } });
 
-      expect(kinds(result)).toEqual(['recap', 'visit-prompt']);
-      expect(result.messages[1].options).toHaveLength(2);
+      expect(kinds(result)).toEqual(['visit-prompt']);
+      expect(result.messages[0].options).toHaveLength(2);
       expect(result.task).toBeUndefined();
     });
 
@@ -159,7 +164,7 @@ describe('support chat bot', () => {
         action: { action: 'select-patient', patientId: NEW_PATIENT.id },
       });
 
-      expect(kinds(result)).toEqual(['recap', 'confirmation']);
+      expect(kinds(result)).toEqual(['confirmation']);
       expect(result.task).toEqual({
         type: 'create',
         code: SupportChatTopic.prescriptionRefill,
@@ -173,7 +178,7 @@ describe('support chat bot', () => {
     it('registers the request at once for a single patient without visits', () => {
       const result = step({ action: selectTopic, patients: [NEW_PATIENT] });
 
-      expect(kinds(result)).toEqual(['recap', 'confirmation']);
+      expect(kinds(result)).toEqual(['confirmation']);
       expect(result.task).toMatchObject({ type: 'create', patientId: NEW_PATIENT.id });
     });
 
@@ -183,10 +188,7 @@ describe('support chat bot', () => {
         action: { action: 'select-visit', appointmentId: 'appointment-1' },
       });
 
-      expect(result.messages.map((m) => m.text)).toEqual([
-        'Specified: Prescription Refill for the visit of Sarah Black 07/11/2026',
-        BOT_TEXT.confirmation,
-      ]);
+      expect(result.messages.map((m) => m.text)).toEqual([BOT_TEXT.confirmation]);
       expect(result.task).toMatchObject({ type: 'create', patientId: SARAH.id, appointmentId: 'appointment-1' });
     });
 
@@ -194,7 +196,7 @@ describe('support chat bot', () => {
       const action = { action: 'select-visit' as const, appointmentId: SUPPORT_CHAT_NO_VISIT_OPTION_ID };
       const result = step({ last: topicVisitPrompt, action });
 
-      expect(result.messages[0].text).toBe('Specified: Not about a specific visit');
+      expect(result.messages.map((m) => m.text)).toEqual([BOT_TEXT.confirmation]);
       expect(result.task).toMatchObject({ type: 'create', patientId: SARAH.id, appointmentId: undefined });
     });
 
@@ -205,10 +207,15 @@ describe('support chat bot', () => {
       expect(result.task).toMatchObject({ type: 'create', appointmentId: undefined, details: 'Asap' });
     });
 
-    it('only saves text typed instead of selecting a patient', () => {
+    it('asks again who the request is for when the patient types instead of selecting a patient', () => {
       const result = step({ last: topicPatientPrompt, action: { action: 'text', text: 'Hm' }, hasOpenTask: true });
 
-      expect(kinds(result)).toEqual(['text']);
+      expect(kinds(result)).toEqual(['text', 'patient-prompt']);
+      expect(result.messages[1]).toMatchObject({
+        text: BOT_TEXT.patientReprompt,
+        topic: SupportChatTopic.prescriptionRefill,
+        options: patients,
+      });
       expect(result.task).toBeUndefined();
     });
 
@@ -274,15 +281,14 @@ describe('support chat bot', () => {
     it('moves the task to the selected patient and asks for the visit', () => {
       const result = step({ last: textPatientPrompt, action: { action: 'select-patient', patientId: OLIVER.id } });
 
-      expect(result.messages[0].text).toBe('Selected: Oliver Black');
-      expect(kinds(result)).toEqual(['recap', 'visit-prompt']);
+      expect(kinds(result)).toEqual(['visit-prompt']);
       expect(result.task).toEqual({ type: 'update', patientId: OLIVER.id, text: 'Fax it' });
     });
 
     it('registers the request when the selected patient has no visits', () => {
       const result = step({ last: textPatientPrompt, action: { action: 'select-patient', patientId: NEW_PATIENT.id } });
 
-      expect(kinds(result)).toEqual(['recap', 'confirmation']);
+      expect(kinds(result)).toEqual(['confirmation']);
       expect(result.task).toMatchObject({ type: 'update', patientId: NEW_PATIENT.id, appointmentId: undefined });
     });
 
@@ -292,7 +298,7 @@ describe('support chat bot', () => {
         action: { action: 'select-visit', appointmentId: 'appointment-3' },
       });
 
-      expect(result.messages[0].text).toBe('Initiated request: Fax it for Sarah Black 04/22/2026');
+      expect(result.messages.map((m) => m.text)).toEqual([BOT_TEXT.confirmation]);
       expect(result.task).toEqual({
         type: 'update',
         patientId: SARAH.id,
@@ -305,28 +311,36 @@ describe('support chat bot', () => {
       const action = { action: 'select-visit' as const, appointmentId: SUPPORT_CHAT_NO_VISIT_OPTION_ID };
       const result = step({ last: textVisitPrompt, action });
 
-      expect(result.messages[0].text).toBe('Initiated request: Fax it for Sarah Black');
+      expect(result.messages.map((m) => m.text)).toEqual([BOT_TEXT.confirmation]);
       expect(result.task).toMatchObject({ type: 'update', patientId: SARAH.id, appointmentId: undefined });
     });
 
-    it.each([textPatientPrompt, textVisitPrompt])(
-      'adds text typed at a bot prompt to its own task, not to another open task',
-      (last) => {
-        const result = step({ last, action: { action: 'text', text: 'More' }, hasOpenTask: true });
+    it.each([
+      [textPatientPrompt, ['text', 'patient-prompt']],
+      [textVisitPrompt, ['text', 'confirmation']],
+    ])('adds text typed at a bot prompt to its own task, not to another open task', (last, expectedKinds) => {
+      const result = step({ last, action: { action: 'text', text: 'More' }, hasOpenTask: true });
 
-        expect(kinds(result)).toEqual(['text']);
-        expect(result.task).toEqual({ type: 'attach', text: 'More', taskId: 'task-1' });
-      }
-    );
+      expect(kinds(result)).toEqual(expectedKinds);
+      expect(result.task).toEqual({ type: 'attach', text: 'More', taskId: 'task-1' });
+    });
   });
 
-  it('attaches text to the open task and acknowledges only the first details', () => {
+  it('attaches text to the open task and acknowledges each message until staff reply', () => {
     const first = step({ last: confirmation, action: { action: 'text', text: 'a' }, hasOpenTask: true });
     expect(first.messages.map((m) => m.text)).toEqual(['a', BOT_TEXT.ack]);
     expect(first.task).toEqual({ type: 'attach', text: 'a' });
 
     const next = step({ last: text, action: { action: 'text', text: 'b' }, hasOpenTask: true });
-    expect(next.messages.map((m) => m.text)).toEqual(['b']);
+    expect(next.messages.map((m) => m.text)).toEqual(['b', BOT_TEXT.added]);
+
+    const afterStaff = step({
+      last: text,
+      action: { action: 'text', text: 'c' },
+      hasOpenTask: true,
+      hasStaffReplied: true,
+    });
+    expect(afterStaff.messages.map((m) => m.text)).toEqual(['c']);
   });
 
   it('attaches text to an old free-text prompt without a stored request text only through the open task', () => {
@@ -417,6 +431,21 @@ describe('getLastThreadMessage', () => {
       message({ kind: 'visit-prompt', topic: SupportChatTopic.medicalRecord }),
     ];
     expect(getLastThreadMessage(thread)?.requestText).toBeUndefined();
+  });
+
+  describe('hasStaffReplySinceConfirmation', () => {
+    const staff = { reference: 'Practitioner/staff-1' };
+    const patient = { reference: 'RelatedPerson/rp-1' };
+
+    it('is false until staff reply after the latest confirmation', () => {
+      const thread = [
+        message({ kind: 'text', sender: staff }),
+        message({ kind: 'confirmation' }),
+        message({ kind: 'text', sender: patient }),
+      ];
+      expect(hasStaffReplySinceConfirmation(thread)).toBe(false);
+      expect(hasStaffReplySinceConfirmation([...thread, message({ kind: 'text', sender: staff })])).toBe(true);
+    });
   });
 });
 

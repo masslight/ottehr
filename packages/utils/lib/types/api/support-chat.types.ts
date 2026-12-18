@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { ottehrCodeSystemUrl, ottehrExtensionUrl } from '../../fhir/systemUrls';
+import { BRANDING_CONFIG } from '../../ottehr-config/branding';
+
+const DEFAULT_PROJECT_NAME = 'Ottehr';
 
 export enum SupportChatTopic {
   prescriptionRefill = 'prescription-refill',
@@ -83,5 +86,6 @@ export const SUPPORT_CHAT_TOPIC_EXTENSION_URL = ottehrExtensionUrl('support-chat
 export const SUPPORT_CHAT_OPTION_EXTENSION_URL = ottehrExtensionUrl('support-chat-option');
 export const SUPPORT_CHAT_REQUEST_TEXT_EXTENSION_URL = ottehrExtensionUrl('support-chat-request-text');
 
-export const SUPPORT_CHAT_BOT_NAME = 'Support Automated Message';
 export const SUPPORT_CHAT_STAFF_NAME = 'Support Team';
+export const SUPPORT_CHAT_BOT_NAME =
+  BRANDING_CONFIG.projectName === DEFAULT_PROJECT_NAME ? SUPPORT_CHAT_STAFF_NAME : BRANDING_CONFIG.projectName;

@@ -35,6 +35,7 @@ import {
 import {
   buildThreadMessage,
   getLastThreadMessage,
+  hasStaffReplySinceConfirmation,
   isAccountReadyForChat,
   isStaffUser,
   searchThread,
@@ -103,6 +104,7 @@ export const index = wrapHandler(
       })),
       defaultPatientId: getDefaultPatientId(thread, visits),
       hasOpenTask: !!openTask,
+      hasStaffReplied: hasStaffReplySinceConfirmation(thread),
     });
 
     const requests: BatchInputRequest<Task | Communication>[] = [];
