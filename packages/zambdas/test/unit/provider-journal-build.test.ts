@@ -718,15 +718,17 @@ describe('buildJournal: task ownership and placement', () => {
           },
         ],
       });
-    const erx = (id: string): Task => boardTask({ id, category: ERX_TASK.category, title: id, owner: owner(ME) });
+    // Their own times: the rows are listed newest first, and two tasks made a millisecond apart would swap.
+    const erx = (id: string, authoredOn: string): Task =>
+      boardTask({ id, category: ERX_TASK.category, title: id, owner: owner(ME), authoredOn });
     const journal = buildJournal(
       sources({
         patients: [patient('pat-helen', 'Helen', 'Park')],
         tasks: [
           forHelen('call', '2026-11-06T13:00:00.000Z'),
-          erx('erx-1'),
+          erx('erx-1', '2026-11-07T12:00:00.000Z'),
           forHelen('fax', '2026-11-07T13:00:00.000Z'),
-          erx('erx-2'),
+          erx('erx-2', '2026-11-07T11:00:00.000Z'),
         ],
       })
     );
