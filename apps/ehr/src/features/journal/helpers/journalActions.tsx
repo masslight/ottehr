@@ -1,16 +1,23 @@
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import DescriptionIcon from '@mui/icons-material/Description';
 import EditIcon from '@mui/icons-material/Edit';
+import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PersonIcon from '@mui/icons-material/Person';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+import PostAddIcon from '@mui/icons-material/PostAdd';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import { ReactNode } from 'react';
 import { getChiefComplaintUrl } from 'src/features/visits/in-person/routing/helpers';
+import { sidebarMenuIcons } from 'src/features/visits/shared/components/sidebarMenuIcons';
 import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import {
+  erxUrl,
+  followUpUrl,
   getChartVisit,
+  getRowVisit,
   isReadyInToday,
+  itemVisits,
   JournalRowRef,
   patientRecordUrl,
   reviewAndSignUrl,
@@ -18,7 +25,17 @@ import {
   visitDetailsUrl,
 } from './journalHelpers';
 
-export type JournalActionKey = 'record' | 'progress' | 'details' | 'start' | 'join' | 'text' | 'note';
+export type JournalActionKey =
+  | 'record'
+  | 'progress'
+  | 'details'
+  | 'start'
+  | 'join'
+  | 'text'
+  | 'note'
+  | 'addendum'
+  | 'followup'
+  | 'rx';
 
 export interface JournalAction {
   key: JournalActionKey;
@@ -40,6 +57,7 @@ export interface JournalActionHandlers {
   onStart: (row: JournalRow) => void;
   onText: (row: JournalRow) => void;
   onNote: (row: JournalRow) => void;
+  onAddendum: (row: JournalRow, visit: JournalVisit) => void;
   onSelect: (key: string) => void;
   /** Set only when the signed-in user is looking at a colleague's journal. */
   onMakeMeProvider?: (visit: JournalVisit) => void;
@@ -50,10 +68,33 @@ export interface JournalActionHandlers {
 }
 
 /** Row icon order: the first three, a separator, then the rest. */
-export const ROW_ICON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'start', 'join', 'text', 'note'];
+export const ROW_ICON_ORDER: JournalActionKey[] = [
+  'record',
+  'progress',
+  'details',
+  'start',
+  'join',
+  'text',
+  'note',
+  'addendum',
+  'followup',
+  'rx',
+];
 export const ROW_ICON_SEPARATOR_AFTER: JournalActionKey = 'details';
-export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['start', 'join', 'record', 'progress', 'details', 'text', 'note'];
+export const SIDE_BUTTON_ORDER: JournalActionKey[] = [
+  'start',
+  'join',
+  'record',
+  'progress',
+  'details',
+  'text',
+  'note',
+  'followup',
+  'rx',
+];
 
+export const NO_PROGRESS_NOTE_REASON = 'No Progress Note yet';
+export const NOT_CHARTED_REASON = "This visit hasn't been charted yet";
 export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
 export const ALREADY_PROVIDER_REASON = 'You are already the provider for this chart.';
 
@@ -65,6 +106,7 @@ export const buildJournalActions = (
   const { row, section } = ref;
   const patient = row.patient;
   if (!patient) return [];
+  const visit = getRowVisit(ref);
   const chartVisit = getChartVisit(ref);
   const actions: JournalAction[] = [
     {
@@ -146,5 +188,43 @@ export const buildJournalActions = (
       onClick: () => handlers.onNote(row),
     }
   );
+  if (visit) {
+    // The addendum goes on the visit Progress Note opens and the side column shows. Without a note there, a single
+    // to-do visit with a note; with several, there's no one visit to pick, so it's disabled until this one is charted.
+    const noteVisits = itemVisits(row).filter((v) => v.hasProgressNote);
+    const target = chartVisit?.hasProgressNote
+      ? chartVisit
+      : noteVisits.length === 1
+      ? noteVisits[0]
+      : noteVisits.length === 0 && visit.hasProgressNote
+      ? visit
+      : undefined;
+    // Before intake nothing is charted yet, so there is nothing to add an addendum to.
+    const anyNote = noteVisits.some((v) => v.hasProgressNote) || visit.hasProgressNote || !!row.visit?.hasProgressNote;
+    actions.push({
+      key: 'addendum',
+      label: 'Addendum',
+      tooltip: 'Add Addendum',
+      icon: <PostAddIcon />,
+      disabledReason: !anyNote ? NO_PROGRESS_NOTE_REASON : target ? undefined : NOT_CHARTED_REASON,
+      onClick: target ? () => handlers.onAddendum(row, target) : undefined,
+    });
+  }
+  actions.push({
+    key: 'followup',
+    label: 'Follow-up',
+    tooltip: 'Add Follow-up Visit',
+    icon: <EventRepeatIcon />,
+    href: followUpUrl(patient.patientId, chartVisit?.encounterId),
+  });
+  if (chartVisit) {
+    actions.push({
+      key: 'rx',
+      label: 'eRX',
+      tooltip: 'eRX',
+      icon: sidebarMenuIcons['eRX'],
+      href: erxUrl(chartVisit),
+    });
+  }
   return actions;
 };

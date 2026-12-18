@@ -31,7 +31,9 @@ export default function AddPatientFollowup(): JSX.Element {
   const { patient, person } = useGetPatient(id);
   const location = useLocation();
   const routerState = location.state as { initialEncounterId?: string; convertFrom?: ConvertFromVisit } | undefined;
-  const initialEncounterId = routerState?.initialEncounterId;
+  // `?encounter=` lets a link opened in a new tab (the Journal) preselect the visit; router state does not survive that.
+  const initialEncounterId =
+    routerState?.initialEncounterId ?? new URLSearchParams(location.search).get('encounter') ?? undefined;
   const convertFrom = routerState?.convertFrom;
   // Conversion only ever produces the scheduled subtype, so the annotation branch is closed off.
   const [followupSubtype, setFollowupSubtype] = useState<FollowupSubtype>(convertFrom ? 'scheduled' : 'annotation');
