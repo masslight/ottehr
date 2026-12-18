@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { Encounter, Medication, MedicationAdministration, Observation } from 'fhir/r4b';
 import { getEncounterLocationId } from 'utils/lib/fhir/encounter';
+import { withVersionConflictRetries } from 'utils/lib/fhir/helpers';
 import { mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
 import {
   AdministrationStockTarget,
@@ -102,18 +103,35 @@ export async function syncVaccineStock(
   previousLotKey?: string
 ): Promise<VaccineFundingSourceWarning[]> {
   try {
-    const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
-      resourceType: 'MedicationAdministration',
-      id: orderId,
-    });
-    const existing = await getAdministrationStockEntries(oystehr, orderId);
-    const sameLotAsBefore = previousLotKey === administrationLotKey(medicationAdministration);
-    const target = await resolveVaccineStockTarget(
-      oystehr,
-      medicationAdministration,
-      sameLotAsBefore ? getHeldLotIds(existing) : []
+    const { written, existing } = await withVersionConflictRetries(
+      async () => {
+        const medicationAdministration = await oystehr.fhir.get<MedicationAdministration>({
+          resourceType: 'MedicationAdministration',
+          id: orderId,
+        });
+        const existing = await getAdministrationStockEntries(oystehr, orderId);
+        const sameLotAsBefore = previousLotKey === administrationLotKey(medicationAdministration);
+        const target = await resolveVaccineStockTarget(
+          oystehr,
+          medicationAdministration,
+          sameLotAsBefore ? getHeldLotIds(existing) : []
+        );
+        const written = await writeAdministrationStockChanges(
+          oystehr,
+          medicationAdministration,
+          target,
+          existing,
+          performerReference
+        );
+        return { written, existing };
+      },
+      {
+        onConflict: (attempt) =>
+          console.log(
+            `MedicationAdministration/${orderId} or its lot changed while writing its stock, re-reading the order and retrying (attempt ${attempt})`
+          ),
+      }
     );
-    const written = await writeAdministrationStockChanges(oystehr, orderId, target, existing, performerReference);
     return (await Promise.all(written.map((change) => fundingSourceWarnings(oystehr, change, existing)))).flat();
   } catch (error) {
     console.error('Error syncing the vaccine stock of an immunization order:', error);

@@ -125,6 +125,7 @@ const makeOrder = ({
 } = {}): MedicationAdministration => ({
   resourceType: 'MedicationAdministration',
   id: 'ma-1',
+  meta: { versionId: '1' },
   status,
   subject: { reference: 'Patient/p-1' },
   context: { reference: 'Encounter/enc-1' },
@@ -199,7 +200,13 @@ const makeMockOystehr = ({
   catalog = makeCatalog(singleUseVial),
   lots = [makeLot('lot-1', 'A123', 25)],
   ledger = [] as Observation[],
-}: { catalog?: Medication; lots?: Medication[]; ledger?: Observation[] } = {}): MockOystehr => {
+  order,
+}: {
+  catalog?: Medication;
+  lots?: Medication[];
+  ledger?: Observation[];
+  order?: MedicationAdministration;
+} = {}): MockOystehr => {
   const paramValue = (params: { name: string; value: string }[], name: string): string | undefined =>
     params.find((param) => param.name === name)?.value;
   const search = vi.fn().mockImplementation(({ resourceType, params }: any) => ({
@@ -230,6 +237,7 @@ const makeMockOystehr = ({
   }));
   const get = vi.fn().mockImplementation(({ resourceType, id }: { resourceType: string; id: string }) => {
     if (resourceType === 'Encounter') return encounter;
+    if (resourceType === 'MedicationAdministration' && order) return structuredClone(order);
     if (resourceType === 'Medication') {
       const found = id === catalog.id ? catalog : lots.find((lot) => lot.id === id);
       if (!found) throw new Error(`no Medication/${id}`);
@@ -237,12 +245,20 @@ const makeMockOystehr = ({
     }
     throw new Error(`unexpected get ${resourceType}/${id}`);
   });
-  const transaction = vi.fn().mockImplementation(({ requests }: { requests: { resource: any }[] }) => ({
-    resourceType: 'Bundle',
-    entry: requests.map((request, index) => ({
-      resource: { ...request.resource, id: request.resource.id ?? `created-${index}` },
-    })),
-  }));
+  const transaction = vi.fn().mockImplementation(({ requests }: { requests: any[] }) => {
+    for (const { url, ifMatch } of requests) {
+      const stored = [...lots, ...(order ? [order] : [])].find(({ id }) => id === url.split('/')[2]);
+      if (stored && ifMatch !== `W/"${stored.meta?.versionId}"`) {
+        throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+      }
+    }
+    return {
+      resourceType: 'Bundle',
+      entry: requests.map((request, index) => ({
+        resource: { ...request.resource, id: request.resource.id ?? `created-${index}` },
+      })),
+    };
+  });
   return { fhir: { get, search, transaction } } as unknown as MockOystehr;
 };
 
@@ -613,32 +629,13 @@ describe('reconcileAdministrationStock', () => {
       ['Medication/lot-1', 1, 'administration-reversed'],
       ['Medication/lot-2', -1, 'administered'],
     ]);
-  });
-
-  it('writes nothing more when a concurrent save of the same order took the dose and the lot write conflicted', async () => {
-    const ledger: Observation[] = [];
-    const oystehr = makeMockOystehr({ ledger });
-    oystehr.fhir.transaction.mockImplementationOnce(() => {
-      ledger.push(ledgerEntry('e-other-save', { quantity: -1 }, 2));
-      throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
-    });
-
-    await reconcileAdministrationStock(oystehr, makeOrder({ inventoryLotId: 'lot-1' }), 'Practitioner/nurse-1');
-
     expect(oystehr.fhir.transaction).toHaveBeenCalledTimes(1);
-  });
-
-  it('writes nothing when a concurrent save of the same order took the dose after this save read the order entries', async () => {
-    const ledger: Observation[] = [];
-    const oystehr = makeMockOystehr({ ledger });
-    oystehr.fhir.get.mockImplementationOnce(() => {
-      ledger.push(ledgerEntry('e-other-save', { quantity: -1 }, 2));
-      return encounter;
-    });
-
-    await reconcileAdministrationStock(oystehr, makeOrder({ inventoryLotId: 'lot-1' }), 'Practitioner/nurse-1');
-
-    expect(oystehr.fhir.transaction).not.toHaveBeenCalled();
+    const { requests } = oystehr.fhir.transaction.mock.calls[0][0];
+    expect(requests.filter((r: any) => r.method === 'PUT').map((r: any) => [r.url, r.ifMatch])).toEqual([
+      ['/Medication/lot-1', 'W/"1"'],
+      ['/Medication/lot-2', 'W/"1"'],
+      ['/MedicationAdministration/ma-1', 'W/"1"'],
+    ]);
   });
 
   it("still takes the dose when the lot's ledger holds another order's administration", async () => {
@@ -765,6 +762,104 @@ describe('syncInventoryForOrder', () => {
       expect(captureException).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('syncInventoryForOrder when the order or the lot changes while the stock is being written', () => {
+  const pending = makeOrder({ status: 'in-progress' });
+  let order: MedicationAdministration;
+  let lots: Medication[];
+  let ledger: Observation[];
+  let oystehr: MockOystehr;
+
+  beforeEach(() => {
+    vi.mocked(captureException).mockClear();
+    order = makeOrder({ inventoryLotId: 'lot-1' });
+    lots = [makeLot('lot-1', 'A123', 25), makeLot('lot-2', 'B456', 10)];
+    ledger = [];
+    oystehr = makeMockOystehr({ lots, ledger, order });
+  });
+
+  const saveOrder = (saved: MedicationAdministration, ...entries: Observation[]): void => {
+    Object.assign(order, saved, { meta: { versionId: '2' } });
+    ledger.push(...entries);
+  };
+
+  const beforeTheFirstWrite = (change: () => void): void => {
+    const commit = oystehr.fhir.transaction.getMockImplementation() as (request: unknown) => unknown;
+    oystehr.fhir.transaction.mockImplementationOnce((request: unknown) => {
+      change();
+      return commit(request);
+    });
+  };
+
+  const writes = (): string[] => oystehr.fhir.transaction.mock.results.map(({ type }) => type);
+
+  it('writes nothing more when a concurrent save of the same order took the dose and the lot write conflicted', async () => {
+    beforeTheFirstWrite(() => {
+      saveOrder(order, ledgerEntry('e-other-save', { quantity: -1 }, 2));
+      lots[0] = { ...lots[0], meta: { versionId: '2' } };
+    });
+
+    await syncInventoryForOrder(oystehr, 'ma-1', 'nurse-1', pending);
+
+    expect(writes()).toEqual(['throw']);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when a concurrent save of the same order took the dose after this save read the order entries', async () => {
+    oystehr.fhir.get
+      .mockImplementationOnce(() => structuredClone(order))
+      .mockImplementationOnce(() => {
+        saveOrder(order, ledgerEntry('e-other-save', { quantity: -1 }, 2));
+        return encounter;
+      });
+
+    await syncInventoryForOrder(oystehr, 'ma-1', 'nurse-1', pending);
+
+    expect(writes()).not.toContain('return');
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, MedicationAdministration, Observation[]]>([
+    [
+      'is saved with another lot, which took the dose',
+      makeOrder({ lotNumber: 'B456', inventoryLotId: 'lot-2' }),
+      [ledgerEntry('e-other-save', { lotReference: 'Medication/lot-2', quantity: -1 }, 2)],
+    ],
+    ['is deleted', makeOrder({ status: 'stopped', inventoryLotId: 'lot-1' }), []],
+  ])('takes nothing from the first lot when the order %s', async (_change, saved, entries) => {
+    beforeTheFirstWrite(() => saveOrder(saved, ...entries));
+
+    await syncInventoryForOrder(oystehr, 'ma-1', 'nurse-1', pending);
+
+    expect(writes()).toEqual(['throw']);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dose taken when a save of the order overtakes the return of a deleted one', async () => {
+    const given = structuredClone(order);
+    order.status = 'stopped';
+    ledger.push(ledgerEntry('e-1', { quantity: -1 }, 2));
+    beforeTheFirstWrite(() => saveOrder(given));
+
+    await syncInventoryForOrder(oystehr, 'ma-1', 'nurse-1', given);
+
+    expect(writes()).toEqual(['throw']);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('takes the dose on top of what another order took from the lot', async () => {
+    ledger.push(ledgerEntry('e-received', { type: 'received', quantity: 25, medicationAdministrationId: undefined }));
+    beforeTheFirstWrite(() => {
+      ledger.push(ledgerEntry('e-other-order', { quantity: -1, medicationAdministrationId: 'ma-2' }));
+      lots[0] = { ...lots[0], meta: { versionId: '2' } };
+    });
+
+    await syncInventoryForOrder(oystehr, 'ma-1', 'nurse-1', pending);
+
+    expect(writes()).toEqual(['throw', 'return']);
+    expect(parseInventoryLot(oystehr.fhir.transaction.mock.calls[1][0].requests[1].resource)?.onHand).toBe(23);
+  });
 });
 
 describe('administrationStockChanged', () => {

@@ -114,6 +114,8 @@ interface Store {
   ledger: Observation[];
   failLedgerReads: boolean;
   onOrderSaved?: (order: MedicationAdministration) => void;
+  beforeStockWrite?: () => Promise<unknown>;
+  afterOrderEntriesRead?: () => void;
 }
 
 const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), makeLot('lot-b', 'B1')]): Store => {
@@ -125,13 +127,11 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
     failLedgerReads: false,
   };
   let created = 0;
+  let version = 1;
   const param = (params: { name: string; value: string }[], name: string): string | undefined =>
     params.find((searched) => searched.name === name)?.value;
   const save = (resource: FhirResource): FhirResource => {
-    const saved = {
-      ...resource,
-      meta: { ...resource.meta, versionId: String(Number(resource.meta?.versionId ?? 0) + 1) },
-    };
+    const saved = { ...resource, meta: { ...resource.meta, versionId: String(++version) } };
     if (saved.resourceType === 'MedicationAdministration') {
       store.orders.set(saved.id!, saved);
       store.onOrderSaved?.(saved);
@@ -157,6 +157,7 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
     return save(request.resource);
   };
   const get = vi.fn(async ({ resourceType, id }: { resourceType: string; id: string }) => {
+    if (resourceType === 'MedicationAdministration') await new Promise((resolve) => setTimeout(resolve));
     const found =
       resourceType === 'MedicationAdministration'
         ? store.orders.get(id)
@@ -189,17 +190,28 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
         if (store.failLedgerReads) throw new Error('FHIR unavailable');
         const partOf = param(params, 'part-of');
         const subject = param(params, 'subject');
-        return store.ledger
+        const entries = store.ledger
           .filter((entry) => (partOf ? entry.partOf?.[0]?.reference === partOf : entry.subject?.reference === subject))
           .map((entry) => structuredClone(entry));
+        if (partOf) store.afterOrderEntriesRead?.();
+        return entries;
       }
       return [];
     },
   }));
-  const transaction = vi.fn(async ({ requests }: { requests: { method: string; url: string; resource: any }[] }) => ({
-    resourceType: 'Bundle',
-    entry: requests.map((request) => ({ resource: write(request) })),
-  }));
+  const transaction = vi.fn(
+    async ({ requests }: { requests: { method: string; url: string; resource: any; ifMatch?: string }[] }) => {
+      if (requests.some(({ url }) => url === '/Observation')) await store.beforeStockWrite?.();
+      for (const { url, ifMatch } of requests) {
+        const [, resourceType, id] = url.split('/');
+        const stored = resourceType === 'Medication' ? store.medications.get(id) : store.orders.get(id);
+        if (ifMatch && ifMatch !== `W/"${stored?.meta?.versionId}"`) {
+          throw Object.assign(new Error('412 Precondition Failed'), { code: 412 });
+        }
+      }
+      return { resourceType: 'Bundle', entry: requests.map((request) => ({ resource: write(request) })) };
+    }
+  );
   const update = vi.fn(async (resource: FhirResource) => save(resource));
   store.oystehr = { fhir: { get, search, transaction, update } } as unknown as Oystehr;
   return store;
@@ -444,6 +456,122 @@ describe('vaccine stock - the immunization order lifecycle', () => {
 
       expect(stockChanges(store)).toEqual([]);
     });
+  });
+});
+
+describe('vaccine stock - the order or a lot changes while its stock is being written', () => {
+  let store: Store;
+
+  beforeEach(async () => {
+    vi.mocked(captureException).mockClear();
+    store = makeStore();
+    await placeOrder(store);
+  });
+
+  const duringTheNextStockWrite = (change: () => Promise<unknown>): void => {
+    store.beforeStockWrite = () => {
+      store.beforeStockWrite = undefined;
+      return change();
+    };
+  };
+
+  const touchLot = (lotId: string): Promise<unknown> =>
+    store.oystehr.fhir.update<Medication>(store.medications.get(lotId) as Medication & { id: string });
+
+  it('takes one dose, from the lot saved last, when another save of the order names another lot', async () => {
+    duringTheNextStockWrite(() => administer(store, { lot: 'B1' }));
+
+    await administer(store, { lot: 'A1' });
+
+    expect(stockChanges(store)).toEqual([['lot-b', -1, 'administered']]);
+    expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([5, 4]);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('takes one dose when the same save is sent twice', async () => {
+    duringTheNextStockWrite(() => administer(store));
+
+    await administer(store);
+
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
+    expect(onHand(store, 'lot-a')).toBe(4);
+  });
+
+  it('takes one dose when another save takes it right after the stock entries of the order were read', async () => {
+    store.afterOrderEntriesRead = () => {
+      store.afterOrderEntriesRead = undefined;
+      const taken = makeInventoryStockEntry({
+        lotReference: 'Medication/lot-a',
+        locationId: LOCATION_ID,
+        type: 'administered',
+        quantity: -1,
+        unit: 'dose',
+        effectiveDateTime: '2026-12-01T15:10:00Z',
+        medicationAdministrationId: 'order-1',
+      });
+      store.ledger.push({ ...taken, id: 'taken-by-another-save' });
+      void store.oystehr.fhir.update(store.orders.get('order-1') as MedicationAdministration & { id: string });
+    };
+
+    await administer(store);
+
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
+  });
+
+  it('takes nothing when the order is cancelled', async () => {
+    duringTheNextStockWrite(() => cancel(store));
+
+    await administer(store);
+
+    expect(store.orders.get('order-1')?.status).toBe('stopped');
+    expect(stockChanges(store)).toEqual([]);
+    expect(onHand(store, 'lot-a')).toBe(5);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dose taken when a save of the order overtakes the return of a cancelled dose', async () => {
+    await administer(store);
+    const given = structuredClone(store.orders.get('order-1')) as MedicationAdministration & { id: string };
+    duringTheNextStockWrite(() => store.oystehr.fhir.update(given));
+
+    await cancel(store);
+
+    expect(store.orders.get('order-1')?.status).toBe('completed');
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
+    expect(onHand(store, 'lot-a')).toBe(4);
+  });
+
+  it('moves the dose on top of what another order took from the lot', async () => {
+    await administer(store);
+    duringTheNextStockWrite(() => {
+      store.ledger.push(receivedEntry('lot-b', -1, 'taken-by-another-order'));
+      return touchLot('lot-b');
+    });
+
+    await administer(store, { lot: 'B1' });
+
+    expect(stockChanges(store)).toEqual([
+      ['lot-a', -1, 'administered'],
+      ['lot-a', 1, 'administration-reversed'],
+      ['lot-b', -1, 'administered'],
+    ]);
+    expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([5, 3]);
+  });
+
+  it('leaves the dose on lot A while lot B cannot be written, and moves it when the order is saved again', async () => {
+    await administer(store);
+    store.beforeStockWrite = () => touchLot('lot-b');
+
+    await administer(store, { lot: 'B1' });
+
+    expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
+    expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([4, 5]);
+    expect(captureException).toHaveBeenCalledTimes(1);
+
+    store.beforeStockWrite = undefined;
+    await administer(store, { lot: 'B1' });
+
+    expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([5, 4]);
   });
 });
 
