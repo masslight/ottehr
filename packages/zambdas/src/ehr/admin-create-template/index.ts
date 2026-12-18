@@ -55,6 +55,7 @@ import { fetchEncounterDmeBillingProcedureIds } from '../dme/shared/order-helper
 import { labOrderCommunicationType } from '../lab/external/get-lab-orders/helpers';
 import { AD_CANONICAL_URL_BASE } from '../lab/shared/in-house-labs';
 import {
+  assertTemplateNameAvailable,
   findHolderList,
   getTemplateEncounterBundle,
   hasTemplateRelevantTag,
@@ -104,6 +105,12 @@ const performEffect = async (
 ): Promise<AdminCreateTemplateOutput> => {
   const { encounterId, templateName } = validatedInput;
   const warnings: TemplateWarning[] = [];
+
+  // Reject up front if a template with this name already exists. Template titles aren't unique at
+  // the FHIR level, so without this two templates can be saved under the same name — which then
+  // breaks apply-template, whose lookup is by title (HOST-1262). Failing fast here also avoids doing
+  // the expensive encounter-bundle work for a create that can't succeed.
+  await assertTemplateNameAvailable(oystehr, templateName);
 
   // Fetch encounter with all related clinical resources
   const [initialEncounterBundle, dmeBillingProcedureIds] = await Promise.all([

@@ -26,6 +26,7 @@ import {
 } from 'utils/lib/fhir/constants';
 import { resourceHasTagSystem } from 'utils/lib/fhir/helpers';
 import { REPEAT_TEST_CPT_CODE_MODIFIER } from 'utils/lib/types/data/in-house/in-house.constants';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { getLatestInHouseLabActivityDefinitionsForTemplatePlan } from '../apply-template/apply-in-house-labs';
 
 // Meta-tag systems that mark a resource as belonging in a global template.
@@ -93,6 +94,47 @@ export async function findHolderList(oystehr: Oystehr): Promise<List | undefined
   ).unbundle();
 
   return holderLists.find((l) => l.meta?.tag?.some((tag) => tag.system === GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM));
+}
+
+// Throws a 400 (APIErrorCode.ALREADY_EXISTS) when a global template other than `excludeTemplateId`
+// already uses this name. Shared by admin-create-template and admin-rename-template so neither path
+// can produce two templates with the same title — apply-template looks a template up by title, so a
+// collision there throws "Number of templates returned: 2" (HOST-1262).
+//
+// The FHIR `title` string search is case-insensitive and matches from the start of the string, so it
+// can over-match (e.g. "Asthma" would match a search for "Asth"); we re-check the exact title in
+// code, trimmed and case-insensitively, so "ASTHMA" and "asthma " count as the same name. Results
+// are scoped to real global templates via the holder-list reverse chain (`_has:List:item:_tag`), the
+// same relationship apply-template keys on, rather than any List that happens to share the title.
+//
+// `excludeTemplateId` is the template being renamed: it must be ignored so a rename that only changes
+// the casing of a title (or re-saves the same name) isn't blocked by the template matching itself.
+export async function assertTemplateNameAvailable(
+  oystehr: Oystehr,
+  templateName: string,
+  options?: { excludeTemplateId?: string }
+): Promise<void> {
+  const candidates = (
+    await oystehr.fhir.search<List>({
+      resourceType: 'List',
+      params: [
+        { name: 'title', value: templateName },
+        { name: '_has:List:item:_tag', value: `${GLOBAL_TEMPLATE_META_TAG_CODE_SYSTEM}|` },
+      ],
+    })
+  ).unbundle();
+
+  const normalizedName = templateName.trim().toLowerCase();
+  const nameIsTaken = candidates.some(
+    (list) => list.id !== options?.excludeTemplateId && (list.title ?? '').trim().toLowerCase() === normalizedName
+  );
+
+  if (nameIsTaken) {
+    throw {
+      code: APIErrorCode.ALREADY_EXISTS,
+      message: `A template named "${templateName}" already exists. Choose a different name, or update the existing template.`,
+    };
+  }
 }
 
 type VersionCheckResult = {

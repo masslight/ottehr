@@ -14,6 +14,9 @@ describe('admin-rename-template integration — happy path', () => {
   let base: InsertFullAppointmentDataBaseResult;
   let cleanup: () => Promise<void>;
   let templateId: string;
+  // A second template with a name we try to collide with when renaming.
+  let otherTemplateId: string;
+  let otherTemplateName: string;
 
   beforeAll(async () => {
     const setup = await setupIntegrationTest('admin-rename-template.test.ts', M2MClientMockType.provider);
@@ -26,13 +29,24 @@ describe('admin-rename-template integration — happy path', () => {
       templateName: `IT Rename ${randomUUID().slice(0, 8)}`,
     });
     templateId = (created.output as { templateId: string }).templateId;
+
+    otherTemplateName = `IT Rename Other ${randomUUID().slice(0, 8)}`;
+    const other = await oystehrZambdas.zambda.execute({
+      id: 'admin-create-template',
+      encounterId: base.encounter.id,
+      templateName: otherTemplateName,
+    });
+    otherTemplateId = (other.output as { templateId: string }).templateId;
   }, 60_000);
 
   afterAll(async () => {
-    try {
-      await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId });
-    } catch {
-      // best-effort
+    for (const id of [templateId, otherTemplateId]) {
+      if (!id) continue;
+      try {
+        await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId: id });
+      } catch {
+        // best-effort
+      }
     }
     await cleanup();
   });
@@ -44,5 +58,39 @@ describe('admin-rename-template integration — happy path', () => {
     expect(output).toBeDefined();
     expect(output.newName).toBe(newName);
     expect(output.templateId).toBe(templateId);
+  });
+
+  // Regression for HOST-1262: renaming onto a name another template already uses must be rejected,
+  // so apply-template never finds two templates with the same title.
+  it('rejects renaming a template to a name another template already uses', async () => {
+    await expect(
+      oystehrZambdas.zambda.execute({ id: 'admin-rename-template', templateId, newName: otherTemplateName })
+    ).rejects.toThrow();
+  });
+
+  // A template matches the case-insensitive title search against itself, so a case-only rename of the
+  // same template must be allowed (excludeTemplateId).
+  it('allows a case-only rename of the same template', async () => {
+    const lowerName = `it case ${randomUUID().slice(0, 8)}`;
+    const created = await oystehrZambdas.zambda.execute({
+      id: 'admin-create-template',
+      encounterId: base.encounter.id,
+      templateName: lowerName,
+    });
+    const caseTemplateId = (created.output as { templateId: string }).templateId;
+    try {
+      const response = await oystehrZambdas.zambda.execute({
+        id: 'admin-rename-template',
+        templateId: caseTemplateId,
+        newName: lowerName.toUpperCase(),
+      });
+      expect((response.output as { newName: string }).newName).toBe(lowerName.toUpperCase());
+    } finally {
+      try {
+        await oystehrZambdas.zambda.execute({ id: 'admin-delete-template', templateId: caseTemplateId });
+      } catch {
+        // best-effort
+      }
+    }
   });
 });
