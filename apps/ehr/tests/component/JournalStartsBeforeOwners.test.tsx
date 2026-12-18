@@ -18,7 +18,7 @@ const journal: GetProviderJournalResponse = {
 };
 
 const state = vi.hoisted(() => ({
-  owners: { owners: [] as { practitionerId: string; name: string }[], isLoading: true },
+  owners: { owners: [] as { practitionerId: string; name: string }[], isLoading: true, isError: false },
   // Journals that load; any other id fails, as the server does for a user without a journal.
   journals: new Set<string>(),
   requested: [] as (string | undefined)[],
@@ -57,7 +57,7 @@ const page = (): JSX.Element => (
 
 describe('the journal starts loading before the staff list arrives', () => {
   beforeEach(() => {
-    state.owners = { owners: [], isLoading: true };
+    state.owners = { owners: [], isLoading: true, isError: false };
     state.journals = new Set();
     state.requested = [];
   });
@@ -68,7 +68,7 @@ describe('the journal starts loading before the staff list arrives', () => {
     expect(state.requested).toEqual([ME]);
     expect(screen.getByRole('progressbar', { name: 'Loading the journal' })).toBeInTheDocument();
 
-    state.owners = { owners: [{ practitionerId: ME, name: 'Ana Rivera' }], isLoading: false };
+    state.owners = { owners: [{ practitionerId: ME, name: 'Ana Rivera' }], isLoading: false, isError: false };
     rerender(page());
     expect(state.requested).toEqual([ME]);
     expect(screen.getByRole('heading', { name: /Ana Rivera|My journal/i })).toBeInTheDocument();
@@ -80,10 +80,19 @@ describe('the journal starts loading before the staff list arrives', () => {
     expect(screen.queryByText("Couldn't load the journal. Reload the page and try again.")).toBeNull();
     expect(screen.getByRole('progressbar', { name: 'Loading the journal' })).toBeInTheDocument();
 
-    state.owners = { owners: [{ practitionerId: COLLEAGUE, name: 'Joe Lin' }], isLoading: false };
+    state.owners = { owners: [{ practitionerId: COLLEAGUE, name: 'Joe Lin' }], isLoading: false, isError: false };
     rerender(page());
     expect(state.requested).toEqual([ME, COLLEAGUE]);
     expect(screen.queryByText("Couldn't load the journal. Reload the page and try again.")).toBeNull();
     expect(screen.getByRole('heading', { name: /Joe Lin/ })).toBeInTheDocument();
+  });
+
+  it("keeps the user's own journal when the staff list fails to load", () => {
+    state.journals.add(ME);
+    state.owners = { owners: [], isLoading: false, isError: true };
+    render(page());
+    expect(state.requested).toEqual([ME]);
+    expect(screen.queryByText('No providers or clinicians found')).toBeNull();
+    expect(screen.queryByRole('progressbar', { name: 'Loading the journal' })).toBeNull();
   });
 });

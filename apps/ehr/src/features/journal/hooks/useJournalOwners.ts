@@ -13,8 +13,10 @@ export const useJournalOwners = (): {
   owners: ProviderDetails[];
   myPractitionerId?: string;
   isLoading: boolean;
+  /** The staff list failed to load, which an empty list doesn't mean. */
+  isError: boolean;
 } => {
-  const { data, isLoading } = useGetEmployeesWithDetails();
+  const { data, isLoading, isError } = useGetEmployeesWithDetails();
   const user = useEvolveUser();
   const myPractitionerId = user?.profile?.split('/')[1];
 
@@ -33,5 +35,5 @@ export const useJournalOwners = (): {
     [data]
   );
 
-  return { owners, myPractitionerId, isLoading };
+  return { owners, myPractitionerId, isLoading, isError };
 };

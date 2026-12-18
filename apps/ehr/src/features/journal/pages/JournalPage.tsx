@@ -89,27 +89,29 @@ const LoadingSections = (): ReactElement => (
 );
 
 export const JournalPage = (): ReactElement => {
-  const { owners, myPractitionerId, isLoading: ownersLoading } = useJournalOwners();
+  const { owners, myPractitionerId, isLoading: ownersLoading, isError: ownersFailed } = useJournalOwners();
   const [pickedOwnerId, setPickedOwnerId] = useState<string>();
   // While the staff list loads, start on the user's own journal rather than wait for it. A user without a journal
-  // gets a failed request, hidden behind the spinner, then the first owner's once the list arrives.
+  // gets a failed request, hidden behind the spinner, then the first owner's once the list arrives. A list that
+  // fails to load keeps the user on their own journal.
   const ownerId =
     pickedOwnerId ??
-    (ownersLoading || owners.some((o) => o.practitionerId === myPractitionerId)
+    (ownersLoading || ownersFailed || owners.some((o) => o.practitionerId === myPractitionerId)
       ? myPractitionerId
       : owners[0]?.practitionerId);
   const owner = owners.find((o) => o.practitionerId === ownerId);
   const isMe = ownerId === myPractitionerId;
 
-  const { data, isLoading } = useProviderJournal(ownerId);
+  const { data, isLoading, dataUpdatedAt } = useProviderJournal(ownerId);
 
   const [selectedKey, setSelectedKey] = useState<string>();
   const [showMore, setShowMore] = useState(false);
   const [showPast, setShowPast] = useState(false);
 
-  // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on.
+  // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
+  // even one that returns the same journal, which React Query hands back as the same object.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const now = useMemo(() => DateTime.now(), [data]);
+  const now = useMemo(() => DateTime.now(), [dataUpdatedAt]);
 
   const refs = useMemo(() => {
     if (!data) return undefined;
