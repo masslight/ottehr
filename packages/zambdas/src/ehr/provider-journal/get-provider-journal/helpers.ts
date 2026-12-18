@@ -26,6 +26,7 @@ import {
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import {
   ERX_TASK,
   FAX_TASK,
@@ -34,6 +35,8 @@ import {
   isInboundFaxFiled,
   MANUAL_TASK,
   PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+  TaskAlertCode,
 } from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
@@ -163,6 +166,12 @@ const basedOnId = (
 ): string | undefined =>
   task.basedOn?.map((reference) => getIdFromReference(reference.reference, resourceType)).find(Boolean);
 
+/** The Tasks page's alert (useTasks getAlertCode): the "alert" input, when it is a known code. */
+const taskAlert = (task: Task): TaskAlertCode | undefined => {
+  const code = getTaskInputValue(task, LAB_ORDER_TASK.input.alert);
+  return Object.values(TaskAlertCode).includes(code as TaskAlertCode) ? (code as TaskAlertCode) : undefined;
+};
+
 const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: VisitStatusLabel): JournalVisit => {
   const category = appointment.serviceCategory
     ?.flatMap((codeableConcept) => codeableConcept.coding ?? [])
@@ -201,9 +210,11 @@ export const toJournalPatient = (patient: Patient, relatedPersons: RelatedPerson
 });
 
 const bySinceDesc = (a: JournalItem, b: JournalItem): number => compareDates(a.since, b.since);
-/** The provider's own items before ones held by someone else; then newest first. */
-const byOwnThenSinceDesc = (a: JournalItem, b: JournalItem): number =>
-  Number(Boolean(a.assignedTo)) - Number(Boolean(b.assignedTo)) || bySinceDesc(a, b);
+/** The provider's own items before ones held by someone else; then flagged (abnormal) items, as the provider should open them first; then newest first. */
+const byOwnThenAlertThenSinceDesc = (a: JournalItem, b: JournalItem): number =>
+  Number(Boolean(a.assignedTo)) - Number(Boolean(b.assignedTo)) ||
+  Number(Boolean(b.alert)) - Number(Boolean(a.alert)) ||
+  bySinceDesc(a, b);
 const byStartDesc = (a: Visit, b: Visit): number => compareDates(a.journal.start, b.journal.start);
 
 /**
@@ -228,6 +239,7 @@ export function taskToJournalItem(
     appointmentId: context.appointmentId,
     encounterId: context.encounterId,
     isFollowUpVisit: context.isFollowUpVisit || undefined,
+    alert: taskAlert(task),
     assigneeId: taskOwnerId(task),
     assigneeName: (taskOwnerId(task) && task.owner?.display) || undefined,
     completable: isTaskCompletable(task) || undefined,
@@ -237,6 +249,40 @@ export function taskToJournalItem(
     since: (owned ? taskAssignedAt(task) : undefined) ?? task.authoredOn ?? '',
   });
 
+  if (category === LAB_ORDER_TASK.category) {
+    const testName = getTaskInputValue(task, LAB_ORDER_TASK.input.testName);
+    const code = getCoding(task.code, LAB_ORDER_TASK.system)?.code;
+    // The Tasks page's title for an unmatched unsolicited result (useTasks.ts fhirTaskToTask).
+    const labName = getTaskInputValue(task, LAB_ORDER_TASK.input.labName);
+    const fullTestName = (testName ?? '') + (labName ? ' / ' + labName : '');
+    const patientName = getTaskInputValue(task, LAB_ORDER_TASK.input.patientName);
+    const matchLabel = `Match unsolicited test results${fullTestName ? ` for ${fullTestName}` : ''}${
+      patientName ? ` for ${patientName}` : ''
+    }`;
+    return {
+      ...base,
+      kind: 'external-lab',
+      label: code === LAB_ORDER_TASK.code.matchUnsolicitedResult ? matchLabel : `Review ${testName ?? 'lab results'}`,
+      when: 'resulted',
+      since: getTaskInputValue(task, LAB_ORDER_TASK.input.receivedDate) ?? task.authoredOn ?? '',
+      orderId: basedOnId(task, 'ServiceRequest'),
+      diagnosticReportId: basedOnId(task, 'DiagnosticReport'),
+      code,
+      isReflex: getTaskInputValue(task, LAB_ORDER_TASK.input.drTag) === LabType.reflex || undefined,
+    };
+  }
+  if (category === RADIOLOGY_TASK.category) {
+    const study = getTaskInputValue(task, RADIOLOGY_TASK.input.studyTypeDisplay);
+    return {
+      ...base,
+      kind: 'radiology',
+      label: `Review ${study ?? 'radiology results'}`,
+      when: 'read',
+      since: task.authoredOn ?? '',
+      orderId: basedOnId(task, 'ServiceRequest'),
+      diagnosticReportId: basedOnId(task, 'DiagnosticReport'),
+    };
+  }
   if (category === FAX_TASK.category) {
     const faxCode = getCoding(task.code, FAX_TASK.system)?.code;
     return {
@@ -450,7 +496,7 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
       if (bucket) notTiedByPatient.set(bucket, row);
     }
   });
-  [...buckets.values(), ...notTied].forEach((row) => row.items.sort(byOwnThenSinceDesc));
+  [...buckets.values(), ...notTied].forEach((row) => row.items.sort(byOwnThenAlertThenSinceDesc));
 
   const pastStart = pastWeekStart(now);
   const isPastWeek = (visit: Visit): boolean =>
