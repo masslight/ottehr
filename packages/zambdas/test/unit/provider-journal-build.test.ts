@@ -1,6 +1,7 @@
 import { Appointment, Encounter, Patient, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { FHIR_EXTENSION, ROOM_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { JournalPatient, JournalPhone } from 'utils/lib/types/api/provider-journal.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
@@ -195,6 +196,60 @@ describe('buildJournal: ownership', () => {
     expect(journal.comingUp[0].lookahead).toBeUndefined();
     // In intake with this clinician = in the room with them.
     expect(journal.today.map((row) => [row.patient?.patientId, row.visit?.status])).toEqual([['pat-b', 'intake']]);
+  });
+});
+
+describe('buildJournal: follow-ups', () => {
+  const DISCHARGED = {
+    id: 'seen',
+    patientId: 'pat-maria',
+    start: '2026-11-07T18:30:00.000Z',
+    appointmentStatus: 'fulfilled' as const,
+    encounterStatus: 'in-progress' as const,
+    admitter: { id: OTHER, start: '2026-11-07T18:31:00.000Z', end: '2026-11-07T18:34:00.000Z' },
+    attender: { id: ME, start: '2026-11-07T18:35:00.000Z', end: '2026-11-07T18:52:00.000Z' },
+  };
+  const maria = patient('pat-maria', 'Maria', 'Lopez');
+
+  it('keeps a visit its own after a follow-up annotation is added to it', () => {
+    const seen = visit(DISCHARGED);
+    // As the Add Follow-up Visit page saves an annotation: part of the visit's encounter, on the visit's appointment.
+    const annotation: Encounter = {
+      resourceType: 'Encounter',
+      id: 'enc-annotation',
+      status: 'in-progress',
+      class: { code: 'VR' },
+      type: buildFollowupEncounterType('annotation'),
+      subject: seen.encounter.subject,
+      partOf: { reference: `Encounter/${seen.encounter.id}` },
+      appointment: seen.encounter.appointment,
+      participant: [
+        {
+          type: [{ coding: [{ system: PARTICIPATION, code: 'ATND' }] }],
+          individual: { reference: `Practitioner/${ME}` },
+        },
+      ],
+    };
+    const journal = buildJournal(
+      sources({ encounters: [seen.encounter, annotation], appointments: [seen.appointment], patients: [maria] })
+    );
+    expect(journal.comingUp).toEqual([]);
+    const rows = [...journal.today, ...journal.todayDone];
+    expect(rows).toHaveLength(1);
+    expect(rows[0].visit).toMatchObject({ encounterId: 'enc-seen', status: 'discharged' });
+    expect(rows[0].visits.map((v) => v.encounterId)).toEqual(['enc-seen']);
+  });
+
+  it('shows a scheduled follow-up visit, which has its own appointment, as a visit', () => {
+    const followUp = visit({ ...TODAY_READY, id: 'follow-up' });
+    followUp.encounter.type = buildFollowupEncounterType('scheduled');
+    followUp.encounter.partOf = { reference: 'Encounter/enc-earlier' };
+    const journal = buildJournal(
+      sources({ encounters: [followUp.encounter], appointments: [followUp.appointment], patients: [maria] })
+    );
+    expect(journal.comingUp.map((row) => row.visit)).toMatchObject([
+      { encounterId: 'enc-follow-up', status: 'ready for provider', isFollowUp: true },
+    ]);
   });
 });
 

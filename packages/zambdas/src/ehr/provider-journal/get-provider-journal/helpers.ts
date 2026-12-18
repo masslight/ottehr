@@ -2,6 +2,7 @@ import { Appointment, Encounter, Patient, QuestionnaireResponse, RelatedPerson }
 import { DateTime } from 'luxon';
 import { getAppointmentRoom, getReasonForVisitAndAdditionalDetailsFromAppointment } from 'utils/lib/fhir/appointments';
 import { PRIVATE_EXTENSION_BASE_URL, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
+import { isAnnotationFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { getCoding } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFirstName, getFullestAvailableName, getLastName, getSMSNumberForIndividual } from 'utils/lib/fhir/patient';
@@ -130,6 +131,8 @@ export function buildJournal(sources: JournalSources): GetProviderJournalRespons
   // This journal's visits: a provider's where they are the "Pr:", a clinician's where they are the "In:". A provider who is also the
   // visit's "In:" does its intake too, so their journal covers that step as a clinician's would (decision 11-22).
   const visits: Visit[] = sources.encounters.flatMap((encounter) => {
+    // A follow-up annotation shares its visit's appointment without being a visit; the tracking board skips it too.
+    if (isAnnotationFollowupEncounter(encounter)) return [];
     const appointmentId = getIdFromReference(encounter.appointment?.[0]?.reference, 'Appointment');
     const appointment = appointmentId ? appointmentsById.get(appointmentId) : undefined;
     const patientId = getIdFromReference(encounter.subject?.reference, 'Patient');
