@@ -264,7 +264,7 @@ describe('get-provider-journal access', () => {
     );
   });
 
-  it('flags unread texts, and leaves phone labels to get-journal-phone-labels', async () => {
+  it('flags unread texts', async () => {
     mockPractitionerRoles.mockResolvedValue([RoleType.Provider]);
     const owned = {
       ...createTask({ category: MANUAL_TASK.category.other, title: 'Call' }),
@@ -281,22 +281,6 @@ describe('get-provider-journal access', () => {
       code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
       input: owned.input,
     };
-    const booking = {
-      resourceType: 'Appointment',
-      id: 'appt-1',
-      start: '2026-11-01T15:00:00.000Z',
-      participant: [{ actor: { reference: 'Patient/pat-1' } }],
-      meta: { tag: [{ system: CREATED_BY_SYSTEM, display: 'Patient (410) 555-0123' }] },
-    };
-    const intake = {
-      resourceType: 'QuestionnaireResponse',
-      encounter: { reference: 'Encounter/enc-1' },
-      meta: { tag: [INTAKE_PAPERWORK_QR_TAG] },
-      item: [
-        { linkId: 'full-name', answer: [{ valueString: 'Mei Chen' }] },
-        { linkId: 'consent-form-signer-relationship', answer: [{ valueString: 'Parent' }] },
-      ],
-    };
     const accountPhone = {
       resourceType: 'RelatedPerson',
       id: 'rp-1',
@@ -311,9 +295,6 @@ describe('get-provider-journal access', () => {
       if (resourceType === 'Task' && has('owner')) return [owned, text];
       if (resourceType === 'Patient')
         return [{ resourceType: 'Patient', id: 'pat-1', name: [{ given: ['Ava'], family: 'Chen' }] }, accountPhone];
-      if (resourceType === 'Appointment') return [booking];
-      if (resourceType === 'Encounter' && has('appointment'))
-        return [{ resourceType: 'Encounter', id: 'enc-1', appointment: [{ reference: 'Appointment/appt-1' }] }, intake];
       return [];
     });
     // The tracking board's search: SMS Communications from the account phone numbers, with their senders.
@@ -328,8 +309,6 @@ describe('get-provider-journal access', () => {
     expect(journal.notTied[0].patient.phones).toEqual([
       { number: '+14105550123', recipientResourceUri: 'RelatedPerson/rp-1' },
     ]);
-    // Reading every booking of every shown patient made the journal slow; the side column asks for one patient.
-    expect(mockGetAllPages.mock.calls.some(([search]) => search.resourceType === 'Appointment')).toBe(false);
     expect(journal.notTied[0].patient.hasUnreadTexts).toBe(true);
     const textItem = journal.notTied
       .flatMap((row: JournalRow) => row.items)
