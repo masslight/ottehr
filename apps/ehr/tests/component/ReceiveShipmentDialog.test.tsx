@@ -15,6 +15,7 @@ import {
   MEDICATION_IDENTIFIER_NAME_SYSTEM,
   MEDICATION_TYPE_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
+import { NDC_FORMAT_ERROR_MESSAGE } from 'utils/lib/types/data/billing/billing.constants';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ReceiveShipmentDialog from '../../src/features/admin/inventory/ReceiveShipmentDialog';
@@ -201,6 +202,51 @@ describe('Receive Shipment dialog', () => {
       await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
       expect(onClose).toHaveBeenCalled();
     });
+
+    it.each(['match', 'not-found'] as const)(
+      'does not receive an ambiguous NDC the lookup reports as %s until it is corrected',
+      async (status) => {
+        const user = userEvent.setup();
+        await fillEverythingButNdc(user);
+        const ndcField = screen.getByTestId(dataTestIds.receiveShipmentDialog.ndcField);
+        const receiveButton = screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton);
+        await user.type(ndcField, '7257216025');
+        await waitFor(() => expect(lookupNdc).toHaveBeenCalledTimes(1));
+        resolveLookup({ status });
+        await waitFor(() => expect(receiveButton).toBeEnabled());
+        await user.click(receiveButton);
+
+        expect(await screen.findByText(NDC_FORMAT_ERROR_MESSAGE)).toBeInTheDocument();
+        expect(receiveMedicationShipment).not.toHaveBeenCalled();
+
+        await user.clear(ndcField);
+        expect(await screen.findByText('Enter the NDC from the box')).toBeInTheDocument();
+        await user.type(ndcField, '72572-0160-25');
+        expect(screen.queryByText(NDC_FORMAT_ERROR_MESSAGE)).not.toBeInTheDocument();
+        await waitFor(() => expect(lookupNdc).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(receiveButton).toBeEnabled());
+        await user.click(receiveButton);
+
+        await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1]).toMatchObject({ ndc: '72572-0160-25' });
+      }
+    );
+
+    it.each(['72572016025', '0409-4888-02', '72572-160-25', '12345-6789-1'])(
+      'receives the NDC %s as it was entered',
+      async (ndc) => {
+        const user = userEvent.setup();
+        await fillEverythingButNdc(user);
+        await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.ndcField), ndc);
+        await waitFor(() => expect(lookupNdc).toHaveBeenCalledTimes(1));
+        resolveLookup({ status: 'unavailable' });
+        await waitFor(() => expect(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton)).toBeEnabled());
+        await user.click(screen.getByTestId(dataTestIds.receiveShipmentDialog.receiveButton));
+
+        await waitFor(() => expect(receiveMedicationShipment).toHaveBeenCalledTimes(1));
+        expect(vi.mocked(receiveMedicationShipment).mock.calls[0][1]).toMatchObject({ ndc });
+      }
+    );
   });
 
   it('receives a medication lot dated in the past without asking, and sends no funding source', async () => {

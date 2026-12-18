@@ -57,6 +57,7 @@ import {
   resolvePayersByRef,
   resourceDisplayName,
   setClaimItemOrderingProviders,
+  setClaimItemPriorAuthorizationNumbers,
 } from '../shared';
 
 type CreateClaimParams = ValidatedZambdaInput<typeof CreateBillingClaimInputSchema>;
@@ -367,6 +368,10 @@ function buildClaim(copies: OriginalResources, params: CreateClaimParams, payerN
     setClaimItemOrderingProviders(
       claim,
       params.serviceLines.map((line) => line.orderingProvider)
+    );
+    setClaimItemPriorAuthorizationNumbers(
+      claim,
+      params.serviceLines.map((line) => line.priorAuthorizationNumber)
     );
     claim.total = { value: params.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   }

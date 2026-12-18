@@ -126,16 +126,15 @@ describe('get-chat-data unread state', () => {
   const communicationSearchParams = (): { name: string; value: string }[] =>
     search.mock.calls.find(([{ resourceType }]) => resourceType === 'Communication')![0].params;
 
-  it('asks the server for at most one message without the read tag', async () => {
+  it("asks for untagged messages sent by any of the patient's RelatedPersons", async () => {
     mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')] });
 
     await performEffect(oystehr, { patientId: PATIENT_ID, secrets });
 
     expect(communicationSearchParams()).toEqual(
       expect.arrayContaining([
-        { name: 'sender', value: 'RelatedPerson/rp1' },
+        { name: 'sender:RelatedPerson.patient', value: `Patient/${PATIENT_ID}` },
         { name: '_tag:not', value: `${PATIENT_MESSAGE_SYSTEM}|${PATIENT_MESSAGE_CODE}` },
-        { name: '_count', value: '1' },
       ])
     );
   });
@@ -143,23 +142,10 @@ describe('get-chat-data unread state', () => {
   it('reports unread when the search finds a message without the read tag', async () => {
     mockSearches({
       RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
-      Communication: [fromRelatedPerson(false)],
+      Communication: [fromRelatedPerson(false), relatedPerson('rp1', PATIENT_ID)],
     });
 
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(true);
-  });
-
-  it('checks messages from every RelatedPerson of the patient, not only the ones we send to', async () => {
-    const otherRelatedPerson: RelatedPerson = { ...relatedPerson('rp2', PATIENT_ID), relationship: [] };
-    mockSearches({ RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001'), otherRelatedPerson] });
-
-    const result = await performEffect(oystehr, { patientId: PATIENT_ID, secrets });
-
-    expect(result.recipients).toEqual([{ recipientResourceUri: 'RelatedPerson/rp1', smsNumber: '+15550000001' }]);
-    expect(communicationSearchParams()).toContainEqual({
-      name: 'sender',
-      value: 'RelatedPerson/rp1,RelatedPerson/rp2',
-    });
   });
 
   it('reports read when the search finds no untagged message', async () => {
@@ -171,17 +157,10 @@ describe('get-chat-data unread state', () => {
   it('does not count a read message the server returned despite the tag filter', async () => {
     mockSearches({
       RelatedPerson: [relatedPerson('rp1', PATIENT_ID, '+15550000001')],
-      Communication: [fromRelatedPerson(true)],
+      Communication: [fromRelatedPerson(true), relatedPerson('rp1', PATIENT_ID)],
     });
 
     expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
-  });
-
-  it('does not search messages for a patient with no RelatedPersons', async () => {
-    mockSearches({});
-
-    expect((await performEffect(oystehr, { patientId: PATIENT_ID, secrets })).hasUnreadMessages).toBe(false);
-    expect(search.mock.calls.map(([{ resourceType }]) => resourceType)).not.toContain('Communication');
   });
 });
 

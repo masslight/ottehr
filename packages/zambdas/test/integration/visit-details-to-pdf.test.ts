@@ -371,7 +371,10 @@ describe('visit-details-to-pdf integration', () => {
       extension: [{ url: SERVICE_CATEGORY_CONFIG_EXTENSION_URL, valueString: JSON.stringify({ abbreviation }) }],
     });
     try {
-      await waitUntilSearchable(serviceCategory, [{ name: '_tag', value: SERVICE_CATEGORY_TAG.code }]);
+      await waitUntilSearchable(serviceCategory, [
+        { name: '_id', value: serviceCategory.id! },
+        { name: '_tag', value: SERVICE_CATEGORY_TAG.code },
+      ]);
       await oystehr.fhir.patch({
         resourceType: 'Appointment',
         id: base.appointment.id!,

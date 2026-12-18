@@ -15,6 +15,7 @@ import {
   UpdateMedicationOrderInput,
 } from 'utils/lib/types/api/medication-administration.types';
 import { MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM } from 'utils/lib/types/constants';
+import { isDashed542Ndc, NDC_FORMAT_ERROR_MESSAGE } from 'utils/lib/types/data/billing/billing.constants';
 import { getFieldsConfig, MedicationOrderType } from './fieldsConfig';
 import { ReasonSelect } from './ReasonSelect';
 
@@ -96,6 +97,15 @@ export const validateAllMedicationFields = (
 
   setFieldErrors(errors);
   return { isValid: missingFields.length === 0, missingFields };
+};
+
+export const getNdcError = (
+  localValues: Partial<MedicationData>,
+  savedMedication: MedicationData | undefined
+): string | undefined => {
+  const ndc = localValues.ndc?.trim();
+  if (!ndc || ndc === savedMedication?.ndc || isDashed542Ndc(ndc)) return undefined;
+  return NDC_FORMAT_ERROR_MESSAGE;
 };
 
 // this check is used in order-new and order-edit to prevent user from exit page and lose unsaved data
