@@ -6,6 +6,12 @@ import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import {
+  isClaimFilterDate,
+  normalizeClaimCode,
+  normalizeDiagnosisCode,
+  normalizeNdc,
+} from 'utils/lib/types/data/billing/claim-filter-values';
+import {
   CLAIM_SINGLE_VALUED_FILTER_FIELDS,
   ClaimAmountFilterField,
   ClaimComparisonCondition,
@@ -257,16 +263,11 @@ const compareAmount = (actual: number, op: ClaimComparisonFilterOp, expected: nu
 const compareQuantity = (actual: number, op: ClaimComparisonFilterOp, expected: number): boolean =>
   compareNumber(Math.round(actual * 1000), op, Math.round(expected * 1000));
 
-const normalizeCode = (code: string | undefined): string => (code ?? '').trim().toUpperCase();
 const trimCode = (code: string): string => code.trim();
-// ICD-10 codes are stored without the dot; accept them typed either way.
-const normalizeDiagnosisCode = (code: string | undefined): string => normalizeCode(code).replace(/[.\s]/g, '');
-// NDCs are stored as 11 plain digits; accept them typed with dashes.
-const normalizeNdc = (code: string | undefined): string => (code ?? '').replace(/\D/g, '');
 const referenceId = (reference: string | undefined): string | undefined =>
   reference ? reference.slice(reference.lastIndexOf('/') + 1) : undefined;
 
-const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeCode): string[] =>
+const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeClaimCode): string[] =>
   (concept?.coding ?? []).map((coding) => normalize(coding.code)).filter(Boolean);
 
 const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
@@ -690,7 +691,7 @@ const serviceLineFilter =
     };
   };
 const lineCodes =
-  (normalize: (code: string) => string = normalizeCode) =>
+  (normalize: (code: string) => string = normalizeClaimCode) =>
   (condition: ClaimSelectionCondition): string[] =>
     conditionCodes(condition, normalize);
 
@@ -771,13 +772,9 @@ const COMPARISON_FILTERS: Record<ClaimComparisonFilterField, ConditionCompiler<C
   claimBalance: paymentAmountFilter,
 };
 
-// A date or timestamp as the FHIR search takes one. Luxon reads more than that (20260701, 2026-W27, a
-// bare time), so being readable isn't enough.
-const SEARCH_DATE_FORMAT = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
-
-// A date search param, its value sent as given; a value the FHIR search can't take is refused.
+// The schema already refuses bad dates; these checks only guard callers that skip it.
 function dateParam(name: string, prefix: string, value: string | undefined, label: string): ClaimSearchParam {
-  if (!value || !SEARCH_DATE_FORMAT.test(value) || !toServiceDay(value)) {
+  if (!value || !isClaimFilterDate(value)) {
     throw INVALID_INPUT_ERROR(`"${value}" is not a valid ${label}`);
   }
   return param(name, `${prefix}${value}`);

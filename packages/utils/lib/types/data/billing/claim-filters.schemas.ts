@@ -1,11 +1,9 @@
 import { z } from 'zod';
+import { claimFilterDay, isClaimFilterDate, normalizeDiagnosisCode, normalizeNdc } from './claim-filter-values';
 
-// Claim filter conditions: what the claims list and work queue filter bars send. Each condition is
-// one chip — a field, a condition (selector) and its value(s). A request's conditions all AND
-// together, and the same field may appear in several conditions (e.g. Billed > $100 and Billed < $500).
+// Claim filter conditions sent by the claims list and work queue filter bars. All conditions AND
+// together; a field may repeat (e.g. Billed > $100 and Billed < $500).
 
-// Fields filtered by choosing values: the claim's values for the field are matched against the chosen
-// ones with anyOf / allOf / noneOf.
 export const CLAIM_SELECTION_FILTER_FIELDS = [
   // Claim
   'payer',
@@ -31,7 +29,7 @@ export const CLAIM_SELECTION_FILTER_FIELDS = [
   'placeOfService',
 ] as const;
 
-// Fields compared with a number: amounts are in dollars, drug quantity in its own units.
+// Amounts are in dollars; drug quantity in its own units.
 export const CLAIM_AMOUNT_FILTER_FIELDS = [
   'billed',
   'allowed',
@@ -45,9 +43,7 @@ export const CLAIM_COMPARISON_FILTER_FIELDS = [...CLAIM_AMOUNT_FILTER_FIELDS, ..
 
 export const CLAIM_DATE_FILTER_FIELDS = ['serviceDate', 'createdDate'] as const;
 
-// includes any of / includes all of / does not include
 export const CLAIM_SELECTION_FILTER_OPS = ['anyOf', 'allOf', 'noneOf'] as const;
-// = ≠ < ≤ > ≥
 export const CLAIM_COMPARISON_FILTER_OPS = ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] as const;
 export const CLAIM_DATE_FILTER_OPS = ['on', 'before', 'after', 'between'] as const;
 
@@ -61,17 +57,14 @@ export type ClaimDateFilterOp = (typeof CLAIM_DATE_FILTER_OPS)[number];
 
 const nonEmptyString = z.string().trim().min(1);
 
-// One chosen value. `id` is the option picked from a list (a payer id, a patient id, a tag or a code);
-// a free-typed value has only its `label`. `label` is what the chip shows, kept so a saved filter can
-// be shown again without a lookup. Providers, facilities and responsible parties are matched by name
-// only: their `label` is the name searched, and an `id` is ignored.
+// `id` is the option picked from a list; a typed value has only its `label`, which is also what the
+// chip shows. Providers, facilities and responsible parties match on `label` only.
 export const ClaimFilterValueSchema = z.object({
   id: nonEmptyString.optional(),
   label: nonEmptyString,
 });
 
-// Fields a claim has at most one value for, so "includes all of" isn't offered: with two or more
-// values it could never match.
+// One value per claim, so "allOf" with two or more values could never match.
 export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
   'payer',
   'arStage',
@@ -86,15 +79,17 @@ export const CLAIM_SINGLE_VALUED_FILTER_FIELDS = [
   'responsibleParty',
 ] as const satisfies readonly ClaimSelectionFilterField[];
 
-// Fields whose values must be chosen from the list (they match by id); the rest also take typed text.
-// Among the entities, a typed patient name is matched (for the claim match search in the ERA
-// dialogs), and the providers, facility and responsible party take a name only: claims hold working copies of them (or
-// manually entered ones), which may be edited away from the resource they came from, so the name on
-// the claim is what's matched.
+// Matched by id, so values must be picked from the list, not typed.
 export const CLAIM_PICK_ONLY_FILTER_FIELDS = [
   'payer',
   'nonInsuranceOrg',
 ] as const satisfies readonly ClaimSelectionFilterField[];
+
+// Codes that are normalized before matching; a value that normalizes to nothing is refused.
+const CODE_NORMALIZERS: Partial<Record<ClaimSelectionFilterField, (code: string) => string>> = {
+  diagnosisCode: normalizeDiagnosisCode,
+  ndcCode: normalizeNdc,
+};
 
 const SINGLE_VALUED_FIELDS: ReadonlySet<string> = new Set(CLAIM_SINGLE_VALUED_FILTER_FIELDS);
 const PICK_ONLY_FIELDS: ReadonlySet<string> = new Set(CLAIM_PICK_ONLY_FILTER_FIELDS);
@@ -124,6 +119,36 @@ export const ClaimSelectionConditionSchema = z
         }
       });
     }
+    const normalize = CODE_NORMALIZERS[condition.field];
+    if (normalize) {
+      condition.values.forEach((value, index) => {
+        const typed = value.id ?? value.label;
+        if (!normalize(typed)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `"${typed}" is not a valid ${condition.field}`,
+            path: ['values', index],
+          });
+        }
+      });
+    }
+    if (condition.field === 'patient') {
+      const typedName = condition.values.find((value) => !value.id);
+      if (typedName && condition.op === 'noneOf') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Excluding patients by a typed name ("${typedName.label}") is not supported; choose one from the list`,
+          path: ['values'],
+        });
+      }
+      if (typedName && condition.op === 'anyOf' && condition.values.some((value) => value.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Patient "anyOf" cannot mix patients chosen from the list with typed names',
+          path: ['values'],
+        });
+      }
+    }
   });
 
 export const ClaimComparisonConditionSchema = z.object({
@@ -132,16 +157,18 @@ export const ClaimComparisonConditionSchema = z.object({
   value: z.number().finite(),
 });
 
-// `on`, `before` and `after` take `date`; `between` takes `from` and/or `to` (inclusive), so an
-// open-ended range is a `between` with one side. Dates are ISO dates (YYYY-MM-DD); a timestamp is
-// accepted too and compared as given.
+const filterDate = nonEmptyString.refine(isClaimFilterDate, {
+  message: 'Expected an ISO date (YYYY-MM-DD) or timestamp',
+});
+
+// `between` takes `from` and/or `to` (inclusive); the other ops take `date`.
 export const ClaimDateConditionSchema = z
   .object({
     field: z.enum(CLAIM_DATE_FILTER_FIELDS),
     op: z.enum(CLAIM_DATE_FILTER_OPS),
-    date: nonEmptyString.optional(),
-    from: nonEmptyString.optional(),
-    to: nonEmptyString.optional(),
+    date: filterDate.optional(),
+    from: filterDate.optional(),
+    to: filterDate.optional(),
   })
   .superRefine((condition, ctx) => {
     if (condition.op === 'between') {
@@ -150,6 +177,11 @@ export const ClaimDateConditionSchema = z
       }
       if (condition.date) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: '"between" takes from/to, not date', path: ['date'] });
+      }
+      const fromDay = claimFilterDay(condition.from);
+      const toDay = claimFilterDay(condition.to);
+      if (fromDay && toDay && fromDay > toDay) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: '"from" is after "to"', path: ['from'] });
       }
     } else {
       if (!condition.date) {
@@ -188,14 +220,10 @@ export const isClaimComparisonCondition = (condition: ClaimFilterCondition): con
 export const isClaimDateCondition = (condition: ClaimFilterCondition): condition is ClaimDateCondition =>
   DATE_FIELDS.has(condition.field);
 
-// How the claim search applies a condition, for telling users which filters can be trusted at any
-// claim volume:
-//   - 'search': the FHIR search applies it, so it never makes a result partial;
-//   - 'narrowed': the FHIR search narrows to likely matches, or runs as several searches whose matches
-//     are merged, then it's checked in memory (so like 'memory', it's read up to the scan limit);
-//   - 'memory': checked in memory over the claims the searched conditions leave, of which the search
-//     reads at most CLAIM_SCAN_MATCH_LIMIT: when more match, the result is flagged incomplete.
-// The more searched conditions a filter set has, the fewer claims the in-memory ones run over.
+// How the claim search applies a condition:
+//   - 'search': by the FHIR search, so it never makes a result partial;
+//   - 'narrowed': the FHIR search narrows, then it's checked in memory;
+//   - 'memory': checked in memory over at most CLAIM_SCAN_MATCH_LIMIT claims, else flagged incomplete.
 export const CLAIM_FILTER_APPLICATIONS = ['search', 'narrowed', 'memory'] as const;
 export type ClaimFilterApplication = (typeof CLAIM_FILTER_APPLICATIONS)[number];
 
@@ -209,15 +237,13 @@ const ALWAYS_SEARCHED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition
   'nonInsuranceOrg',
   'createdDate',
 ]);
-// Searched when matching ("includes any of"); FHIR has no :not for references, so excluding is in memory.
+// Searched for "anyOf"; FHIR has no :not for references, so excluding is in memory.
 const SEARCHED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'payer',
   'patient',
   'facility',
 ]);
-// Searched by name when including, but not in one search: a billing provider is searched as a
-// Practitioner and as an Organization, the matches merged; a rendering provider likewise, through the
-// care team, then checked in memory to be the rendering member. Excluding is in memory.
+// Searched by name for "anyOf" over several searches, then checked in memory.
 const NARROWED_WHEN_INCLUDED_FIELDS: ReadonlySet<string> = new Set<ClaimFilterCondition['field']>([
   'billingProvider',
   'renderingProvider',

@@ -51,6 +51,59 @@ describe('ClaimFilterConditionSchema', () => {
     ).toBe(false);
   });
 
+  it('refuses dates that are not ISO dates or real calendar days', () => {
+    const ok = (condition: object): boolean => ClaimFilterConditionSchema.safeParse(condition).success;
+    ['2026-13-45', '2026-02-30', '20260701', '2026-W27', 'yesterday'].forEach((date) => {
+      expect(ok({ field: 'serviceDate', op: 'on', date })).toBe(false);
+      expect(ok({ field: 'createdDate', op: 'between', from: date })).toBe(false);
+      expect(ok({ field: 'createdDate', op: 'between', to: date })).toBe(false);
+    });
+    expect(ok({ field: 'createdDate', op: 'after', date: '2026-07-01T10:00:00Z' })).toBe(true);
+  });
+
+  it('refuses a "between" whose from is after its to', () => {
+    expect(
+      ClaimFilterConditionSchema.safeParse({
+        field: 'serviceDate',
+        op: 'between',
+        from: '2026-08-01',
+        to: '2026-07-01',
+      }).success
+    ).toBe(false);
+    expect(
+      ClaimFilterConditionSchema.safeParse({
+        field: 'serviceDate',
+        op: 'between',
+        from: '2026-07-01',
+        to: '2026-07-01',
+      }).success
+    ).toBe(true);
+  });
+
+  it('refuses codes that normalize to nothing', () => {
+    expect(
+      ClaimFilterConditionSchema.safeParse({ field: 'ndcCode', op: 'anyOf', values: [{ label: 'abc' }] }).success
+    ).toBe(false);
+    expect(
+      ClaimFilterConditionSchema.safeParse({ field: 'diagnosisCode', op: 'anyOf', values: [{ label: '.' }] }).success
+    ).toBe(false);
+    expect(
+      ClaimFilterConditionSchema.safeParse({ field: 'ndcCode', op: 'anyOf', values: [{ label: '12345-6789-01' }] })
+        .success
+    ).toBe(true);
+  });
+
+  it('refuses typed patient names where the search cannot apply them', () => {
+    const typed = { label: 'Smith' };
+    const picked = { id: 'p1', label: 'Jane Smith' };
+    const ok = (op: string, values: object[]): boolean =>
+      ClaimFilterConditionSchema.safeParse({ field: 'patient', op, values }).success;
+    expect(ok('noneOf', [typed])).toBe(false);
+    expect(ok('anyOf', [typed, picked])).toBe(false);
+    expect(ok('anyOf', [typed])).toBe(true);
+    expect(ok('noneOf', [picked])).toBe(true);
+  });
+
   it('refuses "includes all of" on a field a claim has one value for', () => {
     CLAIM_SINGLE_VALUED_FILTER_FIELDS.forEach((field) => {
       const values = [{ id: 'a', label: 'A' }];
@@ -60,7 +113,7 @@ describe('ClaimFilterConditionSchema', () => {
     });
     ['tag', 'status', 'cptCode', 'diagnosisCode', 'modifier', 'ndcCode', 'orderingProvider'].forEach((field) =>
       expect(
-        ClaimFilterConditionSchema.safeParse({ field, op: 'allOf', values: [{ id: 'a', label: 'A' }] }).success
+        ClaimFilterConditionSchema.safeParse({ field, op: 'allOf', values: [{ id: '1', label: '1' }] }).success
       ).toBe(true)
     );
   });
