@@ -95,6 +95,7 @@ describe('date of birth next to the name, as on the tracking board', () => {
         now={DateTime.now()}
         actions={[]}
         onOpenTask={() => {}}
+        onAddendum={() => {}}
       />
     );
     expect(screen.getByText(DOB)).toBeTruthy();

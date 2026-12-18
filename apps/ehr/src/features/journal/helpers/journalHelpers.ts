@@ -165,6 +165,20 @@ export const getChartVisit = (ref: JournalRowRef): JournalVisit | undefined => {
   return visit && ref.section === 'td' ? ref.row.visit ?? visit : visit;
 };
 
+/** Distinct visits among the row's open items, newest first. */
+export const itemVisits = (row: JournalRow): JournalVisit[] => {
+  const seen = new Set<string>();
+  const visits: JournalVisit[] = [];
+  row.items.forEach((item) => {
+    const visit = itemVisit(item, row);
+    if (visit && !seen.has(visit.encounterId)) {
+      seen.add(visit.encounterId);
+      visits.push(visit);
+    }
+  });
+  return visits.sort((a, b) => compareDates(a.start, b.start));
+};
+
 const chartUrl = (appointmentId: string, path: string): string => `/in-person/${appointmentId}/${path}`;
 
 export const reviewAndSignUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'encounterId' | 'isFollowUp'>): string =>
@@ -173,9 +187,16 @@ export const reviewAndSignUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'en
     visit.isFollowUp ? visit.encounterId : undefined
   );
 
+/** The visit's eRX page; one chart serves in-person and virtual visits, as Progress Note does. */
+export const erxUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'encounterId' | 'isFollowUp'>): string =>
+  withEncounterIdParam(chartUrl(visit.appointmentId, 'erx'), visit.isFollowUp ? visit.encounterId : undefined);
+
 export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisitDetailsUrl(visit.appointmentId);
 
 export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;
+
+export const followUpUrl = (patientId: string, encounterId?: string): string =>
+  `/patient/${patientId}/followup/add${encounterId ? `?encounter=${encodeURIComponent(encounterId)}` : ''}`;
 
 /** The task's button on the Tasks page (useTasks fhirTaskToTask `action`), first in the journal's task menu. */
 export interface TaskMenuAction {
@@ -229,7 +250,6 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
 };
 
 /** Where an item's page is: Review & Sign for an unsigned note, the Tasks page button's page for a task. */
-
 export const journalItemLink = (item: JournalItem): string => {
   const { appointmentId, patientId } = item;
   // Chart links need ?encounterId= when the visit is a scheduled follow-up.

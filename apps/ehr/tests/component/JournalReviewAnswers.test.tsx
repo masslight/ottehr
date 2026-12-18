@@ -39,7 +39,14 @@ const row = (overrides: Partial<JournalRowData> = {}): JournalRowData => ({
 });
 const side = (r: JournalRowData, actions: JournalAction[] = [], kind: 'provider' | 'clinician' = 'provider'): void => {
   render(
-    <JournalSideColumn selected={rowRef('cu', r)} kind={kind} now={NOW} actions={actions} onOpenTask={() => {}} />
+    <JournalSideColumn
+      selected={rowRef('cu', r)}
+      kind={kind}
+      now={NOW}
+      actions={actions}
+      onOpenTask={() => {}}
+      onAddendum={() => {}}
+    />
   );
 };
 
@@ -51,7 +58,7 @@ describe('OTR-3941 review answers', () => {
         kind="provider"
         now={NOW}
         selected={false}
-        handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {}, onNote: () => {} }}
+        handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {}, onNote: () => {}, onAddendum: () => {} }}
         onSelect={() => {}}
         onOpenTask={() => {}}
       />

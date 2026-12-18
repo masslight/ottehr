@@ -12,6 +12,7 @@ const handlers: JournalActionHandlers = {
   onStart: () => {},
   onText: () => {},
   onNote: () => {},
+  onAddendum: () => {},
 };
 const data: JournalRowData = {
   patient: { patientId: 'pat-1', name: 'Ava Chen', phones: [] },

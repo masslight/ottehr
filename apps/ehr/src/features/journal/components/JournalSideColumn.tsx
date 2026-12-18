@@ -1,6 +1,6 @@
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import PhoneIcon from '@mui/icons-material/Phone';
-import { Box, Button, ButtonGroup, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
+import { Box, Button, ButtonGroup, Link, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement, ReactNode, useState } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
@@ -32,6 +32,7 @@ interface Props {
   now: DateTime;
   actions: JournalAction[];
   onOpenTask: (row: JournalRow, item: JournalItem, anchor: HTMLElement) => void;
+  onAddendum: (row: JournalRow, visit: JournalVisit) => void;
 }
 
 const PANEL_SX = {
@@ -151,6 +152,24 @@ const SideButton = ({ action, primary }: { action: JournalAction; primary?: bool
   );
 };
 
+const AddendumLink = ({ onClick }: { onClick: () => void }): ReactElement => (
+  <Link
+    component="button"
+    type="button"
+    onClick={onClick}
+    sx={{
+      ml: 'auto',
+      fontSize: '13px',
+      fontWeight: 500,
+      whiteSpace: 'nowrap',
+      textDecoration: 'none',
+      '&:hover': { textDecoration: 'underline' },
+    }}
+  >
+    + Addendum
+  </Link>
+);
+
 /** Everything a row does not show, with the icons as buttons. */
 /** The phone that booked the row's visit, or the account phones when staff booked it or there is no visit. */
 const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
@@ -179,7 +198,7 @@ const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   </>
 );
 
-export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask }: Props): ReactElement => {
+export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask, onAddendum }: Props): ReactElement => {
   if (!selected) {
     return (
       <Panel>
@@ -209,6 +228,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask }: 
   const visitLine = (visit: JournalVisit): ReactElement => (
     <Box sx={{ ...LINE_SX, display: 'flex', alignItems: 'baseline', gap: 1 }}>
       <span>{visitHeading(visit, now)}</span>
+      {visit.hasProgressNote && <AddendumLink onClick={() => onAddendum(row, visit)} />}
     </Box>
   );
   const todo = (item: JournalRow['items'][number]): ReactElement => (

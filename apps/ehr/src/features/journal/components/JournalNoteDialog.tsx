@@ -4,12 +4,16 @@ import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useState } from 'react';
 import { saveFreeFormEncounter } from 'src/api/api';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
+import { useOystehrAPIClient } from 'src/features/visits/shared/hooks/useOystehrAPIClient';
 import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
-import { JournalPatient } from 'utils/lib/types/api/provider-journal.types';
-import { JOURNAL_COLORS } from '../helpers/journalHelpers';
+import { NOTE_TYPE, NoteDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
+import { JournalPatient, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { formatVisitLabel, JOURNAL_COLORS } from '../helpers/journalHelpers';
 
-export type JournalNoteTarget = { mode: 'free-form'; patient: JournalPatient };
+export type JournalNoteTarget =
+  | { mode: 'free-form'; patient: JournalPatient }
+  | { mode: 'addendum'; patient: JournalPatient; visit: JournalVisit };
 
 interface Props {
   target: JournalNoteTarget;
@@ -17,16 +21,19 @@ interface Props {
   onSaved: () => void;
 }
 
-/** Free form note: saved to the chart, not linked to a visit. */
+/** Free form note: saved to the chart, not linked to a visit. Addendum: added to the visit's progress note. */
 export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactElement => {
   const { oystehrZambda } = useApiClients();
+  const apiClient = useOystehrAPIClient();
   const user = useEvolveUser();
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
-  const title = 'Free Form Note';
-  const where = target.patient.name;
+  const isAddendum = target.mode === 'addendum';
+  const title = isAddendum ? 'Addendum' : 'Free Form Note';
+  const visitLabel = isAddendum ? formatVisitLabel(target.visit.start) : '';
+  const where = isAddendum ? `${target.patient.name} · Progress Note for ${visitLabel}` : target.patient.name;
   const stamp = `${DateTime.now().toFormat('MMM d, yyyy h:mm a')} · ${user?.userName ?? ''}`;
   const textError = submitAttempted && !text.trim() ? 'This field is required' : undefined;
 
@@ -36,13 +43,31 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
     if (!oystehrZambda || !user) return;
     setSaving(true);
     try {
-      await saveFreeFormEncounter(oystehrZambda, { patientId: target.patient.patientId, note: text.trim() });
-      enqueueSnackbar('Note saved', { variant: 'success' });
+      if (target.mode === 'addendum') {
+        const note: NoteDTO = {
+          type: NOTE_TYPE.ADDENDUM,
+          text: text.trim(),
+          authorId: user.profile?.split('/')?.[1] ?? 'unknown',
+          authorName: user.userName,
+          patientId: target.patient.patientId,
+          encounterId: target.visit.encounterId,
+        };
+        await apiClient?.saveChartData?.({ encounterId: target.visit.encounterId, notes: [note] });
+        enqueueSnackbar('Addendum saved', { variant: 'success' });
+      } else {
+        await saveFreeFormEncounter(oystehrZambda, { patientId: target.patient.patientId, note: text.trim() });
+        enqueueSnackbar('Note saved', { variant: 'success' });
+      }
       onSaved();
       onClose();
     } catch (error) {
       console.error(error);
-      enqueueSnackbar("Couldn't save the note. Please try again.", { variant: 'error' });
+      enqueueSnackbar(
+        target.mode === 'addendum'
+          ? 'Error during addendum saving. Please try again.'
+          : "Couldn't save the note. Please try again.",
+        { variant: 'error' }
+      );
     } finally {
       setSaving(false);
     }
@@ -67,7 +92,7 @@ export const JournalNoteDialog = ({ target, onClose, onSaved }: Props): ReactEle
           required
           error={!!textError}
           helperText={textError}
-          placeholder="Enter free form note here..."
+          placeholder={target.mode === 'addendum' ? 'Enter addendum...' : 'Enter free form note here...'}
           inputProps={{ 'aria-label': title }}
         />
       </DialogContent>

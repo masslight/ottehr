@@ -29,6 +29,10 @@ describe('journal labels use Ottehr names', () => {
     expect(byKey('progress')).toMatchObject({ label: 'Progress Note', tooltip: 'Progress Note' });
     expect(byKey('details')).toMatchObject({ label: 'Visit Details', tooltip: 'Visit Details' });
     expect(byKey('note')).toMatchObject({ label: 'Free Form Note', tooltip: 'Add Free Form Note' });
+    expect(byKey('addendum')).toMatchObject({
+      tooltip: 'Add Addendum',
+      disabledReason: 'No Progress Note yet',
+    });
   });
 
   it('opens an unsigned follow-up note on the follow-up, not on the visit it belongs to', () => {
