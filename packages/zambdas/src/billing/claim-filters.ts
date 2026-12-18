@@ -1,5 +1,5 @@
 import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
-import { Claim, ClaimItem, CodeableConcept, Coverage, FhirResource, Resource } from 'fhir/r4b';
+import { Claim, ClaimItem, Coverage, FhirResource, Resource } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
@@ -40,6 +40,7 @@ import {
   CLAIM_LIST_PARAMS,
   CLAIM_SERVICE_DATE_ELEMENTS,
   claimMatchesServiceDateRange,
+  codesOf,
   COVERAGE_PLAN_TYPE_ELEMENTS,
   fetchClaimsPageByIds,
   fetchPrimaryCoverages,
@@ -266,9 +267,6 @@ const compareQuantity = (actual: number, op: ClaimComparisonFilterOp, expected: 
 const trimCode = (code: string): string => code.trim();
 const referenceId = (reference: string | undefined): string | undefined =>
   reference ? reference.slice(reference.lastIndexOf('/') + 1) : undefined;
-
-const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeClaimCode): string[] =>
-  (concept?.coding ?? []).map((coding) => normalize(coding.code)).filter(Boolean);
 
 const FIELD_LABELS: Record<ClaimSelectionFilterField, string> = {
   payer: 'Payer',

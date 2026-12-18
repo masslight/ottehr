@@ -21,6 +21,7 @@ import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimSort, ClaimSortField, SearchBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
+import { claimFilterDay, normalizeClaimCode } from 'utils/lib/types/data/billing/claim-filter-values';
 import {
   AR_STAGE,
   AR_STAGE_NONE,
@@ -283,8 +284,7 @@ export const getClaimServiceDate = (claim: Claim): string =>
   claim.created ??
   '';
 
-export const toServiceDay = (value?: string): string | null =>
-  value ? DateTime.fromISO(value, { setZone: true }).toISODate() : null;
+export const toServiceDay = claimFilterDay;
 
 export const getClaimServiceDay = (claim: Claim): string => {
   const serviceDate = getClaimServiceDate(claim);
@@ -306,10 +306,8 @@ export type ClaimServiceLineFilterInput = Pick<SearchBillingClaimsInput, 'cptCod
 export const hasServiceLineFilter = (params: ClaimServiceLineFilterInput): boolean =>
   Boolean(params.cptCode?.length || params.modifier?.length || params.placeOfService?.length);
 
-const normalizeCode = (code: string | undefined): string => (code ?? '').trim().toUpperCase();
-
-const codesOf = (concept: CodeableConcept | undefined): string[] =>
-  (concept?.coding ?? []).map((coding) => normalizeCode(coding.code)).filter(Boolean);
+export const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeClaimCode): string[] =>
+  (concept?.coding ?? []).map((coding) => normalize(coding.code)).filter(Boolean);
 
 // Whether one of the claim's service lines matches every line filter given: one of its CPT codes, one
 // of its modifiers and one of its places of service (an unset filter matches any line). Asking it of
@@ -317,7 +315,7 @@ const codesOf = (concept: CodeableConcept | undefined): string[] =>
 export function claimMatchesServiceLineFilter(claim: Claim, params: ClaimServiceLineFilterInput): boolean {
   if (!hasServiceLineFilter(params)) return true;
   const wanted = (values: string[] | undefined): Set<string> | undefined =>
-    values?.length ? new Set(values.map(normalizeCode)) : undefined;
+    values?.length ? new Set(values.map(normalizeClaimCode)) : undefined;
   const cptCodes = wanted(params.cptCode);
   const modifiers = wanted(params.modifier);
   const placesOfService = wanted(params.placeOfService);
