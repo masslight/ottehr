@@ -511,12 +511,48 @@ describe('deterministic triggers', () => {
     expect(triggers.find((t) => t.trigger === 'disposition-language-without-disposition')?.complied).toBe(true);
   });
 
-  it('reports a voiced prescription commitment that produced neither a med nor a note', async () => {
+  it('reports a voiced prescription commitment that produced no provider note', async () => {
     const { triggers } = await run([{ kind: 'set-em-code', code: '99214' }], "I'll send you something for the cough.");
     expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')).toMatchObject({
       fired: true,
       complied: false,
     });
+  });
+
+  it('does not count its own eRx reminder as answering a voiced prescription commitment', async () => {
+    const { actions, triggers } = await run([], "I'll send the prescription to your pharmacy.");
+    expect(actions.some((a) => a.kind === 'provider-note')).toBe(true);
+    expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')).toMatchObject({
+      fired: true,
+      complied: false,
+    });
+  });
+
+  it.each([
+    "I'm going to be prescribing Augmentin.",
+    'Plan is to prescribe amoxicillin.',
+    "I'll prescribe cephalexin.",
+  ])('reports a planned prescription as a voiced commitment: %s', async (narrative) => {
+    const { triggers } = await run([], narrative);
+    expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')?.fired).toBe(true);
+  });
+
+  it('does not read a decision not to prescribe as a commitment', async () => {
+    const { triggers } = await run([], "This is viral, so I'm not going to prescribe antibiotics.");
+    expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')?.fired).toBe(false);
+  });
+
+  it('does not read a symptom course as a prescription commitment', async () => {
+    const { triggers } = await run([], 'The rash will start to fade in a few days.');
+    expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')?.fired).toBe(false);
+  });
+
+  it('does not count a home medication as answering a voiced prescription commitment', async () => {
+    const { triggers } = await run(
+      [{ kind: 'add-medication', display: 'Lisinopril 10 mg tablet' }],
+      "Takes lisinopril daily. I'll send you something for the cough."
+    );
+    expect(triggers.find((t) => t.trigger === 'voiced-prescription-commitment')?.complied).toBe(false);
   });
 });
 
@@ -587,12 +623,53 @@ describe('deterministic backstops', () => {
     expect(actions.filter((a) => a.kind === 'set-vital')).toHaveLength(1);
   });
 
-  it('reminds the provider that a charted medication is not a transmitted prescription', async () => {
+  it('reminds the provider to send a voiced prescription via eRx', async () => {
+    const { actions } = await run([], "I'll send the prescription to your pharmacy.");
+    const notes = actions.filter((a) => a.kind === 'provider-note');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toMatch(/eRx/);
+    expect(notes[0].text).not.toMatch(/charted/);
+  });
+
+  it.each([
+    'I will not send a prescription to the pharmacy.',
+    'Her PCP sent a prescription to the pharmacy yesterday.',
+    'Do not send that over to the pharmacy; no antibiotic is indicated.',
+  ])('does not remind about eRx without a prescribing commitment: %s', async (narrative) => {
+    const { actions } = await run([], narrative);
+    expect(actions.filter((a) => a.kind === 'provider-note')).toEqual([]);
+  });
+
+  it('still reminds about eRx when the only note mentions a past prescription', async () => {
     const { actions } = await run(
-      [{ kind: 'add-medication', display: 'Amoxicillin', strength: '500 mg' }],
+      [{ kind: 'provider-note', text: 'Patient was prescribed naproxen by ortho; add it to the history.' }],
+      "I'll send the amoxicillin to your pharmacy."
+    );
+    expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(2);
+  });
+
+  it('reminds about eRx for an uncontracted send commitment next to a home med', async () => {
+    const { actions } = await run(
+      [{ kind: 'add-medication', display: 'Lisinopril 10 mg tablet' }],
+      'I will send amoxicillin to your pharmacy.'
+    );
+    expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(1);
+  });
+
+  it('recognises a prescribing note that says "prescriptions"', async () => {
+    const { actions } = await run(
+      [{ kind: 'provider-note', text: 'Prescribing amoxicillin 500 mg TID; send both prescriptions to CVS.' }],
+      "I'll send that to your pharmacy."
+    );
+    expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(1);
+  });
+
+  it('does not repeat an eRx reminder the plan already gives', async () => {
+    const { actions } = await run(
+      [{ kind: 'provider-note', text: 'Prescribe amoxicillin 500 mg TID x 10 days.' }],
       "I'll send the prescription to your pharmacy."
     );
-    expect(actions.some((a) => a.kind === 'provider-note' && /eRx/.test(a.text ?? ''))).toBe(true);
+    expect(actions.filter((a) => a.kind === 'provider-note')).toHaveLength(1);
   });
 
   it('strips numeric junk the model attaches to steps that have no reading', async () => {

@@ -33,7 +33,7 @@ export interface EvalTokenUsage {
   };
 }
 
-import { PLANNABLE_VITAL_FIELDS, PlannableVitalField } from 'utils/lib/easy-chart/actions';
+import { ERX_NOTE, PLANNABLE_VITAL_FIELDS, PlannableVitalField } from 'utils/lib/easy-chart/actions';
 import { parseVitalDisplay } from 'utils/lib/easy-chart/vitals';
 import { RosFindingState } from 'utils/lib/ottehr-config/review-of-systems/in-person.config';
 import { DiagnosisItem, ExamItem, GoldData } from './gold-types';
@@ -164,7 +164,12 @@ export interface ChartScores {
   exam: SectionScore & { abnormalAgree: number };
   // legacyVoiced: voiced meds without a `nameVoiced` tag (still in the recall denominator).
   // intentVoiced/intentCovered: commitment coverage over intent-voiced meds (see isIntentVoiced).
-  medsPrescribed: SectionScore & { legacyVoiced: number; intentVoiced: number; intentCovered: number };
+  medsPrescribed: SectionScore & {
+    legacyVoiced: number;
+    intentVoiced: number;
+    intentCovered: number;
+    notedMatched: number;
+  };
   medsInHouse: SectionScore;
   immunizations: SectionScore;
   // Context sections: gold is intake and prior-history data with no voicing tags, so recall includes items
@@ -302,6 +307,95 @@ function tokensOverlap(a: string[], b: string[]): boolean {
       return short.length >= 4 && long.startsWith(short);
     })
   );
+}
+
+const DOSE_FORM_WORDS = new Set([
+  'children',
+  'childrens',
+  'pediatric',
+  'infant',
+  'infants',
+  'oral',
+  'tablet',
+  'tablets',
+  'capsule',
+  'capsules',
+  'chewable',
+  'suspension',
+  'solution',
+  'extended',
+  'release',
+  'ophthalmic',
+  'topical',
+  'cream',
+  'ointment',
+  'drops',
+  'spray',
+  'injection',
+  'nasal',
+  'eye',
+  'ear',
+  'inhaler',
+  'inhalation',
+  'aerosol',
+  'hfa',
+  'nebulizer',
+  'powder',
+  'syrup',
+  'liquid',
+  'gel',
+  'lotion',
+  'patch',
+  'auto',
+  'injector',
+  'pen',
+  'delayed',
+  'dose',
+]);
+
+const SALT_WORDS = new Set([
+  'sodium',
+  'potassium',
+  'pot',
+  'calcium',
+  'magnesium',
+  'hydrochloride',
+  'hcl',
+  'sulfate',
+  'phosphate',
+  'acetate',
+  'citrate',
+  'succinate',
+  'tartrate',
+  'maleate',
+  'besylate',
+  'mesylate',
+  'monohydrate',
+  'trihydrate',
+]);
+
+const NEGATED_PRESCRIBING = /\b(?:not|never|don'?t|avoid|no need to)\b[^.;]{0,40}\bprescri/i;
+
+export function prescriptionNoteMatcher(providerNotes: string[]): (name: string | undefined) => boolean {
+  const notes = providerNotes
+    .filter((note) => ERX_NOTE.test(note))
+    .map((note) =>
+      substantiveTokens(
+        note
+          .split(/(?<!\d)\.(?!\d)|;/)
+          .filter((clause) => !NEGATED_PRESCRIBING.test(clause))
+          .join(' ')
+      )
+    );
+  return (name) => {
+    const drugTokens = substantiveTokens(name).filter(
+      (token, index) => !DOSE_FORM_WORDS.has(token) && (index === 0 || !SALT_WORDS.has(token))
+    );
+    return (
+      drugTokens.length > 0 &&
+      notes.some((tokens) => drugTokens.every((drugToken) => tokensOverlap([drugToken], tokens)))
+    );
+  };
 }
 
 function mkSection(
@@ -501,7 +595,13 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
   const prescribedScorable = gold.medications.prescribed.filter((m) => !isUnvoiced(m) && !isIntentVoiced(m));
   const prescribedIntent = gold.medications.prescribed.filter(isIntentVoiced);
   const prescribedUnvoiced = gold.medications.prescribed.filter(isUnvoiced);
-  const prescribedMatched = consume(prescribedScorable.map((m) => m.name));
+  const notedAsPrescription = prescriptionNoteMatcher(state.providerNotes);
+  let prescribedCharted = 0;
+  let prescribedNoted = 0;
+  for (const m of prescribedScorable) {
+    if (consume([m.name]) === 1) prescribedCharted++;
+    else if (notedAsPrescription(m.name)) prescribedNoted++;
+  }
   const inHouseMatched = consume(gold.medications.inHouseAdministered.map((m) => m.name));
   const immunizationsMatched = consume(gold.medications.immunizations.map((m) => m.name));
   // Intent-voiced and unvoiced meds consume after the scorable sections (never stealing a match) and before
@@ -523,18 +623,20 @@ function scoreChart(gold: GoldData, state: SimFinalState): ChartScores {
   }
   const prescribedUnvoicedMatched = consume(prescribedUnvoiced.map((m) => m.name));
   const medsContextCharted = consume(gold.medications.currentReconciled.map((m) => m.name));
-  const totalMedMatched = prescribedMatched + inHouseMatched + immunizationsMatched;
+  const totalMedMatched = prescribedCharted + inHouseMatched + immunizationsMatched;
   const medsPrescribed = {
     ...mkSection(
       prescribedScorable.length,
       pool.length,
-      prescribedMatched,
+      prescribedCharted,
       undefined,
       undefined,
       prescribedUnvoiced.length,
       prescribedUnvoicedMatched
     ),
     precision: null, // pool is shared across med sections — see medsCombined
+    recall: prescribedScorable.length > 0 ? (prescribedCharted + prescribedNoted) / prescribedScorable.length : null,
+    notedMatched: prescribedNoted,
     legacyVoiced: prescribedScorable.filter(isLegacyVoiced).length,
     intentVoiced: prescribedIntent.length,
     intentCovered: prescribedIntentCovered,
@@ -778,6 +880,7 @@ interface AggSection {
   contextCharted: number;
   unvoicedGold: number;
   unvoicedMatched: number;
+  notedMatched: number;
   precision: number | null;
   recall: number | null;
 }
@@ -883,9 +986,11 @@ function aggregateChart(scores: CaseScore[]): AggChart {
       contextGold = 0,
       contextCharted = 0,
       unvoicedGold = 0,
-      unvoicedMatched = 0;
+      unvoicedMatched = 0,
+      noted = 0;
     for (const s of scores) {
-      const sec: SectionScore = s[name];
+      const sec: SectionScore & { notedMatched?: number } = s[name];
+      noted += sec.notedMatched ?? 0;
       gold += sec.goldInScope;
       predicted += sec.predicted;
       matched += sec.matched;
@@ -906,7 +1011,8 @@ function aggregateChart(scores: CaseScore[]): AggChart {
       unvoicedGold,
       unvoicedMatched,
       precision: !sharedPool && precDenom > 0 ? matched / precDenom : null,
-      recall: gold > 0 ? matched / gold : null,
+      notedMatched: noted,
+      recall: gold > 0 ? (matched + noted) / gold : null,
     };
   }
   const em = { goldCases: 0, predictedCases: 0, matched: 0, levelMatched: 0 };
@@ -1191,7 +1297,7 @@ export function formatCaseLine(score: CaseScore, planSteps: number): string {
       0
     )} P${prim} | ${em} | ros ${f.ros.matched}/${f.ros.goldInScope} | exam ${f.exam.matched}/${
       f.exam.goldInScope
-    } | meds ${f.medsCombined.matched}/${
+    } | meds ${f.medsCombined.matched + f.medsPrescribed.notedMatched}/${
       f.medsPrescribed.goldInScope + f.medsInHouse.goldInScope + f.immunizations.goldInScope
     }` +
     // Commitment coverage over intent-voiced meds.
@@ -1278,6 +1384,34 @@ function runSelfTest(): void {
     check('A meds contextCharted', f.medsCombined.contextCharted, 1);
     check('A meds combined precision', f.medsCombined.precision, 1);
     check('A contextCharted.labOrderDiagnoses', s.contextCharted.labOrderDiagnoses, 1);
+  }
+
+  // Fixture A2 — a prescription kept as an eRx provider note counts for recall, never for the shared pool.
+  {
+    const gold = emptyGold();
+    gold.medications.prescribed = [{ name: 'Amoxicillin 875 MG Oral Tablet' }, { name: 'Insulin glargine' }];
+    const st = emptySimState();
+    st.medications = [{ display: 'Lisinopril 10 mg tablet' }];
+    st.providerNotes = ['Prescribe amoxicillin 875 mg BID x 10 days via eRx.', 'Prescribe insulin lispro via eRx.'];
+    const f = scoreCase('fixtureA2', gold, st);
+    check('A2 meds noted', f.medsPrescribed.notedMatched, 1);
+    check('A2 meds prescribed matched (pool only)', f.medsPrescribed.matched, 0);
+    check('A2 meds prescribed recall', f.medsPrescribed.recall, 0.5);
+    check('A2 meds combined matched', f.medsCombined.matched, 0);
+    const agg = aggregateScores([f]);
+    check('A2 agg noted', agg.sections.medsPrescribed.notedMatched, 1);
+    check('A2 agg recall', agg.sections.medsPrescribed.recall, 0.5);
+  }
+
+  // Fixture A3 — a negated prescribing clause earns no credit; the affirmative clause beside it still does.
+  {
+    const noted = prescriptionNoteMatcher([
+      'Do not prescribe amoxicillin; penicillin allergy.',
+      'Prescribe azithromycin 250 mg via eRx. Avoid prescribing codeine.',
+    ]);
+    check('A3 negated amoxicillin', noted('Amoxicillin 875 MG Oral Tablet'), false);
+    check('A3 affirmative azithromycin', noted('Azithromycin 250 MG Oral Tablet'), true);
+    check('A3 negated codeine', noted('Codeine sulfate 30 MG Oral Tablet'), false);
   }
 
   // Fixture B — exam: a field charted twice counts once on both sides, so recall stays within 1.

@@ -34,7 +34,9 @@ const NARRATIVE_ORDER = `ORDER — follow the note's own order, and skip any sec
   5. Vitals and exam findings — ONLY those spoken aloud in the room.
   6. Assessment — the diagnosis or impression the PROVIDER stated, in the provider's final words. A later
      statement that revises an earlier impression governs; do not dictate the walked-back one.
-  7. Orders, procedures, and medications given or prescribed today.
+  7. Orders, procedures, and medications given or prescribed today. A prescription the provider writes or
+     says they will write is dictated as a prescription ("Plan is to prescribe amoxicillin …"), never as a
+     medication the patient takes.
   8. Disposition, follow-up, and instructions given to the patient.`;
 
 const NARRATIVE_RULES = `RULES:

@@ -164,7 +164,7 @@ export const CAPABILITIES = {
 
   'add-medication': {
     shape: z.object({
-      display: field.display('Drug name with strength and form as stated ("Amoxicillin 400 mg/5 mL suspension").'),
+      display: field.display('Drug name with strength and form as stated ("Lisinopril 10 mg tablet").'),
       searchTerms: field.searchTerms('Ingredient or brand name ONLY ("Amoxicillin") — no strength or form.'),
       strength: field.optionalCode('Exact dose+concentration as written ("400 mg/5 mL"); omit when none was stated.'),
       doseForm: field.optionalCode(
@@ -172,9 +172,15 @@ export const CAPABILITIES = {
       ),
     }),
     promptDoc: `a medication the patient
-  already takes at home ("using her albuterol at home", "takes lisinopril daily") OR one PRESCRIBED
-  today. Both belong on the chart; do not drop the home meds just because a prescription is also
-  present. A medication GIVEN in the clinic — an IM/IV/SC injection, a nebuliser treatment, a dose
+  ALREADY TAKES ("using her albuterol at home", "takes lisinopril daily", "mom has been giving Motrin").
+  It is charted as a medication the patient is on, so emit it ONLY when the narrative shows the patient
+  is actually taking it. Chart every one; do not drop the home meds because a prescription is also
+  present, and a home med the provider says to CONTINUE is still add-medication.
+  A medication PRESCRIBED or PLANNED TODAY is a PLANNED PRESCRIPTION, NOT add-medication: the patient is
+  not on it yet, and "will start amoxicillin", "started a prednisolone burst", "prescribed an epinephrine
+  auto-injector", "I'm going to be prescribing Augmentin", "plan is to prescribe X" are ALL planned
+  prescriptions. Record each one in the medicalDecision plan and as a provider-note (see provider-note).
+  A medication GIVEN in the clinic — an IM/IV/SC injection, a nebuliser treatment, a dose
   administered here, a vaccine — is an ORDER, not a chart medication: do NOT add it; if it must not be
   lost, mention it in a provider-note.
   Keep searchTerms focused on the ingredient/brand name ("Amoxicillin") — do NOT pack strength or form
@@ -183,9 +189,8 @@ export const CAPABILITIES = {
   narrative gives one; omit only when no strength was mentioned.
   doseForm: the dosage-form word ("Suspension", "Tablet", "Capsule", "Cream", "Drops", "Injection").
   Include WHENEVER the narrative names a form; omit only when none was mentioned.
-  Example: "amoxicillin suspension 400 mg/5 mL, 9 mL TID for 10 days" → { display: "Amoxicillin
-  400 mg/5 mL suspension", searchTerms: ["Amoxicillin"], strength: "400 mg/5 mL", doseForm:
-  "Suspension" }.
+  Example: "takes lisinopril 10 mg tablets daily" → { display: "Lisinopril 10 mg tablet",
+  searchTerms: ["Lisinopril"], strength: "10 mg", doseForm: "Tablet" }.
   An in-clinic medication administration ("Ketorolac IM", "ondansetron 4 mg IV given") is a MEDICATION,
   not a procedure.`,
   },
@@ -428,8 +433,8 @@ export const CAPABILITIES = {
   own instruction. The MDM summarises the plan in clinician shorthand; that does NOT cover the patient.
   Emit ONE per distinct instruction, for each of these the narrative states:
     • HOW TO TAKE EACH MEDICATION — dose, route, frequency, duration, and any taper/step-down or
-      take-with-food caveat. add-medication records WHAT was prescribed; it does not tell the patient
-      how to take it.
+      take-with-food caveat. The provider-note records WHAT is to be prescribed; it does not tell the
+      patient how to take it.
     • SUPPORTIVE / OTC CARE the provider advised (creams, OTC analgesics, rest, ice/heat, fluids).
     • WOUND / SPLINT / ACTIVITY care and restrictions.
     • RETURN PRECAUTIONS — "come back / go to the ED if …".
@@ -440,23 +445,23 @@ export const CAPABILITIES = {
     shape: z.object({
       text: field.sentence('One or two sentences for the provider; never charted.'),
     }),
-    // Order-sensitive: reflowing this text measurably moved commitments from provider-note to guessed
-    // add-medication actions.
+    // Order-sensitive: reflowing this text has measurably moved commitments out of provider-note; rerun the eval.
     promptDoc: `a message for the PROVIDER, rendered in the chat and never written to
   the chart, for something dictated that these actions CANNOT chart. Use it for results of tests
   already performed ("Enter the urinalysis result in the In-House Labs flow: positive nitrites, 2+
   leukocyte esterase"), prescriptions that must be transmitted by eRx, and any other dictated
   instruction requiring the provider to act in the regular chart.
-  It is also how a VOICED TREATMENT COMMITMENT is preserved when no drug was named. A commitment
-  ("I'll send you…", "let me get you on…", "we'll start…") must NEVER be silently dropped, and you must
-  NEVER invent a drug, dose or strength that was not voiced. The ladder:
-    • Drug NAMED → add-medication as usual.
+  It is also how a PLANNED PRESCRIPTION is recorded: a medication prescribed or planned today is never
+  add-medication (see add-medication). A commitment ("I'll send you…", "let me get you on…", "we'll
+  start…", "I'm going to be prescribing…") must NEVER be silently dropped, and you must NEVER invent a
+  drug, dose or strength that was not voiced. The ladder:
+    • Drug NAMED → provider-note "Prescribe <drug, strength, directions and duration as voiced> via
+      eRx", with sourceText quoting the exact words.
     • Only a CLASS or brand FAMILY voiced ("start some Zyrtec, Claritin, something of that nature") →
-      add-medication for the best catalogue term for that class, with sourceText quoting the exact
-      words.
+      provider-note naming the class as voiced. Do NOT pick a drug.
     • Only the INTENT voiced ("an antibiotic for the cellulitis") → provider-note capturing what was
       promised, for what indication, plus any pharmacy/logistics stated. Do NOT guess a drug.
-  Keep each note to one or two sentences, emit at most a few per plan, and never use one to duplicate
+  Keep each note to one or two sentences, one per prescription, and never use one to duplicate
   something another action already charts.`,
   },
 

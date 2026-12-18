@@ -188,6 +188,7 @@ function aggregate(runDir: string): Agg {
       'matched',
       'unvoicedMatched',
       'contextCharted',
+      'notedMatched',
     ])
       a.sec[s][k] = 0;
   }
@@ -318,11 +319,16 @@ function render(runDir: string, a: Agg): string {
     };
     row('predicted', f.predicted);
     row('matched (= matched voiced)', f.matched);
+    if (f.notedMatched) row('matched as an eRx provider note (recall only)', f.notedMatched);
     row('on unvoiced gold (forgiven)', f.unvoicedMatched);
     if (f.contextGold) row('on context gold (forgiven)', f.contextCharted);
     row('**overcharted**', over(s));
     const den = f.predicted - f.unvoicedMatched - f.contextCharted;
-    out.push('', `recall **${pct(f.matched, f.goldInScope)}** · precision **${pct(f.matched, den)}**`, '');
+    out.push(
+      '',
+      `recall **${pct(f.matched + f.notedMatched, f.goldInScope)}** · precision **${pct(f.matched, den)}**`,
+      ''
+    );
     const gsec = a.grounding ? GROUNDING_SECTION[s] : undefined;
     const gOk = gsec ? a.grounding!.grounded[gsec] ?? 0 : 0;
     const gNo = gsec ? a.grounding!.ungrounded[gsec] ?? 0 : 0;

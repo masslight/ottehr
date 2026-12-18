@@ -58,6 +58,8 @@ export const NOTE_TEXT_FIELDS = [
 ] as const;
 export type NoteTextField = (typeof NOTE_TEXT_FIELDS)[number];
 
+export const ERX_NOTE = /e-?rx|\bprescri(?:be|bing|ption)s?\b|pharmacy/i;
+
 /** The save-chart-data vitals `set-vital` may target: BMI is derived, and vision and LMP are not dictated. */
 export const PLANNABLE_VITAL_FIELDS = [
   'vital-temperature',

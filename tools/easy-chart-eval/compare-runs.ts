@@ -50,6 +50,7 @@ function tally(runDir: string, ids: string[]): Tally {
       contextCharted: 0,
       unvoicedGold: 0,
       unvoicedMatched: 0,
+      notedMatched: 0,
     };
   for (const f of FREETEXT) t.freeText[f] = { gold: 0, pred: 0, both: 0 };
   const bump = (k: string, v: number): void => void (t.scalars[k] = (t.scalars[k] ?? 0) + v);
@@ -176,7 +177,10 @@ function main(): void {
     );
     row(
       '    recall',
-      ts.map((t) => (t.sections[s].goldInScope ? (t.sections[s].matched / t.sections[s].goldInScope).toFixed(3) : '—'))
+      ts.map((t) => {
+        const x = t.sections[s];
+        return x.goldInScope ? ((x.matched + x.notedMatched) / x.goldInScope).toFixed(3) : '—';
+      })
     );
   }
   console.log(`\n2. SCALARS`);

@@ -22,12 +22,14 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Strep pharyngitis, 7y; amoxicillin; pediatrician follow-up in 2–3 days',
     expectsDisposition: true,
     negatedFindings: ['cough', 'runny nose', 'hoarseness', 'drooling', 'trismus', 'rash'],
+    plannedPrescriptions: ['amoxicillin'],
   },
   {
     id: 'case-03',
     summary: 'Uncomplicated cystitis; nitrofurantoin; follow-up within two days',
     expectsDisposition: true,
     negatedFindings: ['fever', 'flank', 'vaginal discharge', 'costovertebral', 'peritoneal'],
+    plannedPrescriptions: ['nitrofurantoin|macrobid'],
   },
   {
     id: 'case-04',
@@ -46,6 +48,8 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Asthma exacerbation, 9y; nebs + prednisolone burst; pediatrician in 2–3 days',
     expectsDisposition: true,
     negatedFindings: ['fever'],
+    currentMedications: ['albuterol'],
+    plannedPrescriptions: ['prednisolone'],
   },
   {
     id: 'case-07',
@@ -64,6 +68,8 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'COPD exacerbation; prednisone + azithromycin; PCP or pulmonology in 2–3 days',
     expectsDisposition: true,
     negatedFindings: ['chest pain', 'fevers', 'leg swelling'],
+    currentMedications: ['albuterol'],
+    plannedPrescriptions: ['prednisone', 'azithromycin'],
   },
   {
     id: 'case-10',
@@ -76,6 +82,7 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Cellulitis of the right shin; cephalexin; recheck in 2–3 days',
     expectsDisposition: true,
     negatedFindings: ['drainage', 'fluctuance', 'pus', 'crepitus', 'red streaking'],
+    plannedPrescriptions: ['cephalexin'],
   },
   {
     id: 'case-12',
@@ -88,6 +95,7 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Acute urticaria from a sulfa antibiotic; allergy must be added; PCP follow-up',
     expectsDisposition: true,
     negatedFindings: ['swelling of the lips', 'trouble breathing', 'throat tightness', 'wheezing'],
+    plannedPrescriptions: ['epinephrine|epipen'],
   },
   {
     id: 'case-14',
@@ -99,6 +107,7 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Cutaneous abscess incised and drained; TMP-SMX; recheck here in two days',
     expectsDisposition: true,
     negatedFindings: ['fever', 'diabetes', 'crepitus'],
+    plannedPrescriptions: ['trimethoprim|bactrim'],
   },
   {
     id: 'case-16',
@@ -117,17 +126,35 @@ export const EVAL_CASES: EvalCase[] = [
     summary: 'Bacterial conjunctivitis, 6y; erythromycin ointment; pediatrician in 2–3 days',
     expectsDisposition: true,
     negatedFindings: ['eye pain', 'vision change', 'photophobia', 'corneal opacity', 'proptosis'],
+    plannedPrescriptions: ['erythromycin'],
   },
   {
     id: 'case-19',
     summary: 'Renal colic; IV ketorolac; tamsulosin; PCP or urology follow-up',
     expectsDisposition: true,
     negatedFindings: ['fever', 'vaginal bleeding', 'rebound', 'guarding'],
+    plannedPrescriptions: ['tamsulosin'],
   },
   {
     id: 'case-20',
     summary: 'Nasal foreign body removed, 3y; pediatrician as needed',
     expectsDisposition: true,
     negatedFindings: ['fever', 'respiratory distress'],
+  },
+  {
+    id: 'case-21',
+    summary: 'Acute bacterial sinusitis; plans to prescribe amoxicillin-clavulanate; home lisinopril and fluticasone',
+    expectsDisposition: true,
+    negatedFindings: ['fever', 'vision', 'neck stiffness', 'swelling around the eyes'],
+    plannedPrescriptions: ['clavulanate|augmentin'],
+    currentMedications: ['lisinopril', 'fluticasone|flonase'],
+  },
+  {
+    id: 'case-22',
+    summary: 'Acute otitis media, 4y; plan is to prescribe amoxicillin; home cetirizine and ibuprofen',
+    expectsDisposition: true,
+    negatedFindings: ['vomiting', 'rash', 'drainage'],
+    plannedPrescriptions: ['amoxicillin'],
+    currentMedications: ['cetirizine|zyrtec', 'ibuprofen|motrin'],
   },
 ];
