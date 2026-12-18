@@ -38,7 +38,9 @@ const DEFAULT_BIRTH_COUNTRY = 'U.S.';
 
 /**
  * CDC rule for undocumented (recalled) doses: only written, dated records count, except COVID-19, influenza,
- * PPSV23 and polio in adults, where self-report is accepted.
+ * PPSV23 and polio in adults, where self-report is accepted. For polio the patient's age today decides, not the
+ * age at the dose: an adult may report their childhood doses (CDC adult schedule: "Self-report of previous doses
+ * acceptable").
  */
 const SELF_REPORT_ANTIGENS = new Set(['COVID-19', 'Influenza']);
 const PPSV23_CVX = '33';
@@ -61,11 +63,12 @@ interface OrganizedHistory {
 }
 
 /** 4.2 Organize immunization history: split doses into antigen administered records. */
-function organizeHistory(rules: RulesData, dob: IsoDate, doses: ForecastDoseInput[]): OrganizedHistory {
+function organizeHistory(rules: RulesData, dob: IsoDate, asOf: IsoDate, doses: ForecastDoseInput[]): OrganizedHistory {
   const byAntigen = new Map<string, AntigenDose[]>();
   const patientDoses: PatientDose[] = [];
   const notCounted: OrganizedHistory['notCounted'] = [];
   const unmapped: ForecastDoseInput[] = [];
+  const adultToday = ageInYears(dob, asOf) >= 18;
 
   for (const input of doses) {
     const cvx = input.cvx.padStart(2, '0');
@@ -91,7 +94,7 @@ function organizeHistory(rules: RulesData, dob: IsoDate, doses: ForecastDoseInpu
           (antigen) =>
             SELF_REPORT_ANTIGENS.has(antigen) ||
             (antigen === 'Pneumococcal' && cvx === PPSV23_CVX) ||
-            (antigen === 'Polio' && ageInYears(dob, date) >= 18)
+            (antigen === 'Polio' && adultToday)
         )
       : antigens;
     const dropped = antigens.filter((a) => !counted.includes(a));
@@ -524,7 +527,7 @@ export function forecastImmunizations(
   if (!isIsoDate(input.dob)) throw new Error(`forecastImmunizations: dob must be an ISO date, got "${input.dob}"`);
   if (!isIsoDate(input.asOf)) throw new Error(`forecastImmunizations: asOf must be an ISO date, got "${input.asOf}"`);
 
-  const history = organizeHistory(rules, input.dob, input.doses);
+  const history = organizeHistory(rules, input.dob, input.asOf, input.doses);
   const ctx: EvaluationContext = {
     dob: input.dob,
     asOf: input.asOf,
@@ -576,7 +579,7 @@ export function evaluateAntigenForTests(
   antigen: string,
   rules: RulesData = getRulesData()
 ): { best: PatientSeries[]; all: PatientSeries[]; evaluations: DoseEvaluation[][] } {
-  const history = organizeHistory(rules, input.dob, input.doses);
+  const history = organizeHistory(rules, input.dob, input.asOf, input.doses);
   const ctx: EvaluationContext = {
     dob: input.dob,
     asOf: input.asOf,

@@ -34,7 +34,7 @@ Input rules (decisions #5 and #6):
 
 - Undated doses are shown (`status: 'not-counted'`, reason "Date unknown") but never counted.
 - Recalled doses (`externalSource: '04'`) are not counted, **except** COVID-19, influenza, PPSV23 (CVX 33) and polio
-  given at 18 y or older (the CDC self-report rule).
+  for a patient who is 18 or older today, childhood doses included (the CDC self-report rule).
 - Every other external source counts like an administered dose.
 - A CVX that maps to none of the forecast antigens is returned in `unmappedDoses`.
 

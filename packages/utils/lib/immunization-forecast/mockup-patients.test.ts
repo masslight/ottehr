@@ -284,13 +284,17 @@ describe('input rules', () => {
       doses: [
         external('flu', '2026-10-01', CVX.fluIIV3, IMMUNIZATION_REPORT_ORIGIN.RECALL),
         external('ppsv', '2025-03-10', CVX.ppsv23, IMMUNIZATION_REPORT_ORIGIN.RECALL),
-        external('ipv', '1995-03-10', CVX.ipv, IMMUNIZATION_REPORT_ORIGIN.RECALL),
+        // Childhood polio doses an adult reports count: the patient's age today decides, not the age at the dose
+        external('ipv1', '1970-05-10', CVX.ipv, IMMUNIZATION_REPORT_ORIGIN.RECALL),
+        external('ipv2', '1970-07-10', CVX.ipv, IMMUNIZATION_REPORT_ORIGIN.RECALL),
+        external('ipv3', '1974-03-10', CVX.ipv, IMMUNIZATION_REPORT_ORIGIN.RECALL),
         external('mmr', '1985-03-10', CVX.mmr, IMMUNIZATION_REPORT_ORIGIN.RECALL),
       ],
     });
     expect(group(adult, 'flu').doses[0]).toMatchObject({ id: 'flu', status: 'valid' });
     expect(group(adult, 'pneumo-adult').doses[0]).toMatchObject({ id: 'ppsv', counted: true });
-    expect(group(adult, 'ipv').doses[0]).toMatchObject({ id: 'ipv', counted: true });
+    for (const dose of group(adult, 'ipv').doses) expect(dose, dose.id).toMatchObject({ counted: true });
+    expect(group(adult, 'ipv').status).toBe('complete');
     expect(group(adult, 'mmr').doses[0]).toMatchObject({
       id: 'mmr',
       status: 'not-counted',
