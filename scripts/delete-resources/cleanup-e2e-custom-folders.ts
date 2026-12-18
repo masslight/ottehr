@@ -102,19 +102,22 @@ async function main(): Promise<void> {
   }
   const catalogId = found.id;
 
-  const patientLists = await getAllFhirSearchPages<List>(
-    {
-      resourceType: 'List',
-      params: [
-        { name: 'code', value: `${CUSTOM_FOLDER_KIND_SYSTEM}|custom` },
-        { name: '_elements', value: 'title,identifier' },
-      ],
-    },
-    oystehr
-  );
-  const foldersInUse = new Set(
-    patientLists.flatMap((list) => [list.title, ...(list.identifier ?? []).map((id) => id.value)]).filter(Boolean)
-  );
+  const loadFoldersInUse = async (): Promise<Set<string | undefined>> => {
+    const patientLists = await getAllFhirSearchPages<List>(
+      {
+        resourceType: 'List',
+        params: [
+          { name: 'code', value: `${CUSTOM_FOLDER_KIND_SYSTEM}|custom` },
+          { name: '_elements', value: 'title,identifier' },
+        ],
+      },
+      oystehr
+    );
+    return new Set(
+      patientLists.flatMap((list) => [list.title, ...(list.identifier ?? []).map((id) => id.value)]).filter(Boolean)
+    );
+  };
+  let foldersInUse = await loadFoldersInUse();
 
   const cutoff = Date.now() - OLDER_THAN_HOURS * 60 * 60 * 1000;
   const isRemovable = (entry: ListEntry): boolean => {
@@ -150,7 +153,12 @@ async function main(): Promise<void> {
   });
 
   for (let attempt = 1; attempt <= WRITE_ATTEMPTS; attempt++) {
+    foldersInUse = await loadFoldersInUse();
     const kept = (catalog.entry ?? []).filter((entry) => !isRemovable(entry));
+    if (kept.length === (catalog.entry ?? []).length) {
+      console.log('\nNothing left to remove.');
+      return;
+    }
     try {
       await oystehr.fhir.update<List>(
         { ...catalog, entry: kept },
