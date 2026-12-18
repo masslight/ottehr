@@ -2,11 +2,11 @@ import { Box, IconButton, Tooltip } from '@mui/material';
 import { FocusEvent, Fragment, MouseEvent, ReactElement, useState } from 'react';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { JournalAction, ROW_ICON_ORDER, ROW_ICON_SEPARATOR_AFTER } from '../helpers/journalActions';
-import { JOURNAL_COLORS, ROW_ACTIONS_CLASS } from '../helpers/journalHelpers';
+import { JOURNAL_COLORS, ROW_ACTIONS_CLASS, ROW_ICON_GAP, ROW_ICON_SIZE } from '../helpers/journalHelpers';
 
 const ICON_SX = {
-  width: 34,
-  height: 34,
+  width: ROW_ICON_SIZE,
+  height: ROW_ICON_SIZE,
   color: 'primary.main',
   '& svg': { width: 20, height: 20 },
   '&:hover': { bgcolor: JOURNAL_COLORS.primaryTint },
@@ -45,7 +45,13 @@ export const JournalRowActions = ({ actions }: { actions: JournalAction[] }): Re
     >
       <Box
         className={ROW_ACTIONS_CLASS}
-        sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: '6px' }}
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          gap: `${ROW_ICON_GAP}px`,
+        }}
         onClick={stop}
         onMouseOver={point}
         onMouseLeave={clear}

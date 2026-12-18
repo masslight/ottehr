@@ -45,6 +45,9 @@ export const JOURNAL_COLORS = {
 
 /** A row shows its icon group only while the pointer is over the row or focus is in it. */
 export const ROW_ACTIONS_CLASS = 'journal-row-actions';
+/** A row icon's width and height, and the gap between two, in px. */
+export const ROW_ICON_SIZE = 34;
+export const ROW_ICON_GAP = 6;
 
 export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'rc' | 'np' | 'pa';
 
