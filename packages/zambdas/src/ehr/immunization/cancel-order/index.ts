@@ -61,11 +61,11 @@ export async function cancelImmunizationOrder(
       ...cleanup.requests,
     ],
   });
-  const fundingSourceWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
+  const stockWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
   return {
     retainedCptCodes: cleanup.retainedCptCodes,
     billingReviewRequired: cleanup.billingReviewRequired,
-    ...(fundingSourceWarnings.length ? { fundingSourceWarnings } : {}),
+    ...stockWarnings,
   };
 }
 

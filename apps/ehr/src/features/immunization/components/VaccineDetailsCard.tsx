@@ -32,7 +32,7 @@ import { enqueueOrderDeleteWarnings } from '../../visits/shared/utils/orderDelet
 import {
   ADMINISTERED,
   AdministrationType,
-  enqueueFundingSourceWarnings,
+  enqueueStockWarnings,
   formatPatientEmergencyContact,
   formatRecordedEmergencyContact,
   NOT_ADMINISTERED,
@@ -138,7 +138,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
     try {
       const response = await cancelOrder({ orderId: order.id });
       enqueueOrderDeleteWarnings(response);
-      enqueueFundingSourceWarnings(response);
+      enqueueStockWarnings(response, 'deleted');
       if (onFinished) {
         onFinished();
       } else {
@@ -163,7 +163,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
         details,
         administrationDetails: administrationDetails ?? {},
       });
-      enqueueFundingSourceWarnings(response);
+      enqueueStockWarnings(response, 'saved');
       if (onFinished) {
         onFinished();
       } else {

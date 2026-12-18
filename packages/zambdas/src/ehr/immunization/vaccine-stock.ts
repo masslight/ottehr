@@ -13,7 +13,7 @@ import {
 } from 'utils/lib/fhir/medication-inventory';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { InventoryStockEntry } from 'utils/lib/types/api/config/in-house-medications';
-import { VaccineFundingSourceWarning } from 'utils/lib/types/data/immunization/types';
+import { VaccineFundingSourceWarning, VaccineStockWarnings } from 'utils/lib/types/data/immunization/types';
 import {
   administrationLotKey,
   findFundingSourceConflict,
@@ -101,7 +101,7 @@ export async function syncVaccineStock(
   orderId: string,
   performerReference: string,
   previousLotKey?: string
-): Promise<VaccineFundingSourceWarning[]> {
+): Promise<VaccineStockWarnings> {
   try {
     const { written, existing } = await withVersionConflictRetries(
       async () => {
@@ -132,10 +132,17 @@ export async function syncVaccineStock(
           ),
       }
     );
-    return (await Promise.all(written.map((change) => fundingSourceWarnings(oystehr, change, existing)))).flat();
+    const warnings = (
+      await Promise.all(written.map((change) => fundingSourceWarnings(oystehr, change, existing))).catch((error) => {
+        console.error('Error checking the funding source of a returned vaccine dose:', error);
+        captureException(error);
+        return [];
+      })
+    ).flat();
+    return warnings.length ? { fundingSourceWarnings: warnings } : {};
   } catch (error) {
     console.error('Error syncing the vaccine stock of an immunization order:', error);
     captureException(error);
-    return [];
+    return { stockUpdateFailed: true };
   }
 }

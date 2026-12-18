@@ -113,6 +113,7 @@ interface Store {
   medications: Map<string, Medication>;
   ledger: Observation[];
   failLedgerReads: boolean;
+  failLotSearches: boolean;
   onOrderSaved?: (order: MedicationAdministration) => void;
   beforeStockWrite?: () => Promise<unknown>;
   afterOrderEntriesRead?: () => void;
@@ -125,6 +126,7 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
     medications: new Map(medications.map((medication) => [medication.id!, structuredClone(medication)])),
     ledger: medications.filter(isInventoryLot).map((lot) => receivedEntry(lot.id!, parseInventoryLot(lot)!.onHand)),
     failLedgerReads: false,
+    failLotSearches: false,
   };
   let created = 0;
   let version = 1;
@@ -174,6 +176,7 @@ const makeStore = (medications: Medication[] = [TDAP, makeLot('lot-a', 'A1'), ma
   const search = vi.fn(async ({ resourceType, params }: { resourceType: string; params: any[] }) => ({
     unbundle: (): FhirResource[] => {
       if (resourceType === 'Medication') {
+        if (store.failLotSearches) throw new Error('FHIR unavailable');
         const drug = param(params, 'identifier');
         const location = param(params, '_tag');
         const lotNumber = param(params, 'lot-number')?.replace(/^\|/, '');
@@ -562,14 +565,14 @@ describe('vaccine stock - the order or a lot changes while its stock is being wr
     await administer(store);
     store.beforeStockWrite = () => touchLot('lot-b');
 
-    await administer(store, { lot: 'B1' });
+    expect(await administer(store, { lot: 'B1' })).toEqual({ orderId: 'order-1', stockUpdateFailed: true });
 
     expect(stockChanges(store)).toEqual([['lot-a', -1, 'administered']]);
     expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([4, 5]);
     expect(captureException).toHaveBeenCalledTimes(1);
 
     store.beforeStockWrite = undefined;
-    await administer(store, { lot: 'B1' });
+    expect(await administer(store, { lot: 'B1' })).toEqual({ orderId: 'order-1' });
 
     expect([onHand(store, 'lot-a'), onHand(store, 'lot-b')]).toEqual([5, 4]);
   });
@@ -692,10 +695,25 @@ describe('vaccine stock - which lot a dose comes off', () => {
     await placeOrder(store);
     store.failLedgerReads = true;
 
-    await administer(store);
+    const response = await administer(store);
 
+    expect(response).toEqual({ orderId: 'order-1', stockUpdateFailed: true });
     expect(store.orders.get('order-1')?.status).toBe('completed');
     expect(stockChanges(store)).toEqual([]);
+    expect(captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the cancellation and reports the failure when the dose cannot be put back', async () => {
+    const store = makeStore();
+    await placeOrder(store);
+    await administer(store);
+    store.failLedgerReads = true;
+
+    const response = await cancel(store);
+
+    expect(response).toEqual({ retainedCptCodes: [], billingReviewRequired: false, stockUpdateFailed: true });
+    expect(store.orders.get('order-1')?.status).toBe('stopped');
+    expect(onHand(store, 'lot-a')).toBe(4);
     expect(captureException).toHaveBeenCalledTimes(1);
   });
 });
@@ -858,6 +876,18 @@ describe('vaccine stock - funding-source warnings when a dose goes back', () => 
       ['lot-a', 1, 'administration-reversed'],
       ['lot-b', -1, 'administered'],
     ]);
+  });
+
+  it('does not report a failed stock update when the dose went back and only the funding-source check failed', async () => {
+    const store = await givenFrom([VFC_LOT]);
+    store.failLotSearches = true;
+    vi.mocked(captureException).mockClear();
+
+    const response = await cancel(store);
+
+    expect(response).toEqual({ retainedCptCodes: [], billingReviewRequired: false });
+    expect(onHand(store, 'lot-a')).toBe(1);
+    expect(captureException).toHaveBeenCalledTimes(1);
   });
 
   it('warns once: undoing the dose again writes nothing and warns about nothing', async () => {

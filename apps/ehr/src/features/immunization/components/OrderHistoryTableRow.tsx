@@ -20,7 +20,7 @@ import {
 import { searchRouteByCode } from 'utils/lib/fhir/medication-administration';
 import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
 import { enqueueOrderDeleteWarnings } from '../../visits/shared/utils/orderDeleteWarnings';
-import { enqueueFundingSourceWarnings } from '../common';
+import { enqueueStockWarnings } from '../common';
 
 interface Props {
   order: ImmunizationOrder;
@@ -62,7 +62,7 @@ export const OrderHistoryTableRow: React.FC<Props> = ({
         orderId: order.id,
       });
       enqueueOrderDeleteWarnings(response);
-      enqueueFundingSourceWarnings(response);
+      enqueueStockWarnings(response, 'deleted');
     } catch {
       enqueueSnackbar('An error occurred while deleting the vaccine order. Please try again.', { variant: 'error' });
     } finally {

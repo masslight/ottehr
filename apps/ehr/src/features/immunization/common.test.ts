@@ -1,6 +1,11 @@
 import { RelatedPerson } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
-import { formatPatientEmergencyContact, formatRecordedEmergencyContact, fundingSourceWarningMessage } from './common';
+import {
+  formatPatientEmergencyContact,
+  formatRecordedEmergencyContact,
+  fundingSourceWarningMessage,
+  stockUpdateFailedMessage,
+} from './common';
 
 const patientContact = (overrides: Partial<RelatedPerson> = {}): RelatedPerson => ({
   resourceType: 'RelatedPerson',
@@ -48,6 +53,14 @@ describe('formatRecordedEmergencyContact', () => {
   it('returns nothing when no contact was recorded', () => {
     expect(formatRecordedEmergencyContact(undefined)).toBeUndefined();
     expect(formatRecordedEmergencyContact({ relationship: '', fullName: '', mobile: '' })).toBeUndefined();
+  });
+});
+
+describe('stockUpdateFailedMessage', () => {
+  it('tells that the order went through without its stock update, and where to correct the stock', () => {
+    expect(stockUpdateFailedMessage('deleted')).toBe(
+      'The order was deleted, but the vaccine stock could not be updated. Check the lot in Inventory and adjust it if needed.'
+    );
   });
 });
 

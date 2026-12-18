@@ -9,6 +9,7 @@ import {
   ImmunizationEmergencyContact,
   ImmunizationOrder,
   VaccineFundingSourceWarning,
+  VaccineStockWarnings,
 } from 'utils/lib/types/data/immunization/types';
 import { VACCINE_FUNDING_SOURCE_LABELS } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 
@@ -76,10 +77,17 @@ export const fundingSourceWarningMessage = (warning: VaccineFundingSourceWarning
   } lot ${warning.lotNumber} at this location has ${warning.heldOnHand} on hand.`;
 };
 
-export const enqueueFundingSourceWarnings = (
-  response: { fundingSourceWarnings?: VaccineFundingSourceWarning[] } | undefined
-): void => {
-  for (const warning of response?.fundingSourceWarnings ?? []) {
-    enqueueSnackbar(fundingSourceWarningMessage(warning), { variant: 'warning', autoHideDuration: 12000 });
+type OrderChange = 'saved' | 'deleted';
+
+export const stockUpdateFailedMessage = (change: OrderChange): string =>
+  `The order was ${change}, but the vaccine stock could not be updated. Check the lot in Inventory and adjust it if needed.`;
+
+export const enqueueStockWarnings = (response: VaccineStockWarnings | undefined, change: OrderChange): void => {
+  const messages = [
+    ...(response?.stockUpdateFailed ? [stockUpdateFailedMessage(change)] : []),
+    ...(response?.fundingSourceWarnings ?? []).map(fundingSourceWarningMessage),
+  ];
+  for (const message of messages) {
+    enqueueSnackbar(message, { variant: 'warning', autoHideDuration: 12000 });
   }
 };

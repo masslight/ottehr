@@ -153,7 +153,7 @@ vi.mock('src/features/immunization/components/AdministrationConfirmationDialog',
   };
 });
 
-import { fundingSourceWarningMessage } from '../../src/features/immunization/common';
+import { fundingSourceWarningMessage, stockUpdateFailedMessage } from '../../src/features/immunization/common';
 import { VaccineDetailsCard } from '../../src/features/immunization/components/VaccineDetailsCard';
 
 // A vaccine from the vaccine list: its id is its CVX code.
@@ -385,7 +385,7 @@ describe('VaccineDetailsCard - an order placed before the vaccine list', () => {
   });
 });
 
-describe('VaccineDetailsCard - funding-source warnings', () => {
+describe('VaccineDetailsCard - stock warnings', () => {
   const relabelled = { type: 'relabelled-lot', lotNumber: 'L1', takenAs: 'vfc', returnedAs: 'private' } as const;
   const mixed = { type: 'mixed-stock', lotNumber: 'L1', returnedTo: 'vfc', heldAs: 'private', heldOnHand: 5 } as const;
   const warningSnackbar = { variant: 'warning', autoHideDuration: 12000 };
@@ -425,5 +425,27 @@ describe('VaccineDetailsCard - funding-source warnings', () => {
       expect(enqueueSnackbar).toHaveBeenCalledWith(fundingSourceWarningMessage(mixed), warningSnackbar)
     );
     expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns that the order was saved without its stock update', async () => {
+    administerOrder.mockResolvedValue({ orderId: 'order-1', stockUpdateFailed: true });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Not Administered' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
+    expect(enqueueSnackbar.mock.calls).toEqual([[stockUpdateFailedMessage('saved'), warningSnackbar]]);
+  });
+
+  it('warns that the order was deleted without its stock update', async () => {
+    cancelOrder.mockResolvedValue({ retainedCptCodes: [], billingReviewRequired: false, stockUpdateFailed: true });
+    renderCard('L1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Order' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Delete Order' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
+    expect(enqueueSnackbar.mock.calls).toEqual([[stockUpdateFailedMessage('deleted'), warningSnackbar]]);
   });
 });

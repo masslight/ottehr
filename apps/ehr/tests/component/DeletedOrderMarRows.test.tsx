@@ -1,11 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createTheme, ThemeProvider } from '@mui/material/styles';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ExtendedMedicationDataForResponse } from 'utils/lib/types/api/medication-administration.types';
 import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
 import { describe, expect, it, vi } from 'vitest';
+import { stockUpdateFailedMessage } from '../../src/features/immunization/common';
 import { OrderHistoryTableRow } from '../../src/features/immunization/components/OrderHistoryTableRow';
 import { MarTableRow } from '../../src/features/visits/in-person/components/medication-administration/mar/MarTableRow';
+
+const { cancelOrder, enqueueSnackbar } = vi.hoisted(() => ({ cancelOrder: vi.fn(), enqueueSnackbar: vi.fn() }));
+
+vi.mock('notistack', async () => ({ ...(await vi.importActual<object>('notistack')), enqueueSnackbar }));
 
 vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility', () => ({
   useGetAppointmentAccessibility: () => ({ isAppointmentReadOnly: true }),
@@ -16,7 +23,7 @@ vi.mock('../../src/features/visits/in-person/hooks/useMedicationManagement', () 
 }));
 
 vi.mock('../../src/features/visits/in-person/hooks/useImmunization', () => ({
-  useCancelImmunizationOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCancelImmunizationOrder: () => ({ mutateAsync: cancelOrder, isPending: false }),
 }));
 
 const renderRow = (row: ReactElement): void => {
@@ -116,5 +123,20 @@ describe('Immunization MAR row', () => {
     expect(screen.queryByText('Caregiver refused')).not.toBeInTheDocument();
     expect(screen.queryByText(GIVEN_DATE)).not.toBeInTheDocument();
     expect(screen.queryByText('Nurse Joy')).not.toBeInTheDocument();
+  });
+
+  it('warns when the order is deleted but its stock could not be updated', async () => {
+    cancelOrder.mockResolvedValue({ retainedCptCodes: [], billingReviewRequired: false, stockUpdateFailed: true });
+    renderRow(
+      <ThemeProvider theme={createTheme()}>
+        <OrderHistoryTableRow order={immunizationOrder('administered')} showActions />
+      </ThemeProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Order' }));
+
+    await waitFor(() => expect(enqueueSnackbar).toHaveBeenCalled());
+    expect(enqueueSnackbar.mock.calls.map(([message]) => message)).toEqual([stockUpdateFailedMessage('deleted')]);
   });
 });

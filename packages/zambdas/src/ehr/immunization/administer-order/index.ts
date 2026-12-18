@@ -210,12 +210,7 @@ export async function administerImmunizationOrder(
   const transactionResult = await oystehr.fhir.transaction({ requests: transactionRequests });
   console.log('Transaction result: ', JSON.stringify(transactionResult));
 
-  const fundingSourceWarnings = await syncVaccineStock(
-    oystehr,
-    orderId,
-    `Practitioner/${userPractitioner.id}`,
-    previousLotKey
-  );
+  const stockWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitioner.id}`, previousLotKey);
 
   // Add CPT codes to chart data (assessment) on administration
   if (['administered', 'administered-partly'].includes(input.type)) {
@@ -265,7 +260,7 @@ export async function administerImmunizationOrder(
 
   return {
     orderId: medicationAdministration.id!,
-    ...(fundingSourceWarnings.length ? { fundingSourceWarnings } : {}),
+    ...stockWarnings,
   };
 }
 

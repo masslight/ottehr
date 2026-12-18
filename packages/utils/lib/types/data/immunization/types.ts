@@ -107,17 +107,20 @@ export type VaccineFundingSourceWarning =
       heldOnHand: number;
     };
 
-export interface AdministerImmunizationOrderResponse {
-  orderId: string;
+export interface VaccineStockWarnings {
   fundingSourceWarnings?: VaccineFundingSourceWarning[];
+  stockUpdateFailed?: true;
+}
+
+export interface AdministerImmunizationOrderResponse extends VaccineStockWarnings {
+  orderId: string;
 }
 
 export interface CancelImmunizationOrderRequest {
   orderId: string;
 }
 
-export interface CancelImmunizationOrderResponse {
+export interface CancelImmunizationOrderResponse extends VaccineStockWarnings {
   retainedCptCodes: string[];
   billingReviewRequired: boolean;
-  fundingSourceWarnings?: VaccineFundingSourceWarning[];
 }
