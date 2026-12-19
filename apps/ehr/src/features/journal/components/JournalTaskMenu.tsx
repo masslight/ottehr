@@ -8,6 +8,7 @@ import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { useAssignTask, useUnassignTask } from 'src/features/visits/in-person/hooks/useTasks';
+import { useApiClients } from 'src/hooks/useAppClients';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
@@ -62,6 +63,7 @@ export const JournalTaskMenu = ({
   onChanged,
 }: Props): ReactElement => {
   const { item, anchor } = target;
+  const { oystehr } = useApiClients();
   const currentUser = useEvolveUser();
   const myId = getIdFromReference(currentUser?.profile);
   const { mutateAsync: assignTask } = useAssignTask();
@@ -103,6 +105,18 @@ export const JournalTaskMenu = ({
     } finally {
       setCompleting(false);
       setConfirmFax(false);
+    }
+  };
+
+  const openDoseSpot = async (): Promise<void> => {
+    onClose();
+    if (!oystehr) return;
+    try {
+      const { ssoLink } = await oystehr.erx.connectPractitioner();
+      window.open(ssoLink, '_blank');
+    } catch (error) {
+      console.error(error);
+      enqueueSnackbar('An error occurred. Please try again.', { variant: 'error' });
     }
   };
 
@@ -158,6 +172,11 @@ export const JournalTaskMenu = ({
             }}
           >
             <ListItemText primary="Support Chat" />
+          </MenuItem>
+        )}
+        {action?.dosespot && (
+          <MenuItem onClick={() => void openDoseSpot()}>
+            <ListItemText primary={action.label} />
           </MenuItem>
         )}
         {action?.href && (

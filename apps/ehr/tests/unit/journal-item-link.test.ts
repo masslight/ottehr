@@ -159,4 +159,11 @@ describe("taskMenuAction offers the Tasks page's button", () => {
     expect(taskMenuAction(item({ category: LAB_ORDER_TASK.category }))).toBeUndefined();
     expect(taskMenuAction(item({ category: ERX_TASK.category }))).toBeUndefined();
   });
+
+  it("offers the eRX notifications task's Open DoseSpot, which opens no page", () => {
+    expect(taskMenuAction(item({ kind: 'erx', label: 'Check eRX notifications' }))).toEqual({
+      label: 'Open DoseSpot',
+      dosespot: true,
+    });
+  });
 });
