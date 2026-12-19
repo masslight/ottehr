@@ -1,9 +1,18 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
-import { getInPersonVisitDetailsUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
+import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
+import { getManualTaskLink, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
+import {
+  getDmeOrderDetailsUrl,
+  getInPersonVisitDetailsUrl,
+  getVisitDocumentsUrl,
+  withEncounterIdParam,
+} from 'src/features/visits/in-person/routing/helpers';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 
 /** Colors from the Provider Journal panel mockup (v15). */
@@ -35,7 +44,7 @@ export const ROW_ACTIONS_CLASS = 'journal-row-actions';
 export const ROW_ICON_SIZE = 34;
 export const ROW_ICON_GAP = 6;
 
-export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'rc' | 'pa';
+export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'rc' | 'np' | 'pa';
 
 export interface JournalRowRef {
   section: JournalSectionKey;
@@ -47,7 +56,7 @@ export interface JournalRowRef {
 export const rowRef = (section: JournalSectionKey, row: JournalRow): JournalRowRef => ({
   section,
   row,
-  key: `${section}:${row.patient.patientId}`,
+  key: `${section}:${row.patient?.patientId ?? row.items[0]?.id ?? row.visit?.encounterId ?? ''}`,
 });
 
 export const TASKS_URL = '/tasks';
@@ -123,14 +132,14 @@ export const oldestItemVisit = (row: JournalRow): JournalVisit | undefined =>
 export const getRowVisit = (ref: JournalRowRef): JournalVisit | undefined => {
   const { section, row } = ref;
   if (section === 'cu' || section === 'tdd' || section === 'pa') return row.visit;
-  return oldestItemVisit(row) ?? row.visit;
+  return oldestItemVisit(row) ?? row.visit ?? row.visits.find((v) => v.hasProgressNote) ?? row.visits[0];
 };
 
 const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-10);
 
 /** The side column's phones: the one that booked the row's visit, else the account phones (staff booked it, or no visit). */
 export const sideColumnPhones = (ref: JournalRowRef): string[] => {
-  const accountPhones = ref.row.patient.phones.map((phone) => phone.number);
+  const accountPhones = ref.row.patient?.phones.map((phone) => phone.number) ?? [];
   const booking = getRowVisit(ref)?.bookingPhone;
   // Written as Ottehr shows phone numbers elsewhere, "(410) 555-0199", whatever form they were saved in.
   if (!booking) return accountPhones.map(formatPhoneNumberDisplay);
@@ -157,26 +166,97 @@ export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisit
 
 export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;
 
-/** Where an item's link goes; text-message items open the chat instead. */
+/** The task's button on the Tasks page (useTasks fhirTaskToTask `action`), first in the journal's task menu. */
+export interface TaskMenuAction {
+  label: string;
+  href?: string;
+}
+
+export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined => {
+  const link = journalItemLink(item);
+  const href = link === TASKS_URL ? undefined : link;
+  const button = (label: string): TaskMenuAction | undefined => (href ? { label, href } : undefined);
+  switch (item.kind) {
+    case 'unsigned-note':
+      return undefined;
+    case 'fax':
+      return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
+    case 'task': {
+      if (item.category === DME_TASK.category) return button('Go to Order');
+      // A manual task has "Go to task" only when the Tasks page builds it a link.
+      const taskLink = getManualTaskLink({
+        category: item.category ?? '',
+        appointmentId: item.appointmentId,
+        encounterId: item.encounterId,
+        isFollowUp: !!item.isFollowUpVisit,
+        orderId: item.orderId,
+        progressNoteSection: item.progressNoteSection,
+        documentReferenceId: item.documentReferenceId,
+        patientId: item.patientId,
+      });
+      return taskLink ? { label: 'Go to task', href: taskLink } : undefined;
+    }
+  }
+};
+
+/** Where an item's page is: Review & Sign for an unsigned note, the Tasks page button's page for a task. */
+
 export const journalItemLink = (item: JournalItem): string => {
-  const { appointmentId } = item;
+  const { appointmentId, patientId } = item;
   // Chart links need ?encounterId= when the visit is a scheduled follow-up.
   const chart = (url: string): string => withEncounterIdParam(url, item.isFollowUpVisit ? item.encounterId : undefined);
+  const patientUrl = patientId ? patientRecordUrl(patientId) : undefined;
   switch (item.kind) {
     case 'unsigned-note':
       if (appointmentId && item.followUpEncounterId) {
         return withEncounterIdParam(chartUrl(appointmentId, 'follow-up-note'), item.followUpEncounterId);
       }
       return appointmentId ? chart(chartUrl(appointmentId, 'review-and-sign')) : TASKS_URL;
+    case 'fax':
+      if (appointmentId) return chart(getVisitDocumentsUrl(appointmentId));
+      if (patientId) {
+        return `/patient/${patientId}/docs${item.folderId ? `?folderId=${encodeURIComponent(item.folderId)}` : ''}`;
+      }
+      // The Tasks page's Match button (useTasks fhirTaskToTask).
+      if (item.code === FAX_TASK.code.matchInboundFax && item.communicationId) {
+        return inboundFaxMatchPath(item.communicationId);
+      }
+      return TASKS_URL;
+    case 'task': {
+      // The Tasks page's Go to Order for a DME "Dispense" task (useTasks fhirTaskToTask).
+      if (item.category === DME_TASK.category && item.orderId && appointmentId) {
+        return chart(getDmeOrderDetailsUrl(appointmentId, item.orderId));
+      }
+      const taskLink = getManualTaskLink({
+        category: item.category ?? '',
+        appointmentId,
+        encounterId: item.encounterId,
+        isFollowUp: !!item.isFollowUpVisit,
+        orderId: item.orderId,
+        progressNoteSection: item.progressNoteSection,
+        documentReferenceId: item.documentReferenceId,
+        patientId,
+      });
+      if ((item.documentReferenceId || item.orderId || item.progressNoteSection) && taskLink) return taskLink;
+      if (appointmentId) return chart(chartUrl(appointmentId, 'review-and-sign'));
+      return patientUrl ?? TASKS_URL;
+    }
   }
 };
 
 const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string; many: string }[] = [
   { matches: (i) => i.kind === 'unsigned-note', one: 'unsigned note', many: 'unsigned notes' },
+  { matches: (i) => i.kind === 'task' && !!i.isCallTask, one: 'follow-up call', many: 'follow-up calls' },
+  { matches: (i) => i.kind === 'fax', one: 'fax', many: 'faxes' },
+  { matches: (i) => i.kind === 'task' && !i.isCallTask, one: 'task', many: 'tasks' },
 ];
 
-/** "3 actions to take: 2 unsigned notes, 1 result to review" or "Nothing waiting", with an optional lead. */
-export const summarizeItems = (items: JournalItem[], lead?: string): string => {
+/**
+ * "3 actions to take: 2 unsigned notes, 1 result to review" or "Nothing waiting", with an optional lead. A task
+ * someone else holds isn't this person's action.
+ */
+export const summarizeItems = (allItems: JournalItem[], lead?: string): string => {
+  const items = allItems.filter((item) => !item.assignedTo);
   const parts = SUMMARY_CATEGORIES.map(({ matches, one, many }) => {
     const n = items.filter(matches).length;
     return n ? `${n} ${n === 1 ? one : many}` : '';

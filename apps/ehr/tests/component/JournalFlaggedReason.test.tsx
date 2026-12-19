@@ -29,7 +29,16 @@ const comingUp = (reasonForVisit: string): JournalRowData => {
   };
 };
 const renderRow = (r: JournalRowData): void => {
-  render(<JournalRow rowRef={rowRef('cu', r)} kind="provider" now={NOW} selected={false} onSelect={() => {}} />);
+  render(
+    <JournalRow
+      rowRef={rowRef('cu', r)}
+      kind="provider"
+      now={NOW}
+      selected={false}
+      onSelect={() => {}}
+      onOpenTask={() => {}}
+    />
+  );
 };
 const flagIcons = (): HTMLElement[] => screen.queryAllByTestId('PriorityHighRoundedIcon');
 
@@ -54,6 +63,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
+        onOpenTask={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');
@@ -66,6 +76,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
+        onOpenTask={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');

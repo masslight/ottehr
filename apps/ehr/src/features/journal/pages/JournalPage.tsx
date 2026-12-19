@@ -1,11 +1,18 @@
 import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
-import { ReactElement, ReactNode, useCallback, useMemo, useState } from 'react';
+import { enqueueSnackbar } from 'notistack';
+import { ReactElement, ReactNode, useCallback, useMemo, useRef, useState } from 'react';
+import { completeJournalTask } from 'src/api/api';
 import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/misc.helper';
+import { useApiClients } from 'src/hooks/useAppClients';
 import PageContainer from 'src/layout/PageContainer';
+import { JournalItem, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
+import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
+import { NOTE_CREATED_PREVIEW_LENGTH } from '../../tasks/pages/Tasks';
 import { JournalDot } from '../components/JournalDot';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
+import { JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
 import { buildJournalActions } from '../helpers/journalActions';
 import {
   inProgressLabel,
@@ -105,12 +112,19 @@ export const JournalPage = (): ReactElement => {
   const owner = owners.find((o) => o.practitionerId === ownerId);
   const isMe = ownerId === myPractitionerId;
 
-  const { data, isLoading, dataUpdatedAt } = useProviderJournal(ownerId);
+  const { oystehrZambda } = useApiClients();
+  const { data, isLoading, dataUpdatedAt, refetch } = useProviderJournal(ownerId);
 
   const [selectedKey, setSelectedKey] = useState<string>();
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [notesTaskId, setNotesTaskId] = useState<string>();
+  /** The task menu a to-do opened, with the row it's on. */
+  const [taskMenu, setTaskMenu] = useState<JournalTaskMenuTarget & { row: JournalRowData }>();
+  const openTask = (row: JournalRowData, item: JournalItem, anchor: HTMLElement): void =>
+    setTaskMenu({ row, item, anchor });
+  const closeTaskMenu = useCallback(() => setTaskMenu(undefined), []);
 
   // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
   // even one that returns the same journal, which React Query hands back as the same object.
@@ -127,6 +141,7 @@ export const JournalPage = (): ReactElement => {
         .map((r) => rowRef('td', r)),
       tdd: data.todayDone.map((r) => rowRef('tdd', r)),
       rc: data.recent.filter((r) => r.items.length).map((r) => rowRef('rc', r)),
+      np: data.notTied.map((r) => rowRef('np', r)),
       pa: data.past.map((r) => rowRef('pa', r)),
     };
   }, [data]);
@@ -144,6 +159,26 @@ export const JournalPage = (): ReactElement => {
 
   const kind = data?.kind ?? 'provider';
 
+  // The task menu's Complete: the assignee's task, or an unassigned one, which is assigned to me as it's completed.
+  const completeTask = async (item: JournalItem): Promise<void> => {
+    if (!oystehrZambda || !item.taskId) return;
+    try {
+      await completeJournalTask(oystehrZambda, { taskId: item.taskId });
+    } catch (error) {
+      console.error(error);
+      enqueueSnackbar(`Couldn't complete '${item.label}'. Please try again.`, { variant: 'error' });
+    }
+    // Also on failure: a refused Complete means the row is stale.
+    await refetch();
+  };
+
+  // Rows are memoized, so they get handlers that never change and call this render's.
+  const latest = useRef({ openTask });
+  latest.current = { openTask };
+  const rowOpenTask = useCallback(
+    (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => latest.current.openTask(row, item, anchor),
+    []
+  );
   const toggleSelected = useCallback(
     (key: string) => setSelectedKey((current) => (current === key ? undefined : key)),
     []
@@ -157,6 +192,7 @@ export const JournalPage = (): ReactElement => {
       now={now}
       selected={ref.key === selectedKey}
       onSelect={toggleSelected}
+      onOpenTask={rowOpenTask}
     />
   );
 
@@ -170,7 +206,7 @@ export const JournalPage = (): ReactElement => {
       </Typography>
     );
   } else {
-    const { cu, td, rc } = refs;
+    const { cu, td, rc, np } = refs;
     const readyCount = cu.filter((r) => !r.row.lookahead).length;
 
     content = (
@@ -223,6 +259,7 @@ export const JournalPage = (): ReactElement => {
             </Box>
           )}
         </Section>
+        {np.length > 0 && <Section title="Not Tied to a Recent Visit">{np.map(renderRow)}</Section>}
         {refs.pa.length > 0 && (
           <Section>
             <Box
@@ -387,11 +424,35 @@ export const JournalPage = (): ReactElement => {
                   kind={kind}
                   now={now}
                   actions={selected ? buildJournalActions(selected) : []}
+                  onOpenTask={openTask}
                 />
               )}
             </Box>
           </Box>
         </Box>
+        {taskMenu && (
+          <JournalTaskMenu
+            key={taskMenu.item.id}
+            target={taskMenu}
+            onDone={closeTaskMenu}
+            onNotes={setNotesTaskId}
+            onComplete={completeTask}
+            onChanged={() => void refetch()}
+          />
+        )}
+        {notesTaskId && (
+          // The Tasks page's Task notes dialog, with its "Note created" message.
+          <TaskNotesDialog
+            taskId={notesTaskId}
+            onClose={() => setNotesTaskId(undefined)}
+            onNoteCreated={(text) => {
+              setNotesTaskId(undefined);
+              const preview =
+                text.length > NOTE_CREATED_PREVIEW_LENGTH ? `${text.slice(0, NOTE_CREATED_PREVIEW_LENGTH)}…` : text;
+              enqueueSnackbar(`Note created: ${preview}`, { variant: 'success' });
+            }}
+          />
+        )}
       </Box>
     </PageContainer>
   );

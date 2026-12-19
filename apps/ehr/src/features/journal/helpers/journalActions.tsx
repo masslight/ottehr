@@ -28,6 +28,7 @@ export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['record', 'progress', 'det
 export const buildJournalActions = (ref: JournalRowRef): JournalAction[] => {
   const { row } = ref;
   const patient = row.patient;
+  if (!patient) return [];
   const chartVisit = getChartVisit(ref);
   const actions: JournalAction[] = [
     {

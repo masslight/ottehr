@@ -40,7 +40,9 @@ const row: JournalRow = {
 
 describe('JournalSideColumn Recent row', () => {
   it("shows the visit the row's buttons act on, then every to-do in one list, as on the row", () => {
-    render(<JournalSideColumn selected={rowRef('rc', row)} kind="provider" now={NOW} actions={[]} />);
+    render(
+      <JournalSideColumn selected={rowRef('rc', row)} kind="provider" now={NOW} actions={[]} onOpenTask={() => {}} />
+    );
     // The oldest to-do's visit, not one heading per visit.
     expect(screen.getByText('Ear pain')).toBeInTheDocument();
     expect(screen.queryByText('Sore throat')).toBeNull();

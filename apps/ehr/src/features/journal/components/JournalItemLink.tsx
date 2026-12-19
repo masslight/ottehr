@@ -1,18 +1,21 @@
 import { Box, Link } from '@mui/material';
 import { DateTime } from 'luxon';
-import { MouseEvent, ReactElement } from 'react';
+import { KeyboardEvent, MouseEvent, ReactElement } from 'react';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
 import { formatAge, JOURNAL_COLORS, journalItemLink } from '../helpers/journalHelpers';
 
 interface Props {
   item: JournalItem;
   now: DateTime;
+  /** A task opens its task menu next to the to-do; Review & Sign opens its page. */
+  onOpenTask: (item: JournalItem, anchor: HTMLElement) => void;
   /** Side column: the action wraps and is bolder. */
   inPanel?: boolean;
 }
 
-/** "Review CBC, resulted 2d 5h ago" — the action is the link, opening in a new tab. */
-export const JournalItemLink = ({ item, now, inPanel }: Props): ReactElement => {
+/** "Review CBC, resulted 2d 5h ago" — a task's name opens its menu; Review & Sign's opens the page in a new tab. */
+export const JournalItemLink = ({ item, now, onOpenTask, inPanel }: Props): ReactElement => {
+  const isTask = !!item.taskId;
   const stop = (e: MouseEvent): void => e.stopPropagation();
   const linkSx = {
     color: 'primary.main',
@@ -27,15 +30,43 @@ export const JournalItemLink = ({ item, now, inPanel }: Props): ReactElement => 
   return (
     // The name wraps so a long lab name stays in its column instead of running under the row's icons.
     <Box component="span">
-      <Link href={journalItemLink(item)} target="_blank" rel="noopener" sx={linkSx} onClick={stop}>
-        {item.label}
-      </Link>
+      {isTask ? (
+        // An inline span, not a <button>, so a long name wraps with the text after it in the side column.
+        <Link
+          component="span"
+          role="button"
+          tabIndex={0}
+          sx={linkSx}
+          aria-haspopup="menu"
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            onOpenTask(item, e.currentTarget);
+          }}
+          onKeyDown={(e: KeyboardEvent<HTMLElement>) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            e.stopPropagation();
+            onOpenTask(item, e.currentTarget);
+          }}
+        >
+          {item.label}
+        </Link>
+      ) : (
+        <Link href={journalItemLink(item)} target="_blank" rel="noopener" sx={linkSx} onClick={stop}>
+          {item.label}
+        </Link>
+      )}
       ,{' '}
       <Box
         component="span"
         sx={{ color: JOURNAL_COLORS.text2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
       >
-        {`${item.when} ${formatAge(item.since, now)} ago`}
+        {/* The age is the item's own (a result counts from when it came back), so the holder's name follows it. */}
+        {item.assignedTo && item.when === 'assigned'
+          ? `assigned to ${item.assignedTo} ${formatAge(item.since, now)} ago`
+          : `${item.when} ${formatAge(item.since, now)} ago${
+              item.assignedTo ? `, assigned to ${item.assignedTo}` : ''
+            }`}
       </Box>
     </Box>
   );

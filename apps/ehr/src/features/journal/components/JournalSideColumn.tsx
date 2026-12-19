@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { ReactElement, ReactNode } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
-import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -30,6 +30,7 @@ interface Props {
   kind: JournalKind;
   now: DateTime;
   actions: JournalAction[];
+  onOpenTask: (row: JournalRow, item: JournalItem, anchor: HTMLElement) => void;
 }
 
 const PANEL_SX = {
@@ -81,11 +82,11 @@ const Dot = (): ReactElement => (
   </Box>
 );
 
-const SideButton = ({ action }: { action: JournalAction }): ReactElement => {
+const SideButton = ({ action, primary }: { action: JournalAction; primary?: boolean }): ReactElement => {
   const disabled = !!action.disabledReason;
   const main = (
     <Button
-      variant="outlined"
+      variant={primary ? 'contained' : 'outlined'}
       size="small"
       startIcon={action.icon}
       disabled={disabled}
@@ -134,7 +135,7 @@ const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   </>
 );
 
-export const JournalSideColumn = ({ selected, kind, now, actions }: Props): ReactElement => {
+export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask }: Props): ReactElement => {
   if (!selected) {
     return (
       <Panel>
@@ -167,15 +168,30 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
     </Box>
   );
   const todo = (item: JournalRow['items'][number]): ReactElement => (
-    <Box key={item.id} sx={TODO_SX}>
-      <JournalItemLink item={item} now={now} inPanel />
+    <Box
+      key={item.id}
+      sx={item.assignedTo ? { ...TODO_SX, border: `1px dashed ${JOURNAL_COLORS.rowLineDash}` } : TODO_SX}
+    >
+      <JournalItemLink item={item} now={now} onOpenTask={(item, anchor) => onOpenTask(row, item, anchor)} inPanel />
     </Box>
   );
+  // Tasks on this provider's visits that someone else holds sit apart, under their own heading.
+  const ownItems = row.items.filter((item) => !item.assignedTo);
+  const othersItems = row.items.filter((item) => item.assignedTo);
+
+  // A to-do with no patient (a Fax task, eRX notifications): just the to-do, whose menu does the rest.
+  if (!patient) {
+    return <Panel>{row.items.map(todo)}</Panel>;
+  }
+
   // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
   const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;
   let meta: string | undefined = todayVisits > 1 ? `${todayVisits} visits today` : undefined;
   let body: ReactNode;
-  if (section === 'cu' && row.visit) {
+  if (section === 'np') {
+    meta = 'No recent visit';
+    body = ownItems.map(todo);
+  } else if (section === 'cu' && row.visit) {
     const reason = row.visit.reasonForVisit;
     body = (
       <>
@@ -199,7 +215,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             </>
           )}
         </Box>
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   } else if (
@@ -227,7 +243,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
             inProgressLabel(rowRole(row, kind))
           )}
         </Box>
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   } else {
@@ -240,7 +256,7 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
       <>
         {visit && visitLine(visit)}
         {visit?.reasonForVisit && <Box sx={LINE_SX}>{reasonText(visit.reasonForVisit)}</Box>}
-        {row.items.map(todo)}
+        {ownItems.map(todo)}
       </>
     );
   }
@@ -255,6 +271,12 @@ export const JournalSideColumn = ({ selected, kind, now, actions }: Props): Reac
         {meta && <Box sx={{ ...META_SX, ml: 'auto' }}>{meta}</Box>}
       </Box>
       {body}
+      {othersItems.length > 0 && (
+        <>
+          <Box sx={SECTION_HEADING_SX}>Assigned to others</Box>
+          {othersItems.map(todo)}
+        </>
+      )}
       {phoneNumbers.length > 0 && <Phones numbers={phoneNumbers} />}
       {buttons}
     </Panel>
