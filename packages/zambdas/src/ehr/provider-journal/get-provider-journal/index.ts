@@ -2,10 +2,13 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Patient, RelatedPerson } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { chunkThings } from 'utils/lib/fhir/chat';
+import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { GetProviderJournalInputSchema, JournalKind } from 'utils/lib/types/api/provider-journal.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import {
   checkOrCreateM2MClientToken,
   getPractitionerRoles,
@@ -17,9 +20,10 @@ import { lambdaResponse } from '../../../shared/lambda';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { buildJournal, pastWeekStart } from './helpers';
+import { buildJournal, JOURNAL_WINDOW_DAYS, pastWeekStart } from './helpers';
 
 const ZAMBDA_NAME = 'get-provider-journal';
+const IDS_PER_SEARCH = 50;
 
 let m2mToken: string;
 
@@ -41,6 +45,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   await requireUserWithRole(getUserToken(input), secrets, ALL_EHR_STAFF_ROLES);
   const { oystehr, kind } = await kindLookup;
 
+  const windowStart = now.minus({ days: JOURNAL_WINDOW_DAYS }).startOf('day').toUTC().toISO()!;
   const pastStart = pastWeekStart(now).toUTC().toISO()!;
   const windowEnd = now.endOf('day').toUTC().toISO()!;
 
@@ -49,19 +54,59 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     { name: '_include', value: 'Encounter:subject' },
     { name: '_revinclude:iterate', value: 'RelatedPerson:patient' },
   ];
-  const searchVisits = (params: { name: string; value: string }[]): Promise<VisitResource[]> =>
+  const searchVisits = (
+    params: { name: string; value: string }[],
+    includes = visitIncludes
+  ): Promise<VisitResource[]> =>
     getAllFhirSearchPages<VisitResource>(
       {
         resourceType: 'Encounter',
-        params: [{ name: 'participant', value: `Practitioner/${practitionerId}` }, ...params, ...visitIncludes],
+        params: [{ name: 'participant', value: `Practitioner/${practitionerId}` }, ...params, ...includes],
       },
       oystehr
     );
 
-  // Today and the past week: Coming Up, Today and Past show these visits.
-  const visitResources = await searchVisits([
-    { name: 'appointment.date', value: `ge${pastStart}` },
-    { name: 'appointment.date', value: `le${windowEnd}` },
+  const [weekVisitResources, inProgressVisitResources] = await Promise.all([
+    // Today and the past week: Coming Up, Today and Past show these visits.
+    searchVisits([
+      { name: 'appointment.date', value: `ge${pastStart}` },
+      { name: 'appointment.date', value: `le${windowEnd}` },
+    ]),
+    // Unfinished visits of any age: their notes still need signing (Incomplete Encounters report). An unsigned
+    // follow-up note is one of them, and brings the visit it belongs to.
+    kind === 'provider'
+      ? searchVisits(
+          [{ name: 'status', value: 'in-progress' }],
+          [...visitIncludes, { name: '_include', value: 'Encounter:part-of' }]
+        )
+      : [],
+  ]);
+
+  const todoPatientIds = [
+    ...new Set(
+      inProgressVisitResources.filter((r): r is Patient => r.resourceType === 'Patient').map((patient) => patient.id!)
+    ),
+  ].filter(isValidUUID);
+
+  // Older visits matter only on rows with a to-do: they keep the row in Recent and give its "Seen" and chart links.
+  // To-dos are tasks and notes to sign, and every note to sign is on an unfinished visit above.
+  const olderVisitResources = await Promise.all(
+    chunkThings(todoPatientIds, IDS_PER_SEARCH).map((chunk) =>
+      searchVisits(
+        [
+          { name: 'subject', value: chunk.map((id) => `Patient/${id}`).join(',') },
+          { name: 'appointment.date', value: `ge${windowStart}` },
+          { name: 'appointment.date', value: `lt${pastStart}` },
+        ],
+        [{ name: '_include', value: 'Encounter:appointment' }]
+      )
+    )
+  );
+
+  const visitResources = deduplicateUnbundledResources([
+    ...weekVisitResources,
+    ...inProgressVisitResources,
+    ...olderVisitResources.flat(),
   ]);
   const encounters = visitResources.filter((r): r is Encounter => r.resourceType === 'Encounter');
   const appointments = visitResources.filter((r): r is Appointment => r.resourceType === 'Appointment');

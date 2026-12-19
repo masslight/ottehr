@@ -16,12 +16,14 @@ const comingUp = (reasonForVisit: string): JournalRowData => {
     isTelemed: false,
     isFollowUp: false,
     status: 'ready for provider',
+    hasProgressNote: true,
     reasonForVisit,
   };
   return {
     patient: { patientId: 'pat-ava', name: 'Ava Chen', phones: [] },
     visit,
     visits: [visit],
+    items: [],
     waitingSince: '2026-11-21T14:48:00.000Z',
     room: '3',
   };

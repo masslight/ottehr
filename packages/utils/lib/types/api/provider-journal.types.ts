@@ -12,6 +12,34 @@ export type GetProviderJournalInput = z.infer<typeof GetProviderJournalInputSche
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
+export type JournalItemKind = 'unsigned-note';
+
+/** What the age counts from: "Review CBC, resulted 2d 5h ago". */
+export type JournalItemWhen =
+  | 'discharged'
+  /** An unsigned note on a visit that was never discharged: counts from the visit. */
+  | 'seen'
+  /** The same, on a visit the provider never saw (still in intake or ready for provider). */
+  | 'visit';
+
+export interface JournalItem {
+  /** Task id, or `note:<encounterId>` for an unsigned note. */
+  id: string;
+  kind: JournalItemKind;
+  /** The action, e.g. "Review & Sign", "Review CBC", "Reply to text", or the task title. */
+  label: string;
+  when: JournalItemWhen;
+  /** ISO time the age counts from. */
+  since: string;
+  patientId?: string;
+  appointmentId?: string;
+  encounterId?: string;
+  /** The visit is a scheduled follow-up (chart links need `?encounterId=`). */
+  isFollowUpVisit?: boolean;
+  /** An unsigned follow-up note: the follow-up's encounter, which the link opens; `encounterId` is its visit's. */
+  followUpEncounterId?: string;
+}
+
 export interface JournalVisit {
   appointmentId: string;
   encounterId: string;
@@ -22,6 +50,8 @@ export interface JournalVisit {
   status: VisitStatusLabel;
   serviceCategory?: string;
   reasonForVisit?: string;
+  /** The progress note exists once the visit has reached intake (the chart is open). */
+  hasProgressNote: boolean;
   /** The phone that booked the visit in the patient portal, from its created-by tag; none when staff booked it. */
   bookingPhone?: string;
 }
@@ -46,6 +76,8 @@ export interface JournalRow {
   patient: JournalPatient;
   /** This journal's visits for the patient, newest first: the past week's, plus the 90-day window's on a row with a to-do. */
   visits: JournalVisit[];
+  /** Open items, newest first. */
+  items: JournalItem[];
   /** Coming Up: the visit about to be seen; Today/Past: the visit of the day. */
   visit?: JournalVisit;
   /** Coming Up only. */
@@ -59,6 +91,8 @@ export interface JournalRow {
    * differs from the journal's kind when a provider is also the visit's "In:" and does its intake.
    */
   role?: JournalKind;
+  /** Recent: ISO start of the newest visit on this journal the patient was seen at. */
+  lastSeen?: string;
 }
 
 export interface GetProviderJournalResponse {
@@ -69,6 +103,7 @@ export interface GetProviderJournalResponse {
   /** Seen today, nothing to do ("+ N more patients seen today, nothing to do"). */
   todayDone: JournalRow[];
   seenTodayCount: number;
+  recent: JournalRow[];
   /** Last 7 days (not today), nothing left to do. */
   past: JournalRow[];
 }

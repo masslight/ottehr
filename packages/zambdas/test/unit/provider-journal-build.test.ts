@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { FHIR_EXTENSION, ROOM_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
+import { GetProviderJournalResponse, JournalRow } from 'utils/lib/types/api/provider-journal.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { describe, expect, it } from 'vitest';
 import {
@@ -143,6 +144,7 @@ describe('buildJournal: ownership', () => {
     expect(journal.today.map((row) => [row.patient?.name, row.visit?.status, row.role])).toEqual([
       ['Y Z', 'intake', 'clinician'],
     ]);
+    expect(journal.recent).toEqual([]);
   });
 
   it("returns the patient's date of birth, the second identifier the tracking board shows", () => {
@@ -251,6 +253,106 @@ describe('buildJournal: follow-ups', () => {
   });
 });
 
+describe('buildJournal: unsigned follow-up notes', () => {
+  const maria = patient('pat-maria', 'Maria', 'Lopez');
+  // Signed four days ago.
+  const SIGNED: VisitSpec = {
+    id: 'signed',
+    patientId: 'pat-maria',
+    start: '2026-11-03T15:00:00.000Z',
+    appointmentStatus: 'fulfilled',
+    encounterStatus: 'finished',
+    attender: { id: ME, start: '2026-11-03T15:05:00.000Z', end: '2026-11-03T15:20:00.000Z' },
+  };
+  // As the Add Follow-up Visit page saves it: part of the visit's encounter, on the visit's appointment.
+  const followUpNote = (of: { encounter: Encounter }, overrides: Partial<Encounter> = {}): Encounter => ({
+    resourceType: 'Encounter',
+    id: 'enc-follow-up',
+    status: 'in-progress',
+    class: { code: 'VR' },
+    type: buildFollowupEncounterType('annotation'),
+    subject: of.encounter.subject,
+    partOf: { reference: `Encounter/${of.encounter.id}` },
+    appointment: of.encounter.appointment,
+    period: { start: '2026-11-05T16:00:00.000Z' },
+    participant: [
+      {
+        type: [{ coding: [{ system: PARTICIPATION, code: 'ATND' }] }],
+        individual: { reference: `Practitioner/${ME}` },
+      },
+    ],
+    ...overrides,
+  });
+  const build = (
+    parent: VisitSpec,
+    note: Partial<Encounter> = {},
+    overrides: Partial<JournalSources> = {}
+  ): GetProviderJournalResponse => {
+    const visited = visit(parent);
+    return buildJournal(
+      sources({
+        encounters: [visited.encounter, followUpNote(visited, note)],
+        appointments: [visited.appointment],
+        patients: [maria],
+        ...overrides,
+      })
+    );
+  };
+  const rowsOf = (journal: GetProviderJournalResponse): JournalRow[] => [
+    ...journal.comingUp,
+    ...journal.today,
+    ...journal.todayDone,
+    ...journal.recent,
+    ...journal.past,
+  ];
+
+  it('asks the follow-up’s "Pr:" to sign it, on the patient’s row, with a link to the follow-up', () => {
+    const journal = build(SIGNED);
+    expect(rowsOf(journal)).toHaveLength(1);
+    expect(journal.recent[0].visits.map((v) => v.encounterId)).toEqual(['enc-signed']);
+    expect(journal.recent[0].items).toEqual([
+      {
+        id: 'note:enc-follow-up',
+        kind: 'unsigned-note',
+        label: 'Review & Sign',
+        when: 'visit',
+        since: '2026-11-05T16:00:00.000Z',
+        patientId: 'pat-maria',
+        appointmentId: 'appt-signed',
+        encounterId: 'enc-signed',
+        followUpEncounterId: 'enc-follow-up',
+      },
+    ]);
+  });
+
+  it('puts the follow-up’s visit on this journal however old it is and whoever its "Pr:" is', () => {
+    const journal = build({ ...SIGNED, start: '2026-03-03T15:00:00.000Z', attender: { id: OTHER } });
+    expect(rowsOf(journal)).toHaveLength(1);
+    expect(journal.recent[0].visits.map((v) => v.encounterId)).toEqual(['enc-signed']);
+    expect(journal.recent[0].items.map((item) => item.followUpEncounterId)).toEqual(['enc-follow-up']);
+    // Someone else’s visit doesn’t count as this provider having seen the patient.
+    expect(journal.recent[0].lastSeen).toBeUndefined();
+  });
+
+  it('has nothing to sign once the follow-up is signed, for someone else’s follow-up, or for a Free Form note', () => {
+    const other = [
+      { individual: { reference: `Practitioner/${OTHER}` }, type: followUpNote(visit(SIGNED)).participant![0].type },
+    ];
+    for (const note of [
+      { status: 'finished' as const },
+      { participant: other },
+      { type: buildFollowupEncounterType('free-form') },
+    ]) {
+      expect(rowsOf(build(SIGNED, note)).flatMap((row) => row.items)).toEqual([]);
+    }
+  });
+
+  it('has none on a clinician journal', () => {
+    const journal = build({ ...SIGNED, admitter: { id: ME } }, {}, { kind: 'clinician' });
+    expect(rowsOf(journal).flatMap((row) => row.items)).toEqual([]);
+  });
+});
+
 describe('buildJournal: Coming Up', () => {
   it('shows Ready for provider with the room and the time since ready, and intake as a lookahead', () => {
     const journal = buildJournal(
@@ -278,6 +380,7 @@ describe('buildJournal: Coming Up', () => {
     expect(maria.waitingSince).toBe('2026-11-07T19:41:00.000Z');
     expect(maria.visit?.status).toBe('ready for provider');
     expect(maria.visit?.reasonForVisit).toBe('Injury to head');
+    expect(maria.visit?.hasProgressNote).toBe(true);
     expect(ava.lookahead).toBe(true);
     expect(ava.waitingSince).toBeUndefined();
     expect(ava.visit?.status).toBe('intake');
@@ -295,6 +398,124 @@ describe('buildJournal: Coming Up', () => {
 });
 
 describe('buildJournal: Today, Recent, Past and unsigned notes', () => {
+  const seenToday = (id: string, patientId: string, start = '2026-11-07T16:30:00.000Z'): VisitSpec => ({
+    id,
+    patientId,
+    start,
+    appointmentStatus: 'fulfilled',
+    encounterStatus: 'finished',
+    attender: { id: ME, start, end: '2026-11-07T17:00:00.000Z' },
+  });
+
+  it('puts a discharged visit under Today with a "Review & Sign" item and a seen patient with nothing to do under +N more', () => {
+    const journal = buildJournal(
+      withVisits(
+        [
+          {
+            id: 'discharged',
+            patientId: 'pat-james',
+            start: '2026-11-07T18:30:00.000Z',
+            appointmentStatus: 'fulfilled',
+            encounterStatus: 'in-progress',
+            attender: { id: ME, start: '2026-11-07T18:35:00.000Z', end: '2026-11-07T18:52:00.000Z' },
+          },
+          seenToday('done', 'pat-olivia'),
+          {
+            id: 'with-provider',
+            patientId: 'pat-lily',
+            start: '2026-11-07T19:00:00.000Z',
+            appointmentStatus: 'fulfilled',
+            encounterStatus: 'in-progress',
+            attender: { id: ME, start: '2026-11-07T19:05:00.000Z' },
+          },
+        ],
+        {
+          patients: [
+            patient('pat-james', 'James', 'Carter'),
+            patient('pat-olivia', 'Olivia', 'Brooks'),
+            patient('pat-lily', 'Lily', 'Nguyen'),
+          ],
+        }
+      )
+    );
+    expect(journal.today.map((row) => row.patient?.name)).toEqual(['Lily Nguyen', 'James Carter']);
+    const james = journal.today[1];
+    expect(james.items).toEqual([
+      expect.objectContaining({
+        id: 'note:enc-discharged',
+        kind: 'unsigned-note',
+        label: 'Review & Sign',
+        when: 'discharged',
+        since: '2026-11-07T18:52:00.000Z',
+        appointmentId: 'appt-discharged',
+        encounterId: 'enc-discharged',
+      }),
+    ]);
+    expect(journal.today[0].visit?.status).toBe('provider');
+    expect(journal.today[0].items).toEqual([]);
+    expect(journal.todayDone.map((row) => row.patient?.name)).toEqual(['Olivia Brooks']);
+    expect(journal.seenTodayCount).toBe(3);
+  });
+
+  it('asks to sign every earlier visit the Incomplete Encounters report lists, discharged or not', () => {
+    const earlier = (id: string, overrides: Partial<VisitSpec>): VisitSpec => ({
+      id,
+      patientId: `pat-${id}`,
+      start: '2026-11-03T15:00:00.000Z',
+      appointmentStatus: 'fulfilled',
+      encounterStatus: 'in-progress',
+      ...overrides,
+    });
+    const journal = buildJournal(
+      withVisits(
+        [
+          // Never discharged: still "provider" from Nov 3.
+          earlier('provider', { attender: { id: ME, start: '2026-11-03T15:05:00.000Z' } }),
+          // Still "ready for provider" from months ago (no age limit).
+          earlier('rfp', { start: '2026-06-01T15:00:00.000Z', attender: { id: ME } }),
+          // Booked and never started: no progress note to sign.
+          earlier('pending', { appointmentStatus: 'booked', encounterStatus: 'planned', attender: { id: ME } }),
+          // Signed.
+          earlier('done', { encounterStatus: 'finished', attender: { id: ME, start: 'x', end: 'y' } }),
+          // Today, in the room: not yet.
+          earlier('in-room', {
+            start: '2026-11-07T18:00:00.000Z',
+            attender: { id: ME, start: '2026-11-07T18:05:00.000Z' },
+          }),
+        ],
+        {
+          patients: ['provider', 'rfp', 'pending', 'done', 'in-room'].map((id) => patient(`pat-${id}`, id, 'Test')),
+        }
+      )
+    );
+    const notes = [...journal.today, ...journal.recent, ...journal.past].flatMap((row) =>
+      row.items.filter((item) => item.kind === 'unsigned-note').map((item) => [item.encounterId, item.when, item.since])
+    );
+    expect(notes).toEqual([
+      ['enc-provider', 'seen', '2026-11-03T15:00:00.000Z'],
+      // Never with the provider: "visit 5mo ago", not "seen".
+      ['enc-rfp', 'visit', '2026-06-01T15:00:00.000Z'],
+    ]);
+    expect(journal.recent.map((row) => row.patient?.patientId)).toEqual(['pat-provider', 'pat-rfp']);
+  });
+
+  it('reads a visit awaiting supervisor approval as completed (seen, nothing to sign)', () => {
+    const journal = buildJournal(
+      withVisits([seenToday('approval', 'pat-nina')], {
+        patients: [patient('pat-nina', 'Nina', 'Park')],
+        encounters: [
+          {
+            ...visit(seenToday('approval', 'pat-nina')).encounter,
+            extension: [{ url: 'awaiting-supervisor-approval', valueBoolean: true }],
+          },
+        ],
+      })
+    );
+    expect(journal.todayDone.map((row) => [row.patient?.name, row.visit?.status, row.items])).toEqual([
+      ['Nina Park', 'completed', []],
+    ]);
+  });
+
   it('does not create unsigned-note items on a clinician journal', () => {
     const journal = buildJournal(
       withVisits(

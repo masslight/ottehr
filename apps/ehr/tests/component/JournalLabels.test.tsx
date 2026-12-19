@@ -1,7 +1,7 @@
 import { JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 import { describe, expect, it } from 'vitest';
 import { buildJournalActions } from '../../src/features/journal/helpers/journalActions';
-import { rowRef, visitHeading } from '../../src/features/journal/helpers/journalHelpers';
+import { journalItemLink, rowRef, visitHeading } from '../../src/features/journal/helpers/journalHelpers';
 
 const visit = (isTelemed: boolean): JournalVisit => ({
   appointmentId: 'appt-1',
@@ -10,6 +10,7 @@ const visit = (isTelemed: boolean): JournalVisit => ({
   isTelemed,
   isFollowUp: false,
   status: 'provider',
+  hasProgressNote: false,
 });
 
 describe('journal labels use Ottehr names', () => {
@@ -18,6 +19,7 @@ describe('journal labels use Ottehr names', () => {
       patient: { patientId: 'pat-1', name: 'Ida Notied', phones: [] },
       visit: visit(false),
       visits: [],
+      items: [],
     };
     const actions = buildJournalActions(rowRef('td', row));
     const byKey = (key: string): { label: string; tooltip: string; disabledReason?: string } | undefined =>
@@ -25,6 +27,22 @@ describe('journal labels use Ottehr names', () => {
     expect(byKey('record')).toMatchObject({ label: 'Patient Record', tooltip: 'Patient Record' });
     expect(byKey('progress')).toMatchObject({ label: 'Progress Note', tooltip: 'Progress Note' });
     expect(byKey('details')).toMatchObject({ label: 'Visit Details', tooltip: 'Visit Details' });
+  });
+
+  it('opens an unsigned follow-up note on the follow-up, not on the visit it belongs to', () => {
+    const note = {
+      id: 'note:enc-fu',
+      kind: 'unsigned-note' as const,
+      label: 'Review & Sign',
+      when: 'visit' as const,
+      since: '2026-11-20T14:00:00Z',
+      appointmentId: 'appt-1',
+      encounterId: 'enc-1',
+    };
+    expect(journalItemLink(note)).toBe('/in-person/appt-1/review-and-sign');
+    expect(journalItemLink({ ...note, followUpEncounterId: 'enc-fu' })).toBe(
+      '/in-person/appt-1/follow-up-note?encounterId=enc-fu'
+    );
   });
 
   it("uses the tracking board's visit-type words (In Person, Virtual)", () => {

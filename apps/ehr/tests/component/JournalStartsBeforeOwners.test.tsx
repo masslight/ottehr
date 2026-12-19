@@ -14,6 +14,7 @@ const journal: GetProviderJournalResponse = {
   today: [],
   todayDone: [],
   seenTodayCount: 0,
+  recent: [],
   past: [],
 };
 

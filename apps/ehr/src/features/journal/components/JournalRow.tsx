@@ -23,6 +23,7 @@ import {
   rowRole,
 } from '../helpers/journalHelpers';
 import { DotColor, JournalDot } from './JournalDot';
+import { JournalItemLink } from './JournalItemLink';
 import { JournalRowActions } from './JournalRowActions';
 
 interface Props {
@@ -54,22 +55,38 @@ export const FlaggedReason = ({ reason }: { reason?: string }): ReactElement => 
   </Tooltip>
 );
 
-const dotColor = (ref: JournalRowRef): DotColor => {
+const dotColor = (ref: JournalRowRef, kind: JournalKind): DotColor => {
   switch (ref.section) {
     case 'cu':
       return ref.row.lookahead ? 'none' : 'blue';
     case 'td':
-      return isReadyInToday(ref) ? 'blue' : 'purple';
+      if (isReadyInToday(ref)) return 'blue';
+      return isInProgress(ref.row, kind) ? 'purple' : 'orange';
     case 'tdd':
     case 'pa':
       return 'green';
+    default:
+      return 'orange';
   }
 };
+
+/** Goes inside the piece before it, right after its text, so it never wraps onto a line of its own. */
+export const ItemSeparator = (): ReactElement => (
+  <Box component="span" sx={{ color: JOURNAL_COLORS.line, ml: '6px' }}>
+    |
+  </Box>
+);
 
 /** Memoized: a journal can have hundreds of rows, and picking one should redraw only the two that change. */
 export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected, onSelect }: Props): ReactElement {
   const { row, section } = rowRef;
   const actions = useMemo(() => buildJournalActions(rowRef), [rowRef]);
+  const items = row.items.map((item, index) => (
+    <Box component="span" key={item.id}>
+      <JournalItemLink item={item} now={now} />
+      {index < row.items.length - 1 && <ItemSeparator />}
+    </Box>
+  ));
 
   let todo: ReactNode;
   if (section === 'cu') {
@@ -89,7 +106,9 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
               {row.room ? ` in room ${row.room}` : ''}
             </>
           )}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
+        {items}
       </>
     );
   } else if (section === 'tdd') {
@@ -113,7 +132,9 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
             {formatAge(row.waitingSince, now)}
           </Box>
           {row.room ? ` in room ${row.room}` : ''}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
+        {items}
       </>
     );
   } else if (section === 'td' && isInProgress(row, kind)) {
@@ -121,9 +142,13 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
       <>
         <Box component="span" sx={QUIET_SX}>
           {inProgressLabel(rowRole(row, kind))}
+          {items.length > 0 && <ItemSeparator />}
         </Box>
+        {items}
       </>
     );
+  } else {
+    todo = items;
   }
 
   const lookahead = section === 'cu' && !!row.lookahead;
@@ -179,7 +204,7 @@ export const JournalRow = memo(function JournalRow({ rowRef, kind, now, selected
         },
       })}
     >
-      <JournalDot color={dotColor(rowRef)} />
+      <JournalDot color={dotColor(rowRef, kind)} />
       <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         <Typography
           component="span"

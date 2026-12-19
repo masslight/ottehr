@@ -15,6 +15,7 @@ const visit = (id: string, hour: number, status: VisitStatusLabel): JournalVisit
   isTelemed: false,
   isFollowUp: false,
   status,
+  hasProgressNote: true,
 });
 
 const renderSide = (section: JournalSectionKey, visits: JournalVisit[]): void => {
@@ -22,6 +23,7 @@ const renderSide = (section: JournalSectionKey, visits: JournalVisit[]): void =>
     patient: { patientId: 'pat-ava', name: 'Ava Chen', phones: [] },
     visit: visits[visits.length - 1],
     visits,
+    items: [],
   };
   render(<JournalSideColumn selected={rowRef(section, row)} kind="provider" now={now} actions={[]} />);
 };
