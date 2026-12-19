@@ -51,6 +51,17 @@ const journal: GetProviderJournalResponse = {
           assigneeId: ME,
           assigneeName: 'Ana Rivera',
         },
+        {
+          id: 't-text',
+          taskId: 't-text',
+          kind: 'text-message',
+          label: 'Reply to text',
+          title: 'Text message from Ida Notied',
+          when: 'received',
+          since: new Date().toISOString(),
+          patientId: 'pat-ida',
+          completable: true,
+        },
       ],
     },
   ],
@@ -157,6 +168,13 @@ describe('The task menu a to-do opens', () => {
     await openRow();
     const menu = await openMenu('Review outside records');
     expect(within(menu).queryByRole('menuitem', { name: 'Complete' })).toBeNull();
+  });
+
+  it("starts a text task's menu with Text and the Tasks page's Patient Record", async () => {
+    await openRow();
+    const menu = await openMenu('Reply to text');
+    expect(items(menu).slice(0, 3)).toEqual(['Text', 'Patient Record', 'Internal notes']);
+    expect(item(menu, 'Patient Record')).toHaveAttribute('href', '/patient/pat-ida');
   });
 
   it('completes the task, then reloads the journal', async () => {

@@ -45,6 +45,7 @@ import { validateWithSchema } from '../../../shared/validation';
 import {
   buildJournal,
   JOURNAL_WINDOW_DAYS,
+  markTextUnread,
   pastWeekStart,
   quickTextLocation,
   resolveTaskPatientId,
@@ -339,6 +340,7 @@ async function markUnreadTexts(
   patients.forEach((patient) => {
     if (createSmsModel(patient.patientId, maps)?.hasUnreadMessages) patient.hasUnreadTexts = true;
   });
+  journalRows(journal).forEach((row) => row.patient?.hasUnreadTexts && row.items.forEach(markTextUnread));
 }
 
 /** Open board tasks owned by this person, and on a provider journal those on any of their visits. */
