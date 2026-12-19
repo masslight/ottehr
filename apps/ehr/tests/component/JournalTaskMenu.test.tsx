@@ -212,4 +212,12 @@ describe('The task menu a to-do opens', () => {
     await userEvent.click(item(await openMenu('Call about culture results'), 'Unassign'));
     await waitFor(() => expect(mocks.unassign).toHaveBeenCalledWith({ taskId: 't-mine' }));
   });
+
+  it('leaves completing out of the Free Form Note dialog', async () => {
+    await openRow();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form Note' })[0]);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Free Form Note')).toBeTruthy();
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  });
 });

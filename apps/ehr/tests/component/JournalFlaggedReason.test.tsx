@@ -13,6 +13,7 @@ const handlers: JournalActionHandlers = {
   onSelect: () => {},
   onStart: () => {},
   onText: () => {},
+  onNote: () => {},
 };
 const comingUp = (reasonForVisit: string): JournalRowData => {
   const visit: JournalVisit = {

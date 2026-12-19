@@ -1,5 +1,6 @@
 import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import DescriptionIcon from '@mui/icons-material/Description';
+import EditIcon from '@mui/icons-material/Edit';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PersonIcon from '@mui/icons-material/Person';
 import PlayCircleIcon from '@mui/icons-material/PlayCircle';
@@ -17,7 +18,7 @@ import {
   visitDetailsUrl,
 } from './journalHelpers';
 
-export type JournalActionKey = 'record' | 'progress' | 'details' | 'start' | 'join' | 'text';
+export type JournalActionKey = 'record' | 'progress' | 'details' | 'start' | 'join' | 'text' | 'note';
 
 export interface JournalAction {
   key: JournalActionKey;
@@ -38,6 +39,7 @@ export interface JournalAction {
 export interface JournalActionHandlers {
   onStart: (row: JournalRow) => void;
   onText: (row: JournalRow) => void;
+  onNote: (row: JournalRow) => void;
   onSelect: (key: string) => void;
   /** Set only when the signed-in user is looking at a colleague's journal. */
   onMakeMeProvider?: (visit: JournalVisit) => void;
@@ -48,9 +50,9 @@ export interface JournalActionHandlers {
 }
 
 /** Row icon order: the first three, a separator, then the rest. */
-export const ROW_ICON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'start', 'join', 'text'];
+export const ROW_ICON_ORDER: JournalActionKey[] = ['record', 'progress', 'details', 'start', 'join', 'text', 'note'];
 export const ROW_ICON_SEPARATOR_AFTER: JournalActionKey = 'details';
-export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['start', 'join', 'record', 'progress', 'details', 'text'];
+export const SIDE_BUTTON_ORDER: JournalActionKey[] = ['start', 'join', 'record', 'progress', 'details', 'text', 'note'];
 
 export const NOT_A_PROVIDER_REASON = 'Only a provider can take over a visit';
 export const ALREADY_PROVIDER_REASON = 'You are already the provider for this chart.';
@@ -127,13 +129,22 @@ export const buildJournalActions = (
       });
     }
   }
-  actions.push({
-    key: 'text',
-    label: 'Text',
-    tooltip: 'Text the patient',
-    icon: <ChatBubbleOutlineIcon />,
-    onClick: () => handlers.onText(row),
-    disabledReason: patient.phones.length ? undefined : 'No phone number on file',
-  });
+  actions.push(
+    {
+      key: 'text',
+      label: 'Text',
+      tooltip: 'Text the patient',
+      icon: <ChatBubbleOutlineIcon />,
+      onClick: () => handlers.onText(row),
+      disabledReason: patient.phones.length ? undefined : 'No phone number on file',
+    },
+    {
+      key: 'note',
+      label: 'Free Form Note',
+      tooltip: 'Add Free Form Note',
+      icon: <EditIcon />,
+      onClick: () => handlers.onNote(row),
+    }
+  );
   return actions;
 };

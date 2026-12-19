@@ -989,6 +989,30 @@ describe('taskToJournalItem wording', () => {
     expect(isTaskCompletable(boardTask({ id: 'dme', category: DME_TASK.category }))).toBe(false);
     expect(isTaskCompletable(boardTask({ id: 'ref', category: REFERRAL_TASK.category }))).toBe(false);
   });
+  it('uses "assigned" for an owned task and "created" otherwise, never "overdue"', () => {
+    const call = boardTask({
+      id: 'call',
+      category: MANUAL_TASK.category.patientFollowUp,
+      title: 'Call about culture results',
+      owner: owner(ME, '2026-11-07T14:00:00.000Z'),
+      authoredOn: '2026-11-07T09:00:00.000Z',
+    });
+    expect(taskToJournalItem(call, {})).toEqual(
+      expect.objectContaining({
+        kind: 'task',
+        label: 'Call about culture results',
+        when: 'assigned',
+        since: '2026-11-07T14:00:00.000Z',
+        isCallTask: true,
+        assigneeId: ME,
+      })
+    );
+    const unassigned = boardTask({ id: 'u', title: 'Unassigned', authoredOn: '2026-11-07T09:00:00.000Z' });
+    expect(taskToJournalItem(unassigned, {})).toEqual(
+      expect.objectContaining({ when: 'created', since: '2026-11-07T09:00:00.000Z', isCallTask: undefined })
+    );
+  });
+
   it('maps patient texts and unread portal messages to replies', () => {
     const text = boardTask({
       id: 'text',
@@ -1104,6 +1128,27 @@ describe('taskToJournalItem wording', () => {
     });
     expect(taskToJournalItem(dispense, {})).toEqual(
       expect.objectContaining({ kind: 'task', category: 'dme', orderId: 'dr-1' })
+    );
+  });
+
+  it('treats a completed-form review task (submit-paperwork) as a task, not a call', () => {
+    const form = boardTask({
+      id: 'form',
+      category: MANUAL_TASK.category.patientFollowUp,
+      title: 'Ava Doe completed Vanderbilt Parent Follow-up',
+      owner: owner(ME),
+      input: [{ type: { coding: [{ code: MANUAL_TASK.input.documentReferenceId }] }, valueString: 'doc-1' }],
+    });
+    expect(taskToJournalItem(form, { patientId: 'pat-ava' })).toEqual(
+      expect.objectContaining({
+        kind: 'task',
+        category: MANUAL_TASK.category.patientFollowUp,
+        documentReferenceId: 'doc-1',
+        isCallTask: undefined,
+        // Every task names its holder, for the task menu's Complete and assign items.
+        assigneeId: ME,
+        completable: true,
+      })
     );
   });
 
@@ -1262,6 +1307,21 @@ describe('buildJournal: OTR-3941 review answers', () => {
       })
     );
     expect(journal.comingUp[0].items.map((item) => item.id)).toEqual(['mine', 'theirs']);
+  });
+
+  it('gives a text task its assignee and keeps its title after it is marked unread (item 51)', () => {
+    const text = boardTask({
+      id: 'text',
+      category: PATIENT_REQUEST_TASK.category,
+      title: 'Text message from Robert Hill 11/03/2026',
+      code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
+      owner: owner(ME),
+    });
+    const item = taskToJournalItem(text, { patientId: 'pat-robert' });
+    markTextUnread(item);
+    expect(item).toEqual(
+      expect.objectContaining({ assigneeId: ME, title: 'Text message from Robert Hill 11/03/2026' })
+    );
   });
 });
 

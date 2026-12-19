@@ -51,7 +51,7 @@ describe('OTR-3941 review answers', () => {
         kind="provider"
         now={NOW}
         selected={false}
-        handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {} }}
+        handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {}, onNote: () => {} }}
         onSelect={() => {}}
         onOpenTask={() => {}}
       />
