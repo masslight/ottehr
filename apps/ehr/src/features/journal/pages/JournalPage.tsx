@@ -1,4 +1,4 @@
-import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/material';
+import { Box, Link, MenuItem, Paper, Select, Skeleton, TextField, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,8 +31,10 @@ import {
   JOURNAL_COLORS,
   JournalRowRef,
   journalTitle,
+  patientsSearchUrl,
   plural,
   reviewAndSignUrl,
+  rowMatchesSearch,
   rowRef,
   rowRole,
   summarizeItems,
@@ -128,6 +130,7 @@ export const JournalPage = (): ReactElement => {
 
   const { data, isLoading, dataUpdatedAt, refetch } = useProviderJournal(ownerId);
 
+  const [query, setQuery] = useState('');
   const [selectedKey, setSelectedKey] = useState<string>();
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
@@ -150,6 +153,7 @@ export const JournalPage = (): ReactElement => {
   // even one that returns the same journal, which React Query hands back as the same object.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const now = useMemo(() => DateTime.now(), [dataUpdatedAt]);
+  const q = query.trim().toLowerCase();
 
   const refs = useMemo(() => {
     if (!data) return undefined;
@@ -173,6 +177,7 @@ export const JournalPage = (): ReactElement => {
 
   const changeOwner = (id: string): void => {
     setPickedOwnerId(id);
+    setQuery('');
     setSelectedKey(undefined);
     setShowMore(false);
     setShowAllRecent(false);
@@ -307,102 +312,126 @@ export const JournalPage = (): ReactElement => {
       </Typography>
     );
   } else {
-    const { cu, td, rc, np } = refs;
+    const match = (list: JournalRowRef[]): JournalRowRef[] =>
+      q ? list.filter((r) => rowMatchesSearch(r.row, q)) : list;
+    const cu = match(refs.cu);
+    const td = match(refs.td);
+    const tdd = match(refs.tdd);
+    const rc = match(refs.rc);
+    const np = q ? refs.np.filter((r) => r.row.patient && rowMatchesSearch(r.row, q)) : refs.np;
+    const pa = match(refs.pa);
     const readyCount = cu.filter((r) => !r.row.lookahead).length;
+    const nothingMatches = q && !cu.length && !td.length && !tdd.length && !rc.length && !np.length && !pa.length;
 
     content = (
       <>
+        {nothingMatches && (
+          <Box sx={{ color: JOURNAL_COLORS.text2, fontSize: '13.5px', textAlign: 'center', padding: '28px 8px' }}>
+            No matches on this journal ·{' '}
+            <Link href={patientsSearchUrl(query)} target="_blank" rel="noopener" sx={{ fontWeight: 500 }}>
+              Search all patients
+            </Link>
+          </Box>
+        )}
         {cu.length > 0 && (
           <Section title="Coming Up" meta={`${plural(readyCount, 'patient')} ready`}>
             {cu.map(renderRow)}
           </Section>
         )}
-        <Section
-          title="Today"
-          sumbar={summarizeItems(
-            td.flatMap((r) => r.row.items),
-            `${plural(data.seenTodayCount, 'patient')} seen`
-          )}
-        >
-          {td.map(renderRow)}
-          {refs.tdd.length > 0 ? (
-            <>
-              {showMore && refs.tdd.map(renderRow)}
+        {(!q || td.length > 0 || tdd.length > 0) && (
+          <Section
+            title="Today"
+            sumbar={summarizeItems(
+              td.flatMap((r) => r.row.items),
+              `${plural(q ? td.length + tdd.length : data.seenTodayCount, 'patient')} seen`
+            )}
+          >
+            {td.map(renderRow)}
+            {q ? (
+              tdd.map(renderRow)
+            ) : refs.tdd.length > 0 ? (
+              <>
+                {showMore && refs.tdd.map(renderRow)}
+                <Box
+                  component="button"
+                  type="button"
+                  onClick={() => setShowMore(!showMore)}
+                  sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
+                >
+                  {showMore
+                    ? 'Show less'
+                    : `+ ${refs.tdd.length} ${refs.td.length ? 'more ' : ''}${
+                        refs.tdd.length === 1 ? 'patient' : 'patients'
+                      } seen today, nothing to do`}
+                </Box>
+              </>
+            ) : null}
+          </Section>
+        )}
+        {(!q || rc.length > 0) && (
+          <Section title="Recent" sumbar={summarizeItems(rc.flatMap((r) => r.row.items))}>
+            {(showAllRecent || q ? rc : rc.slice(0, RECENT_FIRST_ROWS)).map(renderRow)}
+            {!q && rc.length > RECENT_FIRST_ROWS && (
               <Box
                 component="button"
                 type="button"
-                onClick={() => setShowMore(!showMore)}
+                onClick={() => setShowAllRecent(!showAllRecent)}
                 sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
               >
-                {showMore
+                {showAllRecent
                   ? 'Show less'
-                  : `+ ${refs.tdd.length} ${refs.td.length ? 'more ' : ''}${
-                      refs.tdd.length === 1 ? 'patient' : 'patients'
-                    } seen today, nothing to do`}
+                  : `+ ${rc.length - RECENT_FIRST_ROWS} more ${
+                      rc.length - RECENT_FIRST_ROWS === 1 ? 'patient' : 'patients'
+                    } with to-dos`}
               </Box>
-            </>
-          ) : null}
-        </Section>
-        <Section title="Recent" sumbar={summarizeItems(rc.flatMap((r) => r.row.items))}>
-          {(showAllRecent ? rc : rc.slice(0, RECENT_FIRST_ROWS)).map(renderRow)}
-          {rc.length > RECENT_FIRST_ROWS && (
-            <Box
-              component="button"
-              type="button"
-              onClick={() => setShowAllRecent(!showAllRecent)}
-              sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
-            >
-              {showAllRecent
-                ? 'Show less'
-                : `+ ${rc.length - RECENT_FIRST_ROWS} more ${
-                    rc.length - RECENT_FIRST_ROWS === 1 ? 'patient' : 'patients'
-                  } with to-dos`}
-            </Box>
-          )}
-        </Section>
+            )}
+          </Section>
+        )}
         {np.length > 0 && <Section title="Not Tied to a Recent Visit">{np.map(renderRow)}</Section>}
-        {refs.pa.length > 0 && (
+        {refs.pa.length > 0 && (!q || pa.length > 0) && (
           <Section>
-            <Box
-              role="button"
-              tabIndex={0}
-              onClick={() => setShowPast(!showPast)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setShowPast(!showPast);
-                }
-              }}
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '14px',
-                border: `1px solid ${JOURNAL_COLORS.line}`,
-                borderRadius: '6px',
-                padding: '7px 12px',
-                margin: '4px 0 6px',
-                cursor: 'pointer',
-              }}
-            >
-              <Box component="b" sx={{ fontWeight: 600, fontSize: 15 }}>
-                {showPast ? '⌄' : '›'} Past
-              </Box>
-              <Box sx={{ ...META_SX, flex: 1 }}>
-                {plural(refs.pa.length, 'patient')} in the last 7 days, nothing left to do
-              </Box>
+            {!q && (
               <Box
+                role="button"
+                tabIndex={0}
+                onClick={() => setShowPast(!showPast)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setShowPast(!showPast);
+                  }
+                }}
                 sx={{
-                  color: 'primary.main',
-                  fontWeight: 500,
-                  fontSize: '13.5px',
-                  whiteSpace: 'nowrap',
-                  padding: '2px 4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '14px',
+                  border: `1px solid ${JOURNAL_COLORS.line}`,
+                  borderRadius: '6px',
+                  padding: '7px 12px',
+                  margin: '4px 0 6px',
+                  cursor: 'pointer',
                 }}
               >
-                {showPast ? 'Hide' : 'Show'}
+                <Box component="b" sx={{ fontWeight: 600, fontSize: 15 }}>
+                  {showPast ? '⌄' : '›'} Past
+                </Box>
+                <Box sx={{ ...META_SX, flex: 1 }}>
+                  {plural(refs.pa.length, 'patient')} in the last 7 days, nothing left to do
+                </Box>
+                <Box
+                  sx={{
+                    color: 'primary.main',
+                    fontWeight: 500,
+                    fontSize: '13.5px',
+                    whiteSpace: 'nowrap',
+                    padding: '2px 4px',
+                  }}
+                >
+                  {showPast ? 'Hide' : 'Show'}
+                </Box>
               </Box>
-            </Box>
-            {(showPast ? refs.pa : []).map(renderRow)}
+            )}
+            {(q ? pa : showPast ? refs.pa : []).map(renderRow)}
           </Section>
         )}
       </>
@@ -488,6 +517,15 @@ export const JournalPage = (): ReactElement => {
                     </MenuItem>
                   ))}
                 </Select>
+                <TextField
+                  size="small"
+                  type="search"
+                  placeholder="Search patients"
+                  inputProps={{ 'aria-label': 'Search patients' }}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  sx={{ width: 220, '& .MuiInputBase-root': { height: 36, fontSize: 14 } }}
+                />
               </Box>
               {owner && !isMe && (
                 <Box
