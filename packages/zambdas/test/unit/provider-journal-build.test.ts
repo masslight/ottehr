@@ -760,6 +760,70 @@ describe('buildJournal: task ownership and placement', () => {
     ]);
   });
 
+  it('places an owned task by visit, then patient row, then "Not Tied to a Recent Visit" with the patient name', () => {
+    const other = visit({
+      id: 'elsewhere',
+      patientId: 'pat-helen',
+      start: '2026-11-01T15:00:00.000Z',
+      appointmentStatus: 'fulfilled',
+      encounterStatus: 'finished',
+      attender: { id: OTHER },
+    });
+    const journal = buildJournal(
+      withVisits([myVisit()], {
+        patients: [patient('pat-robert', 'Robert', 'Hill'), patient('pat-helen', 'Helen', 'Park')],
+        relatedPersons: [userPhone('rp-helen', 'pat-helen', '+14105550122')],
+        taskEncounters: [other.encounter],
+        appointments: [visit(myVisit()).appointment, other.appointment],
+        tasks: [
+          boardTask({
+            id: 'fax',
+            category: FAX_TASK.category,
+            title: 'Review fax “Cardiology consult” for Helen Park',
+            encounterId: 'enc-elsewhere',
+            owner: owner(ME),
+            code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.reviewInboundFax }] },
+            input: [
+              { type: { coding: [{ code: FAX_TASK.input.receivedDate }] }, valueString: '2026-11-07T18:20:00.000Z' },
+              { type: { coding: [{ code: FAX_TASK.input.folderId }] }, valueString: 'folder-1' },
+            ],
+          }),
+          boardTask({
+            id: 'erx',
+            category: ERX_TASK.category,
+            title: 'Provider has notifications in DoseSpot',
+            owner: owner(ME),
+            authoredOn: '2026-11-06T13:00:00.000Z',
+          }),
+        ],
+      })
+    );
+    expect(journal.notTied).toHaveLength(2);
+    const [fax, erx] = journal.notTied;
+    expect(fax.patient).toEqual(
+      expect.objectContaining({
+        patientId: 'pat-helen',
+        name: 'Helen Park',
+        phones: [{ number: '+14105550122', recipientResourceUri: 'RelatedPerson/rp-helen' }],
+      })
+    );
+    expect(fax.items[0]).toEqual(
+      expect.objectContaining({
+        kind: 'fax',
+        label: 'Review fax “Cardiology consult” for Helen Park',
+        when: 'received',
+        since: '2026-11-07T18:20:00.000Z',
+        appointmentId: 'appt-elsewhere',
+        folderId: 'folder-1',
+        code: FAX_TASK.code.reviewInboundFax,
+      })
+    );
+    expect(erx.patient).toBeUndefined();
+    expect(erx.items[0]).toEqual(
+      expect.objectContaining({ kind: 'erx', label: 'Check eRX notifications', when: 'first notified' })
+    );
+  });
+
   it('gives each patient one "Not Tied to a Recent Visit" row; to-dos without a patient stay one row each', () => {
     const forHelen = (id: string, assignedAt: string): Task =>
       boardTask({

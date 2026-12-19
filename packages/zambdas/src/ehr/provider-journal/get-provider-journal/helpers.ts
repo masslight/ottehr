@@ -323,6 +323,15 @@ export function taskToJournalItem(
       faxFiled: isInboundFaxFiled(task) || undefined,
     };
   }
+  if (category === ERX_TASK.category) {
+    return {
+      ...base,
+      kind: 'erx',
+      label: 'Check eRX notifications',
+      when: 'first notified',
+      since: task.authoredOn ?? '',
+    };
+  }
   // submit-paperwork files a completed practice form as a Patient Follow-up task with the form's PDF: not a call.
   const documentReferenceId = getTaskInputValue(task, MANUAL_TASK.input.documentReferenceId);
   const isCallTask = category === MANUAL_TASK.category.patientFollowUp && !documentReferenceId;

@@ -23,7 +23,14 @@ export interface CompleteJournalTaskOutput {
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
-export type JournalItemKind = 'unsigned-note' | 'external-lab' | 'radiology' | 'patient-request' | 'fax' | 'task';
+export type JournalItemKind =
+  | 'unsigned-note'
+  | 'external-lab'
+  | 'radiology'
+  | 'patient-request'
+  | 'fax'
+  | 'erx'
+  | 'task';
 
 /** What the age counts from: "Review CBC, resulted 2d 5h ago". */
 export type JournalItemWhen =
@@ -36,7 +43,8 @@ export type JournalItemWhen =
   | 'read'
   | 'received'
   | 'assigned'
-  | 'created';
+  | 'created'
+  | 'first notified';
 
 export interface JournalItem {
   /** Task id, or `note:<encounterId>` for an unsigned note. */
