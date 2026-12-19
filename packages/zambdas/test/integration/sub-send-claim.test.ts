@@ -31,6 +31,7 @@ vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => ({
 vi.mock('../../src/shared/candid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shared/candid')>()),
   createEncounterFromAppointment: candid.createEncounterFromAppointment,
+  shouldUseCandid: () => true,
 }));
 
 const deleteTaggedResources = async (

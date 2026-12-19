@@ -29,6 +29,11 @@ vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => ({
   getCandidInventoryPages: candid.getCandidInventoryPages,
 }));
 
+vi.mock('../../src/shared/candid', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shared/candid')>()),
+  shouldUseCandid: () => true,
+}));
+
 describe('create-invoices-tasks', () => {
   let oystehr: Oystehr;
   let token: string;

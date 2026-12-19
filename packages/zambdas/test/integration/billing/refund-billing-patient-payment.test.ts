@@ -41,7 +41,7 @@ vi.mock('../../../src/shared/stripeIntegration', async (importOriginal) => {
 
 vi.mock('../../../src/shared/candid', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/shared/candid')>();
-  return { ...actual, syncCandidPatientRefunds };
+  return { ...actual, syncCandidPatientRefunds, shouldUseCandid: () => true };
 });
 
 vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => {

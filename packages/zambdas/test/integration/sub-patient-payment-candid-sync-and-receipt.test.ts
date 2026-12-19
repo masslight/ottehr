@@ -39,6 +39,7 @@ vi.mock('utils/lib/helpers/candidApi', async (importOriginal) => ({
 vi.mock('../../src/shared/candid', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/shared/candid')>()),
   performCandidPreEncounterSync: external.performCandidPreEncounterSync,
+  shouldUseCandid: () => true,
 }));
 
 vi.mock('../../src/shared/stripeIntegration', async (importOriginal) => ({
