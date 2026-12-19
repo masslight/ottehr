@@ -7,12 +7,13 @@ import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/mis
 import { useApiClients } from 'src/hooks/useAppClients';
 import PageContainer from 'src/layout/PageContainer';
 import { JournalItem, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
+import { SupportChatModal } from '../../support-chat/components/SupportChatModal';
 import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
 import { NOTE_CREATED_PREVIEW_LENGTH } from '../../tasks/pages/Tasks';
 import { JournalDot } from '../components/JournalDot';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
-import { JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
+import { journalItemTask, JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
 import { buildJournalActions } from '../helpers/journalActions';
 import {
   inProgressLabel,
@@ -119,6 +120,8 @@ export const JournalPage = (): ReactElement => {
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  /** A Support Chat request: the Tasks page's Support Chat dialog, or its "Complete the request" dialog. */
+  const [supportChat, setSupportChat] = useState<{ item: JournalItem; completing: boolean }>();
   const [notesTaskId, setNotesTaskId] = useState<string>();
   /** The task menu a to-do opened, with the row it's on. */
   const [taskMenu, setTaskMenu] = useState<JournalTaskMenuTarget & { row: JournalRowData }>();
@@ -166,7 +169,7 @@ export const JournalPage = (): ReactElement => {
       await completeJournalTask(oystehrZambda, { taskId: item.taskId });
     } catch (error) {
       console.error(error);
-      enqueueSnackbar(`Couldn't complete '${item.label}'. Please try again.`, { variant: 'error' });
+      enqueueSnackbar(`Couldn't complete '${item.title ?? item.label}'. Please try again.`, { variant: 'error' });
     }
     // Also on failure: a refused Complete means the row is stale.
     await refetch();
@@ -436,6 +439,7 @@ export const JournalPage = (): ReactElement => {
             target={taskMenu}
             onDone={closeTaskMenu}
             onNotes={setNotesTaskId}
+            onSupportChat={(item, completing) => setSupportChat({ item, completing })}
             onComplete={completeTask}
             onChanged={() => void refetch()}
           />
@@ -450,6 +454,16 @@ export const JournalPage = (): ReactElement => {
               const preview =
                 text.length > NOTE_CREATED_PREVIEW_LENGTH ? `${text.slice(0, NOTE_CREATED_PREVIEW_LENGTH)}…` : text;
               enqueueSnackbar(`Note created: ${preview}`, { variant: 'success' });
+            }}
+          />
+        )}
+        {supportChat?.item.taskId && (
+          <SupportChatModal
+            task={journalItemTask(supportChat.item)}
+            isCompleting={supportChat.completing}
+            onClose={() => {
+              setSupportChat(undefined);
+              void refetch();
             }}
           />
         )}

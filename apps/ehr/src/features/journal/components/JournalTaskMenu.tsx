@@ -6,6 +6,7 @@ import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useEffect, useState } from 'react';
 import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
+import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import { useAssignTask, useUnassignTask } from 'src/features/visits/in-person/hooks/useTasks';
 import useEvolveUser from 'src/hooks/useEvolveUser';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
@@ -14,17 +15,22 @@ import { FAX_TASK, Task } from 'utils/lib/types/data/tasks/types';
 import { AssignTaskDialog } from '../../tasks/components/AssignTaskDialog';
 import { taskMenuAction } from '../helpers/journalHelpers';
 
-/** The fields of the Tasks page's task that its Assign task dialog reads. */
+/** The fields of the Tasks page's task that its dialogs (Assign task, Support Chat) read. */
 export const journalItemTask = (item: JournalItem): Task => ({
   id: item.taskId ?? '',
   category: item.category ?? '',
   createdDate: item.since,
-  title: item.label,
+  title: item.title ?? item.label,
   subtitle: '',
   status: item.assigneeId ? 'in-progress' : 'ready',
   completable: !!item.completable,
   assignee: item.assigneeId ? { id: item.assigneeId, name: item.assigneeName ?? '', date: '' } : undefined,
+  chat: { hasUnread: !!item.unread },
 });
+
+/** A Support Chat request (texts are their own kind): Complete and its chat go through the Support Chat dialog. */
+export const isSupportChatRequest = (item: JournalItem): boolean =>
+  FEATURE_FLAGS.SUPPORT_CHAT_ENABLED && item.kind === 'patient-request';
 
 export interface JournalTaskMenuTarget {
   item: JournalItem;
@@ -36,6 +42,8 @@ interface Props {
   /** The menu and any dialog it opened are closed. */
   onDone: () => void;
   onNotes: (taskId: string) => void;
+  /** Support Chat requests: the Tasks page's Support Chat dialog, or its "Complete the request" dialog. */
+  onSupportChat: (item: JournalItem, completing: boolean) => void;
   onComplete: (item: JournalItem) => Promise<void>;
   /** Reloads the journal after an assign. */
   onChanged: () => void;
@@ -45,7 +53,14 @@ interface Props {
  * The menu a task's to-do opens: what the Tasks page offers for that task, in one place. Its button, Internal notes,
  * Complete (assignee or unassigned, as Assign me + Complete) and the ⋮ menu's assign items.
  */
-export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged }: Props): ReactElement => {
+export const JournalTaskMenu = ({
+  target,
+  onDone,
+  onNotes,
+  onSupportChat,
+  onComplete,
+  onChanged,
+}: Props): ReactElement => {
   const { item, anchor } = target;
   const currentUser = useEvolveUser();
   const myId = getIdFromReference(currentUser?.profile);
@@ -62,6 +77,7 @@ export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged
   }, [menuOpen, assigning, confirmFax, onDone]);
 
   const action = taskMenuAction(item);
+  const supportChat = isSupportChatRequest(item);
   const heldByOther = !!item.assigneeId && item.assigneeId !== myId;
   const holder = item.assigneeName || 'someone else';
   const unfiledFax = item.kind === 'fax' && item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled;
@@ -94,6 +110,21 @@ export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged
     <MenuItem
       disabled={heldByOther}
       onClick={() => {
+        if (supportChat) {
+          // The Tasks page completes a request in its "Complete the request" dialog; an unassigned one is mine first.
+          onClose();
+          void (async () => {
+            try {
+              if (!item.assigneeId) await assignMe();
+              onSupportChat(item, true);
+            } catch (error) {
+              console.error(error);
+              enqueueSnackbar('An error occurred. Please try again.', { variant: 'error' });
+              onChanged();
+            }
+          })();
+          return;
+        }
         onClose();
         if (unfiledFax) setConfirmFax(true);
         else void complete();
@@ -113,12 +144,22 @@ export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged
         slotProps={{ paper: { sx: { minWidth: 240, maxWidth: 340 } } }}
       >
         <Box sx={{ px: 2, pt: 0.5, pb: 1 }}>
-          <Box sx={{ fontWeight: 500, fontSize: '14px', lineHeight: 1.35 }}>{item.label}</Box>
+          <Box sx={{ fontWeight: 500, fontSize: '14px', lineHeight: 1.35 }}>{item.title ?? item.label}</Box>
           <Box sx={{ color: 'text.secondary', fontSize: '13px' }}>
             {item.assigneeId ? `Assigned to ${item.assigneeName || 'someone'}` : 'Unassigned'}
           </Box>
         </Box>
         <Divider />
+        {supportChat && (
+          <MenuItem
+            onClick={() => {
+              onClose();
+              onSupportChat(item, false);
+            }}
+          >
+            <ListItemText primary="Support Chat" />
+          </MenuItem>
+        )}
         {action?.href && (
           <MenuItem component="a" href={action.href} target="_blank" rel="noopener" onClick={onClose}>
             <ListItemText primary={action.label} />
