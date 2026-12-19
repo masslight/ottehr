@@ -52,6 +52,7 @@ npm run intake:build      # Build intake only
 
 ```bash
 npm run lint              # Lint all packages
+npm run lint:config       # Lint config/ JSON specs (zambda access, role zambda grants)
 npm run lint:fix          # Auto-fix lint issues
 npm run ehr:lint          # Lint EHR and its dependencies
 ```
@@ -153,6 +154,8 @@ ESLint rejects re-exports; `npm run lint:barrels` is the full check (it also cat
 ### IaC & Config
 
 Static Oystehr resource definitions live in `config/oystehr/` as JSON files validated by schema versions defined in `packages/spec/`. The `deploy/` directory contains Terraform scripts that consume these configs to provision environments. Schema version `2025-09-25` is current.
+
+Every `http_auth` zambda in a `zambdas.json` declares who may invoke it: `"access": { "minimumEhrRole": "staff" }` (the least-privileged of `staff`, `clinician`, `provider`, `administrator` that needs it; each role also gets what the roles before it get), `"patient": true` for the patient portal, `"billingAdmin": true` for the billing app, a combination, or `{ "m2mOnly": true }` when no user invokes it. Roles never list zambdas: each role's `zambdaAccess` in `roles.json` and the zambdas' `access` generate its `Zambda:InvokeFunction` grants (`packages/spec/src/zambda-access.ts`). `npm run lint:config` checks both (`ottehr/zambda-access`, `ottehr/role-zambda-grants`). The local zambda server does not enforce access policies, so pick the role from who calls the zambda, not from whether it works locally.
 
 Canonical FHIR resources (referenced by URL + version) must be versioned using `npm run bump-canonical-version` before modification—never edit them in-place.
 

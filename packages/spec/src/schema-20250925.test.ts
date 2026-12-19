@@ -32,7 +32,7 @@ describe('Schema20250925', () => {
         path: 'base/zambdas.json',
         spec: {
           'schema-version': '2025-09-25',
-          zambdas: { 'BASE-ZAMBDA': { name: 'base', type: 'http_auth' } },
+          zambdas: { 'BASE-ZAMBDA': { name: 'base', type: 'http_auth', access: { minimumEhrRole: 'staff' } } },
         },
       };
       const envSpec = {
@@ -173,6 +173,7 @@ describe('Schema20250925 generate()', () => {
             'MY-ZAMBDA': {
               name: 'my-zambda',
               type: 'http_auth',
+              access: { minimumEhrRole: 'staff' },
               runtime: 'nodejs26.x',
               memorySize: 512,
               timeout: 30,
@@ -189,6 +190,122 @@ describe('Schema20250925 generate()', () => {
       const outputs = JSON.parse(outputsContent);
 
       expect(outputs.output.zambda_secrets_for_local_server).toBeUndefined();
+    });
+  });
+
+  describe('roles', () => {
+    const zambda = (name: string, access: object | undefined, type = 'http_auth'): object => ({
+      name,
+      type,
+      access,
+      runtime: 'nodejs26.x',
+      zip: `${name}.zip`,
+    });
+    const readRoles = async (): Promise<Record<string, any>> =>
+      JSON.parse(await fs.readFile(path.join(tmpDir, 'roles.tf.json'), 'utf8')).resource.oystehr_role;
+
+    it('appends the zambdas a role may invoke to its access policy', async () => {
+      const spec = {
+        path: 'spec.json',
+        spec: {
+          'schema-version': '2025-09-25',
+          zambdas: {
+            CHART: zambda('chart', { minimumEhrRole: 'clinician' }),
+            BOOK: zambda('book', { minimumEhrRole: 'staff', patient: true }),
+            ADMIN: zambda('admin', { minimumEhrRole: 'administrator' }),
+            INTERNAL: zambda('internal', { m2mOnly: true }),
+            NIGHTLY: zambda('nightly', undefined, 'cron'),
+          },
+          roles: {
+            STAFF: {
+              name: 'Staff',
+              zambdaAccess: 'staff',
+              accessPolicy: [{ resource: ['FHIR:Patient'], action: ['FHIR:Read'], effect: 'Allow' }],
+            },
+            CLINICIAN: { name: 'Clinician', zambdaAccess: 'clinician', accessPolicy: [] },
+            PATIENT: { name: 'Patient', zambdaAccess: 'patient', accessPolicy: [] },
+            INACTIVE: { name: 'Inactive', accessPolicy: [{ resource: ['*'], action: ['*'], effect: 'Deny' }] },
+          },
+        },
+      };
+
+      await new Schema20250925([spec], {}, tmpDir, '/zambdas').generate();
+      const roles = await readRoles();
+
+      expect(roles.STAFF.access_policy.rule).toEqual([
+        { resource: ['FHIR:Patient'], action: ['FHIR:Read'], effect: 'Allow' },
+        { resource: ['Zambda:Function:book'], action: ['Zambda:InvokeFunction'], effect: 'Allow' },
+      ]);
+      expect(roles.CLINICIAN.access_policy.rule).toEqual([
+        {
+          resource: ['Zambda:Function:book', 'Zambda:Function:chart'],
+          action: ['Zambda:InvokeFunction'],
+          effect: 'Allow',
+        },
+      ]);
+      expect(roles.PATIENT.access_policy.rule).toEqual([
+        { resource: ['Zambda:Function:book'], action: ['Zambda:InvokeFunction'], effect: 'Allow' },
+      ]);
+      // A role that declares no zambdaAccess is generated exactly as written.
+      expect(roles.INACTIVE.access_policy.rule).toEqual([{ resource: ['*'], action: ['*'], effect: 'Deny' }]);
+      expect(roles.STAFF.zambdaAccess).toBeUndefined();
+    });
+
+    it('grants zambdas deployed by another set of spec files', async () => {
+      const spec = {
+        path: 'roles.json',
+        spec: {
+          'schema-version': '2025-09-25',
+          roles: {
+            ADMINISTRATOR: { name: 'Administrator', zambdaAccess: 'administrator', accessPolicy: [] },
+            BILLING_ADMIN: { name: 'BillingAdmin', zambdaAccess: 'billingAdmin', accessPolicy: [] },
+            STAFF: { name: 'Staff', zambdaAccess: 'staff', accessPolicy: [] },
+          },
+        },
+      };
+      const externalZambdas = [
+        zambda('search-claims', { minimumEhrRole: 'administrator', billingAdmin: true }),
+        zambda('issue-number', { m2mOnly: true }),
+      ];
+
+      await new Schema20250925([spec], {}, tmpDir, '/zambdas', { externalZambdas }).generate();
+      const roles = await readRoles();
+
+      const statement = {
+        resource: ['Zambda:Function:search-claims'],
+        action: ['Zambda:InvokeFunction'],
+        effect: 'Allow',
+      };
+      expect(roles.ADMINISTRATOR.access_policy.rule).toEqual([statement]);
+      expect(roles.BILLING_ADMIN.access_policy.rule).toEqual([statement]);
+      expect(roles.STAFF.access_policy.rule).toEqual([]);
+    });
+
+    it('refuses an http_auth zambda that does not say who may invoke it', () => {
+      const spec = {
+        path: 'zambdas.json',
+        spec: { 'schema-version': '2025-09-25', zambdas: { FORGOTTEN: zambda('forgotten', undefined) } },
+      };
+      expect(() => new Schema20250925([spec], {}, tmpDir, '/zambdas')).toThrow('zambda "FORGOTTEN" has no "access"');
+    });
+
+    it('refuses a role that keeps its own zambda list next to zambdaAccess', () => {
+      const spec = {
+        path: 'roles.json',
+        spec: {
+          'schema-version': '2025-09-25',
+          roles: {
+            STAFF: {
+              name: 'Staff',
+              zambdaAccess: 'staff',
+              accessPolicy: [{ resource: ['Zambda:Function:*'], action: ['Zambda:InvokeFunction'], effect: 'Allow' }],
+            },
+          },
+        },
+      };
+      expect(() => new Schema20250925([spec], {}, tmpDir, '/zambdas')).toThrow(
+        'role "STAFF" declares "zambdaAccess" and also lists Zambda:Function:*'
+      );
     });
   });
 
@@ -420,6 +537,77 @@ describe('Schema20250925 generate()', () => {
     it('loads all config dirs together without duplicate resource keys', async () => {
       const specs = (await Promise.all(CONFIG_DIRS.map(readSpecFiles))).flat();
       expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
+    });
+
+    describe('zambda access', () => {
+      const INVOKE = 'Zambda:InvokeFunction';
+
+      async function generateRoles(): Promise<Record<string, { access_policy: { rule: any[] } }>> {
+        const specs = (await Promise.all(CONFIG_DIRS.map(readSpecFiles))).flat();
+        const billingZambdas = (await readSpecFiles('config/billing-app-core')).flatMap(({ spec }) =>
+          Object.values<any>(spec.zambdas ?? {})
+        );
+        const schema = new Schema20250925(specs, { ENVIRONMENT: 'local' }, tmpDir, '/zambdas', {
+          externalZambdas: billingZambdas,
+        });
+        await schema.generate();
+        return JSON.parse(await fs.readFile(path.join(tmpDir, 'roles.tf.json'), 'utf8')).resource.oystehr_role;
+      }
+
+      const invokable = (role: { access_policy: { rule: any[] } }): string[] =>
+        role.access_policy.rule
+          .filter((rule) => [rule.action].flat().includes(INVOKE) && rule.effect === 'Allow')
+          .flatMap((rule) => [rule.resource].flat())
+          .map((resource: string) => resource.replace('Zambda:Function:', ''));
+
+      it('declares valid access on the billing app zambdas too', async () => {
+        const specs = await readSpecFiles('config/billing-app-core');
+        expect(() => new Schema20250925(specs, {}, tmpDir, '/zambdas')).not.toThrow();
+      });
+
+      it('grants no role every zambda', async () => {
+        const roles = await generateRoles();
+        const wildcards = Object.entries(roles).filter(([, role]) =>
+          invokable(role).some((name) => name.includes('*'))
+        );
+        expect(wildcards.map(([key]) => key)).toEqual([]);
+      });
+
+      it('gives each EHR role everything the role before it may invoke, and more', async () => {
+        const roles = await generateRoles();
+        const ladder = ['STAFF', 'CLINICIAN', 'PROVIDER', 'ADMINISTRATOR'].map((key) => new Set(invokable(roles[key])));
+        for (let i = 1; i < ladder.length; i++) {
+          expect([...ladder[i - 1]].filter((name) => !ladder[i].has(name))).toEqual([]);
+          expect(ladder[i].size).toBeGreaterThan(ladder[i - 1].size);
+        }
+      });
+
+      it('grants only zambdas that exist, each to at least one role unless it is m2mOnly', async () => {
+        const roles = await generateRoles();
+        const zambdas = [
+          ...(await readSpecFiles('config/oystehr-core')),
+          ...(await readSpecFiles('config/billing-app-core')),
+        ].flatMap(({ spec }) => Object.values<any>(spec.zambdas ?? {}));
+        const granted = new Set(Object.values(roles).flatMap(invokable));
+
+        const names = new Set(zambdas.map((zambda) => zambda.name));
+        expect([...granted].filter((name) => !names.has(name))).toEqual([]);
+
+        const nobodyCanInvoke = zambdas
+          .filter((zambda) => zambda.type === 'http_auth' && !zambda.access?.m2mOnly && !granted.has(zambda.name))
+          .map((zambda) => zambda.name);
+        expect(nobodyCanInvoke).toEqual([]);
+        const m2mOnlyButGranted = zambdas.filter((zambda) => zambda.access?.m2mOnly && granted.has(zambda.name));
+        expect(m2mOnlyButGranted.map((zambda) => zambda.name)).toEqual([]);
+      });
+
+      it('keeps patients to the patient portal zambdas', async () => {
+        const roles = await generateRoles();
+        const patient = invokable(roles.PATIENT);
+        expect(patient).toContain('create-appointment');
+        expect(patient).not.toContain('get-appointments');
+        expect(patient).not.toContain('create-user');
+      });
     });
 
     it('suffixes every archived canonical resource key with a version', async () => {

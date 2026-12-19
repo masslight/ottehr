@@ -14,6 +14,21 @@ Resources the application itself needs (apps, roles, M2M clients, zambdas and so
 
 For example, to turn on MFA for the EHR application in `staging` only, copy the `OTTEHR_EHR` app from `oystehr-core/apps.json` into `oystehr/env/staging/apps.json` and add `"mfaEnabled": true`.
 
+## Who may invoke a zambda
+
+Roles do not list zambdas. Every `http_auth` zambda in a `zambdas.json` declares its `access`, and each role's `Zambda:InvokeFunction` grants are generated from that:
+
+```json
+"GET-APPOINTMENTS": {
+  "name": "get-appointments",
+  "type": "http_auth",
+  "access": { "minimumEhrRole": "staff" },
+```
+
+`minimumEhrRole` is the least-privileged EHR role that needs the zambda (`staff`, `clinician`, `provider` or `administrator`; each role also gets everything the roles before it get). Use `"patient": true` for zambdas the patient portal calls, `"billingAdmin": true` for the billing app, any combination of the three, or `{ "m2mOnly": true }` when no user should invoke it. `npm run lint:config` fails on a zambda that leaves it out. The full rules are in [the Schema package](/packages/spec/README.md#zambda-access).
+
+The local zambda server does not check access policies, so a wrong `access` only shows up in a deployed environment: a user below the minimum role gets a 403 from Oystehr.
+
 ## Canonical FHIR Resources
 
 Canonical FHIR resources are referenced by an `url` and `version` instead of a UUID. As a result, you cannot update them in-place without potentially breaking whatever is referencing them. However, they can be deleted and recreated without fixing references.

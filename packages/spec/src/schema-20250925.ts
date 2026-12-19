@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { escapeTerraformTemplateSyntax } from './escape-terraform';
 import { Schema, SpecFile, withConfigLocals } from './schema';
+import { assertRoleZambdaAccess, assertZambdaAccess, ZambdaAccessSpec, zambdaInvokeStatement } from './zambda-access';
 
 export const VAR_REGEX = /#\{var\/([^}]+)\}/g;
 export const REF_REGEX = /#\{ref\/([^}/]+)\/([^}/]+)\/([^}]+)\}/g;
@@ -20,18 +21,34 @@ export type Spec20250925 = {
   zambdas: { [key: string]: any };
 };
 
+export type Schema20250925Options = {
+  /**
+   * Zambdas deployed by another set of spec files (the billing app's, when generating the core
+   * resources). They are not generated here, but the roles defined here may be granted them.
+   */
+  externalZambdas?: ZambdaAccessSpec[];
+};
+
 export class Schema20250925 implements Schema<Spec20250925> {
   private specFiles: SpecFile[];
   private vars: { [key: string]: any };
   private outputPath: string;
   private zambdasDirPath: string;
+  private externalZambdas: ZambdaAccessSpec[];
   public resources: Spec20250925;
 
-  constructor(specFiles: SpecFile[], vars: { [key: string]: any }, outputPath: string, zambdasDirPath: string) {
+  constructor(
+    specFiles: SpecFile[],
+    vars: { [key: string]: any },
+    outputPath: string,
+    zambdasDirPath: string,
+    options: Schema20250925Options = {}
+  ) {
     this.specFiles = specFiles;
     this.vars = vars;
     this.outputPath = outputPath;
     this.zambdasDirPath = zambdasDirPath;
+    this.externalZambdas = options.externalZambdas ?? [];
     this.resources = {
       project: {},
       apps: {},
@@ -59,6 +76,9 @@ export class Schema20250925 implements Schema<Spec20250925> {
       this.resources.secrets = { ...this.resources.secrets, ...(spec.secrets as object) };
       this.resources.zambdas = { ...this.resources.zambdas, ...(spec.zambdas as object) };
     }
+    // Checked once everything is merged, so the error names every offender rather than the first file's.
+    assertZambdaAccess(this.resources.zambdas);
+    assertRoleZambdaAccess(this.resources.roles);
   }
 
   getSchemaVersion(): string {
@@ -320,12 +340,17 @@ export class Schema20250925 implements Schema<Spec20250925> {
     const roleResources: { resource: { oystehr_role: { [key: string]: any } } } = {
       resource: { oystehr_role: {} },
     };
+    // A role that declares `zambdaAccess` is granted the zambdas whose `access` admits it, by name, so
+    // the grant covers the billing app's zambdas too without a reference into their module.
+    const invokableZambdas: ZambdaAccessSpec[] = [...Object.values(this.resources.zambdas), ...this.externalZambdas];
     for (const [roleName, role] of Object.entries(this.resources.roles)) {
+      const zambdaStatement = role.zambdaAccess ? zambdaInvokeStatement(role.zambdaAccess, invokableZambdas) : null;
+      const accessPolicy = [...(role.accessPolicy ?? []), ...(zambdaStatement ? [zambdaStatement] : [])];
       roleResources.resource.oystehr_role[roleName] = {
         name: this.getValue(role.name, this.resources),
         description: this.getValue(role.description, this.resources),
         access_policy: {
-          rule: JSON.parse(this.getValue(JSON.stringify(role.accessPolicy), this.resources)),
+          rule: JSON.parse(this.getValue(JSON.stringify(accessPolicy), this.resources)),
         },
       };
     }

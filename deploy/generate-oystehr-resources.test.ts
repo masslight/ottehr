@@ -28,6 +28,7 @@ import {
 interface ZambdaSpec {
   name: string;
   type: 'http_auth' | 'http_open' | 'cron' | 'subscription';
+  access?: { minimumEhrRole?: string; patient?: true; billingAdmin?: true; m2mOnly?: true };
   runtime: string;
   src: string;
   zip: string;
@@ -127,6 +128,7 @@ describe('generate-oystehr-resources', () => {
             'BASE-ZAMBDA': {
               name: 'base',
               type: 'http_auth',
+              access: { minimumEhrRole: 'staff' },
               runtime: 'nodejs26.x',
               src: 'src/test/index',
               zip: '.dist/zips/base.zip',
@@ -190,6 +192,7 @@ describe('generate-oystehr-resources', () => {
             'BASE-ZAMBDA': {
               name: 'base',
               type: 'http_auth',
+              access: { minimumEhrRole: 'staff' },
               runtime: 'nodejs26.x',
               src: 'src/test/index',
               zip: '.dist/zips/base.zip',
@@ -603,6 +606,102 @@ describe('generate-oystehr-resources', () => {
         expect(secret.name).toBe(key);
         expect(typeof secret.value).toBe('string');
         expect(JSON.parse(secret.value)).toEqual(entries);
+      });
+    });
+
+    describe('billing app zambda access', () => {
+      const zambda = (name: string, access: ZambdaSpec['access']): ZambdaSpec => ({
+        name,
+        type: 'http_auth',
+        access,
+        runtime: 'nodejs26.x',
+        src: `src/${name}/index`,
+        zip: `./.dist/zips/${name}.zip`,
+      });
+      const role = (name: string, zambdaAccess: string): object => ({ name, zambdaAccess, accessPolicy: [] });
+      const files: Record<string, Record<string, SpecFile>> = {
+        '/config/oystehr-core': {
+          'roles.json': {
+            'schema-version': '2025-09-25',
+            roles: {
+              STAFF: role('Staff', 'staff'),
+              ADMINISTRATOR: role('Administrator', 'administrator'),
+              BILLING_ADMIN: role('BillingAdmin', 'billingAdmin'),
+            },
+          },
+          'zambdas.json': {
+            'schema-version': '2025-09-25',
+            zambdas: { 'GET-APPOINTMENTS': zambda('get-appointments', { minimumEhrRole: 'staff' }) },
+          },
+        },
+        '/config/billing-app-core': {
+          'zambdas.json': {
+            'schema-version': '2025-09-25',
+            zambdas: {
+              'SEARCH-BILLING-CLAIMS': zambda('search-billing-claims', {
+                minimumEhrRole: 'administrator',
+                billingAdmin: true,
+              }),
+              'ISSUE-BILLING-INVOICE-NUMBER': zambda('issue-billing-invoice-number', { m2mOnly: true }),
+            },
+          },
+        },
+      };
+      const setupMocks = (): void => {
+        mockFsForSuccess();
+        vi.mocked(fs.readdir).mockImplementation(
+          async (dirPath) =>
+            Object.keys(files[String(dirPath)] ?? {}).map((name) => createMockDirent(name, true)) as never
+        );
+        vi.mocked(fs.stat).mockRejectedValue(createEnoentError());
+        vi.mocked(fs.readFile).mockImplementation(async (filePath) => {
+          const pathStr = String(filePath);
+          if (pathStr.includes('.env/')) return '{}';
+          const dir = Object.keys(files).find((candidate) => pathStr.startsWith(`${candidate}/`));
+          const spec = dir && files[dir][pathStr.slice(dir.length + 1)];
+          if (!spec) throw new Error(`Unexpected file: ${pathStr}`);
+          return JSON.stringify(spec);
+        });
+      };
+      const generatedRoles = (): Record<string, { access_policy: { rule: { resource: string[] }[] } }> => {
+        const call = vi.mocked(fs.writeFile).mock.calls.find((args) => String(args[0]) === '/output/roles.tf.json');
+        expect(call).toBeDefined();
+        return JSON.parse(String(call![1])).resource.oystehr_role;
+      };
+      const invokable = (generated: { access_policy: { rule: { resource: string[] }[] } }): string[] =>
+        generated.access_policy.rule.flatMap((rule) => rule.resource);
+
+      it('grants the core roles the billing app zambdas, which are generated separately', async () => {
+        setupMocks();
+
+        await generateOystehrResources(createTestArgs());
+
+        const roles = generatedRoles();
+        expect(invokable(roles.STAFF)).toEqual(['Zambda:Function:get-appointments']);
+        expect(invokable(roles.ADMINISTRATOR)).toEqual([
+          'Zambda:Function:get-appointments',
+          'Zambda:Function:search-billing-claims',
+        ]);
+        expect(invokable(roles.BILLING_ADMIN)).toEqual(['Zambda:Function:search-billing-claims']);
+      });
+
+      it('refuses a billing app zambda that does not say who may invoke it', async () => {
+        setupMocks();
+        const billing = files['/config/billing-app-core']['zambdas.json'];
+        const forgotten = {
+          ...billing,
+          zambdas: { ...billing.zambdas, 'NEW-BILLING-THING': zambda('new-billing-thing', undefined) },
+        };
+        vi.mocked(fs.readFile).mockImplementation(async (filePath) => {
+          const pathStr = String(filePath);
+          if (pathStr.includes('.env/')) return '{}';
+          if (pathStr.startsWith('/config/billing-app-core/')) return JSON.stringify(forgotten);
+          return JSON.stringify(files['/config/oystehr-core'][pathStr.split('/').pop()!]);
+        });
+
+        await expect(generateOystehrResources(createTestArgs())).rejects.toThrow(
+          'zambda "NEW-BILLING-THING" has no "access"'
+        );
       });
     });
 

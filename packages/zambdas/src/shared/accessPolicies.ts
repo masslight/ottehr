@@ -1,5 +1,9 @@
 import { AccessPolicy } from 'utils/lib/types/api/user.types';
 
+// These policies grant no zambdas. Which zambdas a role may invoke is generated at deploy time from each
+// zambda's "access" in the zambdas spec (packages/spec/src/zambda-access.ts), so there is no list to keep
+// here, and never a `Zambda:Function:*`: updateUserRoles carries a deployed role's zambda grants over.
+
 export const ADMINISTRATOR_RULES: AccessPolicy = {
   rule: [
     {
@@ -42,11 +46,6 @@ export const ADMINISTRATOR_RULES: AccessPolicy = {
       action: ['Z3:GetObject'],
       effect: 'Allow',
       resource: ['Z3:*'],
-    },
-    {
-      action: ['Zambda:InvokeFunction'],
-      effect: 'Allow',
-      resource: ['Zambda:Function:*'],
     },
     // Needed to create new schedules
     {
@@ -142,11 +141,6 @@ export const MANAGER_RULES: AccessPolicy = {
       effect: 'Allow',
       resource: ['Z3:*'],
     },
-    {
-      action: ['Zambda:InvokeFunction'],
-      effect: 'Allow',
-      resource: ['Zambda:Function:*'],
-    },
     // Needed for Evolve user to get their own fhir profile. this is overbroad and should be restricted when/if zap adds some sort of SELF token
     {
       action: ['FHIR:Read', 'FHIR:Update'],
@@ -219,11 +213,6 @@ export const STAFF_RULES: AccessPolicy = {
       action: ['Z3:GetObject'],
       effect: 'Allow',
     },
-    {
-      action: ['Zambda:InvokeFunction'],
-      effect: 'Allow',
-      resource: ['Zambda:Function:*'],
-    },
     // Needed for Evolve user to get their own fhir profile. this is overbroad and should be restricted when/if zap adds some sort of SELF token
     {
       action: ['FHIR:Read', 'FHIR:Update'],
@@ -293,11 +282,6 @@ export const PROVIDER_RULES: AccessPolicy = {
       resource: ['Z3:*'],
       action: ['Z3:GetObject'],
       effect: 'Allow',
-    },
-    {
-      action: ['Zambda:InvokeFunction'],
-      effect: 'Allow',
-      resource: ['Zambda:Function:*'],
     },
     // Needed for Evolve user to get their own fhir profile. this is overbroad and should be restricted when/if zap adds some sort of SELF token
     {

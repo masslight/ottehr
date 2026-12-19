@@ -7,5 +7,7 @@ module.exports = {
   rules: {
     'billing-fhir-client-only': require('./rules/billing-fhir-client-only'),
     'require-disable-reason': require('./rules/require-disable-reason'),
+    'role-zambda-grants': require('./rules/role-zambda-grants'),
+    'zambda-access': require('./rules/zambda-access'),
   },
 };

@@ -17,7 +17,8 @@ import { SENDGRID_CONFIG } from 'utils/lib/ottehr-config/sendgrid';
 import { StripeWebhookSigningSecretsSchema } from 'utils/lib/types/data/stripe-webhook.schemas';
 import { SpecFile } from '../packages/spec/src/schema';
 import { Schema20250319 } from '../packages/spec/src/schema-20250319';
-import { Schema20250925 } from '../packages/spec/src/schema-20250925';
+import { Schema20250925, Schema20250925Options } from '../packages/spec/src/schema-20250925';
+import { ZambdaAccessSpec } from '../packages/spec/src/zambda-access';
 
 const validSchemas = ['2025-03-19', '2025-09-25'];
 
@@ -195,10 +196,17 @@ async function generateOystehrResources(input: GenerateFhirResourcesArgs): Promi
   assertBillingIntegrationSupportsNios(coreVars, env);
   assertBillingAppInvoicingConfig(coreVars, env);
 
-  await validateAndGenerateSpecFiles(coreSpecs, coreVars, outputPath);
+  // Roles live in the core specs, but they are also granted the billing app's zambdas.
+  await validateAndGenerateSpecFiles(coreSpecs, coreVars, outputPath, { externalZambdas: zambdasOf(billingSpecs) });
   if (billingSpecs.length > 0) {
     await validateAndGenerateSpecFiles(billingSpecs, billingVars, billingOutputPath);
   }
+}
+
+function zambdasOf(specs: SpecFile[]): ZambdaAccessSpec[] {
+  return specs.flatMap(({ spec }) =>
+    isObject(spec.zambdas) ? (Object.values(spec.zambdas) as ZambdaAccessSpec[]) : []
+  );
 }
 
 /**
@@ -377,7 +385,12 @@ async function getBillingSpecs(billingCoreConfigDir: string): Promise<SpecFile[]
   return specs;
 }
 
-async function validateAndGenerateSpecFiles(specs: SpecFile[], vars: any, outputPath: string): Promise<void> {
+async function validateAndGenerateSpecFiles(
+  specs: SpecFile[],
+  vars: any,
+  outputPath: string,
+  options: Schema20250925Options = {}
+): Promise<void> {
   if (!specs.every((spec) => isObject(spec) && isObject(spec.spec))) {
     throw new Error('One or more spec files are not valid JSON maps.');
   }
@@ -395,7 +408,7 @@ async function validateAndGenerateSpecFiles(specs: SpecFile[], vars: any, output
     await schema.generate();
   }
   if (schemaVersion === '2025-09-25') {
-    const schema = new Schema20250925(specs, vars, outputPath, zambdasDirPath);
+    const schema = new Schema20250925(specs, vars, outputPath, zambdasDirPath, options);
     await schema.generate();
   }
 }

@@ -41,6 +41,22 @@ export const allNonPatientRoles = [
   { name: RoleType.Staff, accessPolicy: STAFF_RULES },
 ];
 
+type AccessPolicyRule = AccessPolicy['rule'][number];
+
+const grantsZambdas = (rule: AccessPolicyRule): boolean =>
+  [rule.resource].flat().some((resource) => resource.startsWith('Zambda:Function'));
+
+/**
+ * A role's rules with the zambda grants it already has deployed.
+ *
+ * The rules in accessPolicies.ts grant no zambdas: those are generated at deploy time from each zambda's
+ * "access" in the zambdas spec. Updating a role with them alone would leave its users unable to invoke
+ * anything until the next deploy, so the grants the deployed role holds are kept as they are.
+ */
+export const withDeployedZambdaGrants = (rules: AccessPolicy, deployed: AccessPolicy | undefined): AccessPolicy => ({
+  rule: [...rules.rule.filter((rule) => !grantsZambdas(rule)), ...(deployed?.rule ?? []).filter(grantsZambdas)],
+});
+
 type UpdateUserRolesReturnType = { [key in RoleType]?: string | undefined };
 export const updateUserRoles = async (oystehr: Oystehr): Promise<UpdateUserRolesReturnType> => {
   console.log('Updating user roles.');
@@ -66,9 +82,10 @@ export const updateUserRoles = async (oystehr: Oystehr): Promise<UpdateUserRoles
     if (foundRole) {
       console.log(`${roleName} role found: `, foundRole);
       try {
+        const deployed = await oystehr.role.get({ roleId: foundRole.id });
         roleResult = await oystehr.role.update({
           roleId: foundRole.id,
-          accessPolicy: role.accessPolicy as AccessPolicy,
+          accessPolicy: withDeployedZambdaGrants(role.accessPolicy, deployed.accessPolicy as AccessPolicy),
         });
         console.log(`${roleName} role accessPolicy patched: `, roleResult, JSON.stringify(roleResult.accessPolicy));
       } catch (err) {
@@ -77,6 +94,7 @@ export const updateUserRoles = async (oystehr: Oystehr): Promise<UpdateUserRoles
       }
     } else {
       console.log(`creating ${roleName} role`);
+      console.warn(`${roleName} is created without zambda access; the next deploy (terraform apply) grants it.`);
       try {
         roleResult = await oystehr.role.create({ name: roleName, accessPolicy: role.accessPolicy as AccessPolicy });
         console.log(`${roleName} role: `, roleResult, JSON.stringify(roleResult.accessPolicy));

@@ -4,64 +4,8 @@
     "PATIENT": {
       "name": "Patient",
       "description": "Patient Role",
+      "zambdaAccess": "patient",
       "accessPolicy": [
-        {
-          "resource": [
-            "Zambda:Function:telemed-get-patients",
-            "Zambda:Function:telemed-get-appointments",
-            "Zambda:Function:telemed-get-paperwork",
-            "Zambda:Function:telemed-create-paperwork",
-            "Zambda:Function:telemed-cancel-telemed-appointment",
-            "Zambda:Function:check-in",
-            "Zambda:Function:create-appointment",
-            "Zambda:Function:cancel-appointment",
-            "Zambda:Function:get-patients",
-            "Zambda:Function:update-appointment",
-            "Zambda:Function:get-schedule",
-            "Zambda:Function:intake-get-appointments",
-            "Zambda:Function:get-paperwork",
-            "Zambda:Function:get-standalone-paperwork",
-            "Zambda:Function:update-paperwork-in-progress",
-            "Zambda:Function:get-presigned-file-url",
-            "Zambda:Function:get-insurance-card-suggestions",
-            "Zambda:Function:get-photo-id-suggestions",
-            "Zambda:Function:get-appointment-details",
-            "Zambda:Function:patch-paperwork",
-            "Zambda:Function:submit-paperwork",
-            "Zambda:Function:upload-patient-condition-photo",
-            "Zambda:Function:payment-methods-list",
-            "Zambda:Function:payment-methods-delete",
-            "Zambda:Function:payment-methods-setup",
-            "Zambda:Function:payment-methods-set-default",
-            "Zambda:Function:video-chat-invites-cancel",
-            "Zambda:Function:video-chat-invites-create",
-            "Zambda:Function:video-chat-invites-list",
-            "Zambda:Function:get-eligibility",
-            "Zambda:Function:get-answer-options",
-            "Zambda:Function:get-telemed-locations",
-            "Zambda:Function:get-wait-status",
-            "Zambda:Function:get-past-visits",
-            "Zambda:Function:get-support-chat",
-            "Zambda:Function:mark-support-chat-read",
-            "Zambda:Function:send-support-chat-message",
-            "Zambda:Function:join-call",
-            "Zambda:Function:telemed-cancel-appointment",
-            "Zambda:Function:telemed-update-appointment",
-            "Zambda:Function:get-visit-details",
-            "Zambda:Function:list-bookables",
-            "Zambda:Function:version",
-            "Zambda:Function:ai-interview-start",
-            "Zambda:Function:ai-interview-handle-answer",
-            "Zambda:Function:ai-interview-persist-consent",
-            "Zambda:Function:get-booking-questionnaire",
-            "Zambda:Function:search-places",
-            "Zambda:Function:get-patient-insurance-payers"
-          ],
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow"
-        },
         {
           "action": [
             "Telemed:JoinMeeting"
@@ -98,6 +42,7 @@
     },
     "ADMINISTRATOR": {
       "name": "Administrator",
+      "zambdaAccess": "administrator",
       "accessPolicy": [
         {
           "action": [
@@ -158,15 +103,6 @@
         },
         {
           "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
-          ]
-        },
-        {
-          "action": [
             "FHIR:Create"
           ],
           "effect": "Allow",
@@ -251,15 +187,6 @@
         },
         {
           "resource": [
-            "Zambda:Function:*"
-          ],
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow"
-        },
-        {
-          "resource": [
             "Terminology:Code:*"
           ],
           "action": [
@@ -282,131 +209,12 @@
     "BILLING_ADMIN": {
       "name": "BillingAdmin",
       "description": "Billing Admin Role",
-      "accessPolicy": [
-        {
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:create-billing-claim-from-encounter",
-            "Zambda:Function:create-billing-claim-task",
-            "Zambda:Function:update-billing-claim-task",
-            "Zambda:Function:search-billing-claim-tasks",
-            "Zambda:Function:search-billing-providers",
-            "Zambda:Function:get-billing-provider",
-            "Zambda:Function:get-charge-item-definition",
-            "Zambda:Function:update-billing-claim",
-            "Zambda:Function:search-billing-payers",
-            "Zambda:Function:create-charge-item-definition",
-            "Zambda:Function:update-billing-patient",
-            "Zambda:Function:save-billing-tag",
-            "Zambda:Function:get-billing-rules",
-            "Zambda:Function:save-billing-rules",
-            "Zambda:Function:run-billing-rules-engine",
-            "Zambda:Function:get-billing-invoice-config",
-            "Zambda:Function:save-billing-invoice-config",
-            "Zambda:Function:get-billing-outreach-config",
-            "Zambda:Function:save-billing-outreach-config",
-            "Zambda:Function:list-billing-outreach-tasks",
-            "Zambda:Function:retry-billing-outreach-task",
-            "Zambda:Function:cancel-billing-outreach-task",
-            "Zambda:Function:get-billing-outreach-history",
-            "Zambda:Function:create-billing-invoice",
-            "Zambda:Function:check-billing-nio-invoice",
-            "Zambda:Function:preview-billing-nio-invoice",
-            "Zambda:Function:create-billing-nio-invoice",
-            "Zambda:Function:get-billing-invoice-recipient",
-            "Zambda:Function:search-billing-invoices",
-            "Zambda:Function:get-billing-invoice",
-            "Zambda:Function:record-billing-nio-invoice-payment",
-            "Zambda:Function:void-billing-nio-invoice",
-            "Zambda:Function:presign-billing-invoice-payment-attachment",
-            "Zambda:Function:setup-billing-nio-invoice-card",
-            "Zambda:Function:list-billing-nio-invoice-payment-methods",
-            "Zambda:Function:charge-billing-nio-invoice-card",
-            "Zambda:Function:get-billing-invoice-statement",
-            "Zambda:Function:create-billing-invoice-statement",
-            "Zambda:Function:get-billing-work-queues",
-            "Zambda:Function:get-billing-work-queue",
-            "Zambda:Function:save-billing-work-queue",
-            "Zambda:Function:delete-billing-work-queue",
-            "Zambda:Function:search-billing-work-queue-owners",
-            "Zambda:Function:get-billing-claim-detail",
-            "Zambda:Function:get-billing-claim-history",
-            "Zambda:Function:get-billing-claim-cms1500",
-            "Zambda:Function:add-billing-claim-note",
-            "Zambda:Function:search-billing-service-facilities",
-            "Zambda:Function:get-billing-service-facility",
-            "Zambda:Function:search-billing-tags",
-            "Zambda:Function:search-billing-eras",
-            "Zambda:Function:create-billing-coverage",
-            "Zambda:Function:tag-billing-claim",
-            "Zambda:Function:tag-billing-era",
-            "Zambda:Function:delete-billing-coverage",
-            "Zambda:Function:save-billing-service-facility",
-            "Zambda:Function:update-billing-provider",
-            "Zambda:Function:create-billing-claim",
-            "Zambda:Function:search-billing-claims",
-            "Zambda:Function:get-billing-report",
-            "Zambda:Function:get-patient-coverages",
-            "Zambda:Function:search-billing-locations",
-            "Zambda:Function:create-billing-patient",
-            "Zambda:Function:create-billing-working-copy",
-            "Zambda:Function:search-billing-patients",
-            "Zambda:Function:set-billing-claim-status",
-            "Zambda:Function:delete-billing-provider",
-            "Zambda:Function:update-billing-coverage",
-            "Zambda:Function:delete-billing-service-facility",
-            "Zambda:Function:search-charge-item-definitions",
-            "Zambda:Function:delete-charge-item-definition",
-            "Zambda:Function:update-charge-item-definition",
-            "Zambda:Function:bulk-add-charge-item-definition-procedure-codes",
-            "Zambda:Function:get-billing-era-detail",
-            "Zambda:Function:void-billing-era",
-            "Zambda:Function:create-billing-provider",
-            "Zambda:Function:get-billing-patient-detail",
-            "Zambda:Function:delete-billing-tag",
-            "Zambda:Function:import-era",
-            "Zambda:Function:record-billing-manual-payment",
-            "Zambda:Function:list-billing-patient-payments",
-            "Zambda:Function:list-billing-patient-account-payments",
-            "Zambda:Function:list-billing-patient-payment-methods",
-            "Zambda:Function:get-billing-patient-account-payment",
-            "Zambda:Function:post-billing-patient-payment",
-            "Zambda:Function:refund-billing-patient-payment",
-            "Zambda:Function:void-billing-patient-payment",
-            "Zambda:Function:search-billing-patient-ar-claims",
-            "Zambda:Function:get-billing-patient-balance",
-            "Zambda:Function:export-billing-claims",
-            "Zambda:Function:create-timely-filing-report",
-            "Zambda:Function:create-billing-non-insurance-org",
-            "Zambda:Function:update-billing-non-insurance-org",
-            "Zambda:Function:search-billing-non-insurance-orgs",
-            "Zambda:Function:delete-billing-non-insurance-org",
-            "Zambda:Function:create-billing-custom-insurance-org",
-            "Zambda:Function:update-billing-custom-insurance-org",
-            "Zambda:Function:search-billing-custom-insurance-orgs",
-            "Zambda:Function:delete-billing-custom-insurance-org",
-            "Zambda:Function:match-claim-response",
-            "Zambda:Function:unmatch-claim-response",
-            "Zambda:Function:add-claim-write-off",
-            "Zambda:Function:add-claim-attachment",
-            "Zambda:Function:rename-claim-attachment",
-            "Zambda:Function:delete-claim-attachment",
-            "Zambda:Function:download-claim-attachment",
-            "Zambda:Function:save-billing-manual-era",
-            "Zambda:Function:add-era-attachment",
-            "Zambda:Function:rename-era-attachment",
-            "Zambda:Function:delete-era-attachment",
-            "Zambda:Function:download-era-attachment",
-            "Zambda:Function:check-eligibility"
-          ]
-        }
-      ]
+      "zambdaAccess": "billingAdmin",
+      "accessPolicy": []
     },
     "CUSTOMER_SUPPORT": {
       "name": "Customer Support",
+      "zambdaAccess": "administrator",
       "accessPolicy": [
         {
           "action": [
@@ -447,15 +255,6 @@
         },
         {
           "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
-          ]
-        },
-        {
-          "action": [
             "FHIR:Create"
           ],
           "effect": "Allow",
@@ -537,15 +336,6 @@
             "FHIR:Patient",
             "FHIR:Appointment"
           ]
-        },
-        {
-          "resource": [
-            "Zambda:Function:*"
-          ],
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow"
         },
         {
           "resource": [
@@ -729,6 +519,7 @@
     },
     "MANAGER": {
       "name": "Manager",
+      "zambdaAccess": "administrator",
       "accessPolicy": [
         {
           "action": [
@@ -803,15 +594,6 @@
           "effect": "Allow",
           "resource": [
             "Z3:*"
-          ]
-        },
-        {
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
           ]
         },
         {
@@ -937,6 +719,7 @@
     },
     "STAFF": {
       "name": "Staff",
+      "zambdaAccess": "staff",
       "accessPolicy": [
         {
           "resource": [
@@ -985,15 +768,6 @@
             "Z3:GetObject"
           ],
           "effect": "Allow"
-        },
-        {
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
-          ]
         },
         {
           "action": [
@@ -1096,6 +870,7 @@
     },
     "PROVIDER": {
       "name": "Provider",
+      "zambdaAccess": "provider",
       "accessPolicy": [
         {
           "resource": [
@@ -1157,15 +932,6 @@
             "Z3:GetObject"
           ],
           "effect": "Allow"
-        },
-        {
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
-          ]
         },
         {
           "action": [
@@ -1290,6 +1056,7 @@
     "CLINICIAN": {
       "name": "Clinician",
       "description": "Clinical staff without an NPI (e.g. nurses, medical assistants). Provider access except NPI-gated actions (e-prescribing and submitting claims are excluded here; sign/co-sign and external labs & imaging orders are enforced in the zambdas via requirePractitionerNPI). In-house medication orders, in-house labs and nursing orders are deliberately NOT gated.",
+      "zambdaAccess": "clinician",
       "accessPolicy": [
         {
           "resource": [
@@ -1351,15 +1118,6 @@
             "Z3:GetObject"
           ],
           "effect": "Allow"
-        },
-        {
-          "action": [
-            "Zambda:InvokeFunction"
-          ],
-          "effect": "Allow",
-          "resource": [
-            "Zambda:Function:*"
-          ]
         },
         {
           "action": [

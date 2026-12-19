@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc --noEmit",
     "lint-terraform": "terraform fmt",
-    "lint": "NODE_OPTIONS='--max-old-space-size=8192' eslint --ext .ts --report-unused-disable-directives --max-warnings 0 .",
+    "lint": "NODE_OPTIONS='--max-old-space-size=8192' eslint --ext .ts --report-unused-disable-directives --max-warnings 0 . && npm run lint:config",
+    "lint:config": "cd ../.. && eslint --ext .json --report-unused-disable-directives --max-warnings 0 config",
     "test": "vitest run",
     "test:ci": "vitest run --passWithNoTests --reporter=dot --reporter=github-actions",
     "test:watch": "vitest"

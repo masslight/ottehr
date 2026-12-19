@@ -6,10 +6,10 @@
       "outputs": []
     },
     "test": {
-      "inputs": ["$TURBO_DEFAULT$"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/spec/src/zambda-access.ts"]
     },
     "test:ci": {
-      "inputs": ["$TURBO_DEFAULT$"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/spec/src/zambda-access.ts"],
       "outputs": []
     }
   }

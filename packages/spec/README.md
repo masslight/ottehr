@@ -118,6 +118,7 @@ The Schema class enforces these validation rules:
 2. **Required Resources** - At least one resource type must be present
 3. **No Duplicates** - Resource names must be unique across ALL spec files
 4. **Schema Version Match** - All specs must have the same schema version (validated in orchestrator)
+5. **Zambda Access** - Every `http_auth` zambda says who may invoke it, and roles do not list zambdas by hand (see [Zambda Access](#zambda-access))
 
 ### Duplicate Detection Example
 
@@ -195,6 +196,7 @@ Example zambda spec:
     "MY-ZAMBDA": {
       "name": "my-zambda",
       "type": "http_auth", // http_auth | http_open | cron | subscription
+      "access": { "minimumEhrRole": "staff" }, // who may invoke it; see Zambda Access
       "runtime": "nodejs26.x",
       "timeout": "900", // seconds (optional)
       "memorySize": "1024", // MB (optional)
@@ -215,6 +217,71 @@ Example zambda spec:
 }
 ```
 
+## Zambda Access
+
+No role lists the zambdas it may invoke. Each zambda declares its `access`, each role declares the
+`zambdaAccess` it holds, and generation writes the role's `Zambda:InvokeFunction` statement from the two
+(`src/zambda-access.ts`).
+
+### On a zambda: `access`
+
+| `access`                                            | Who may invoke the zambda                                 |
+| --------------------------------------------------- | --------------------------------------------------------- |
+| `{ "minimumEhrRole": "staff" }`                     | That EHR role and every role after it                     |
+| `{ "patient": true }`                               | Patients, from the patient portal                         |
+| `{ "billingAdmin": true }`                          | Billing Admins, from the billing app                      |
+| `{ "minimumEhrRole": "provider", "patient": true }` | Any combination of the three above                        |
+| `{ "m2mOnly": true }`                               | No user: only M2M clients (other zambdas, crons, scripts) |
+
+The EHR roles are, least access first: `staff`, `clinician`, `provider`, `administrator`. A role holds
+everything the roles before it hold, so a zambda names only the first role that needs it.
+
+- `http_auth` zambdas **must** declare `access`. One without it could be invoked by no user, which nobody
+  would notice before it is deployed: the local zambda server does not check access policies.
+- `http_open` zambdas are public and declare `access` only when an app also calls them with the user's token.
+- `cron` and `subscription` zambdas are never invoked by a user and must not declare it.
+
+`access` is the layer in front of a zambda, not a replacement for the checks inside one. A zambda that
+narrows further (to Customer Support, to the visit's own provider, to the patient's own records) keeps
+doing so.
+
+### On a role: `zambdaAccess`
+
+```json
+{
+  "roles": {
+    "STAFF": {
+      "name": "Staff",
+      "zambdaAccess": "staff", // staff | clinician | provider | administrator | patient | billingAdmin
+      "accessPolicy": [{ "resource": ["FHIR:Patient"], "action": ["FHIR:Read"], "effect": "Allow" }]
+    }
+  }
+}
+```
+
+Generation appends one statement to the role's `accessPolicy`, listing every zambda whose `access` admits
+that level. A role with `zambdaAccess` must not list `Zambda:Function:...` resources itself. A role without
+it is generated exactly as written, so a deployment's own narrow role may still name individual zambdas.
+
+Roles are core resources, but they are also granted the billing app's zambdas, which are generated
+separately: the deploy script hands those to the core schema as `options.externalZambdas`.
+
+### Lint
+
+`npm run lint:config` (part of `npm run lint`) checks every JSON file under `config/` with two rules from
+`packages/eslint-plugin-ottehr`, and reports on the line at fault:
+
+- `ottehr/zambda-access` - a zambda's `access` is present and valid.
+- `ottehr/role-zambda-grants` - a role's `zambdaAccess` is a known level, no role allows
+  `Zambda:Function:*`, and a role with `zambdaAccess` lists no zambdas by hand.
+
+Generation fails on the same problems, so a spec that skipped lint still cannot be deployed.
+
+### Custom zambdas in a deployment
+
+A deployment that defines its own `http_auth` zambdas in `config/oystehr/` must add `access` to each of
+them; generation stops with the list of those that have none.
+
 ## Testing
 
 ```bash
@@ -229,6 +296,7 @@ Tests cover:
 - Successful merge of unique resources
 - Unknown key rejection
 - Required resource type validation
+- Zambda access: validation, the statement generated for each role, and the committed config
 
 ## Usage in Deploy
 
@@ -237,6 +305,7 @@ The schema is used by `deploy/generate-oystehr-resources.ts`:
 ```typescript
 import { Schema20250925 } from '../packages/spec/src/schema-20250925';
 
-const schema = new Schema20250925(specFiles, vars, outputPath, zambdasDirPath);
+// externalZambdas: zambdas deployed by another set of spec files that these roles may also invoke
+const schema = new Schema20250925(specFiles, vars, outputPath, zambdasDirPath, { externalZambdas });
 await schema.generate(); // Writes *.tf.json files
 ```

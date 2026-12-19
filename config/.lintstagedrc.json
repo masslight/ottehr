@@ -1,5 +1,8 @@
 {
   "oystehr/*.json": [
     "./../scripts/lint-config-syntax.sh"
+  ],
+  "{oystehr,oystehr-core,billing-app-core}/**/*.json": [
+    "eslint --report-unused-disable-directives --max-warnings 0"
   ]
 }
