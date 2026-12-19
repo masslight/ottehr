@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { getInPersonVisitDetailsUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
+import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
 
@@ -105,8 +106,11 @@ const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-1
 export const sideColumnPhones = (ref: JournalRowRef): string[] => {
   const accountPhones = ref.row.patient.phones.map((phone) => phone.number);
   const booking = getRowVisit(ref)?.bookingPhone;
-  if (!booking) return accountPhones;
-  return [accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking];
+  // Written as Ottehr shows phone numbers elsewhere, "(410) 555-0199", whatever form they were saved in.
+  if (!booking) return accountPhones.map(formatPhoneNumberDisplay);
+  return [
+    formatPhoneNumberDisplay(accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking),
+  ];
 };
 
 /** The visit Progress Note and Visit Details open: a Today row's chart links open today's visit, not an older to-do's. */

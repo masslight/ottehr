@@ -39,6 +39,19 @@ describe('sideColumnPhones', () => {
     expect(sideColumnPhones(rowRef('td', row(visit('(410) 555-0199'))))).toEqual(['(410) 555-0199']);
   });
 
+  it('writes every phone as Ottehr shows phone numbers, whatever form it was saved in', () => {
+    expect(sideColumnPhones(rowRef('td', row(visit('+14105550199'))))).toEqual(['(410) 555-0199']);
+    const saved = {
+      ...row(undefined),
+      patient: {
+        patientId: 'pat-ava',
+        name: 'Ava Chen',
+        phones: [{ number: '4105550123', recipientResourceUri: 'RelatedPerson/rp-mom' }],
+      },
+    } as JournalRow;
+    expect(sideColumnPhones(rowRef('pa', saved))).toEqual(['(410) 555-0123']);
+  });
+
   it('falls back to every account phone when staff booked the visit or the row has no visit', () => {
     const all = ['(410) 555-0123', '(410) 555-0124'];
     expect(sideColumnPhones(rowRef('td', row(visit(undefined))))).toEqual(all);
