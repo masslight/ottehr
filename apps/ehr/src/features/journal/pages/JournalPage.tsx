@@ -19,6 +19,7 @@ import { SupportChatModal } from '../../support-chat/components/SupportChatModal
 import { TaskNotesDialog } from '../../tasks/components/TaskNotesDialog';
 import { NOTE_CREATED_PREVIEW_LENGTH } from '../../tasks/pages/Tasks';
 import { JournalDot } from '../components/JournalDot';
+import { JournalNoteDialog, JournalNoteTarget } from '../components/JournalNoteDialog';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
 import { journalItemTask, JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
@@ -135,6 +136,7 @@ export const JournalPage = (): ReactElement => {
   const [showMore, setShowMore] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [noteTarget, setNoteTarget] = useState<JournalNoteTarget>();
   const [chatRef, setChatRef] = useState<JournalRowRef>();
   const chatRow = chatRef?.row;
   /** Chats marked read since the last load, like the tracking board row's local unread state (reset on new data). */
@@ -219,6 +221,10 @@ export const JournalPage = (): ReactElement => {
       }
     },
     onText: (row) => setChatRow(row),
+    onNote: (row) => {
+      if (!row.patient) return;
+      setNoteTarget({ mode: 'free-form', patient: row.patient });
+    },
     // A covering provider takes the visit over, as "Assign Current Chart to Me" does in the command palette.
     // Shown on every colleague's journal; disabled (iAmProvider, myPractitionerId) when it can't apply.
     onMakeMeProvider:
@@ -253,6 +259,7 @@ export const JournalPage = (): ReactElement => {
       onSelect: (key) => latest.current.handlers.onSelect(key),
       onStart: (row) => latest.current.handlers.onStart(row),
       onText: (row) => latest.current.handlers.onText(row),
+      onNote: (row) => latest.current.handlers.onNote(row),
       onMakeMeProvider: canMakeMeProvider ? (visit) => latest.current.handlers.onMakeMeProvider?.(visit) : undefined,
     }),
     [canMakeMeProvider]
@@ -569,6 +576,13 @@ export const JournalPage = (): ReactElement => {
             </Box>
           </Box>
         </Box>
+        {noteTarget && (
+          <JournalNoteDialog
+            target={noteTarget}
+            onClose={() => setNoteTarget(undefined)}
+            onSaved={() => void refetch()}
+          />
+        )}
         {taskMenu && (
           <JournalTaskMenu
             key={taskMenu.item.id}
