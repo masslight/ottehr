@@ -2820,7 +2820,7 @@
     "GET-INVOICE-CONFIG": {
       "name": "get-invoice-config",
       "type": "http_auth",
-      "access": { "minimumEhrRole": "administrator" },
+      "access": { "minimumEhrRole": "staff" },
       "runtime": "nodejs26.x",
       "src": "src/rcm/invoice-config/get-invoice-config/index",
       "zip": ".dist/zips/get-invoice-config.zip"
@@ -3288,7 +3288,7 @@
     "MANAGED_QUESTIONNAIRE_LIST": {
       "name": "practice-managed-questionnaire-list",
       "type": "http_auth",
-      "access": { "minimumEhrRole": "administrator" },
+      "access": { "minimumEhrRole": "staff" },
       "runtime": "nodejs26.x",
       "src": "src/ehr/practice-managed-questionnaire/list/index",
       "zip": ".dist/zips/practice-managed-questionnaire-list.zip"
