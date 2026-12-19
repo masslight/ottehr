@@ -9,6 +9,7 @@ import {
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
+import { CODE_SYSTEM_CPT } from 'utils/lib/helpers/rcm/constants';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { GetProviderJournalResponse, JournalItem, JournalRow } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
@@ -21,6 +22,7 @@ import {
   MANUAL_TASK,
   PATIENT_REQUEST_TASK,
   RADIOLOGY_TASK,
+  TaskAlertCode,
 } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { makeDmeDispenseTask } from '../../src/ehr/dme/shared/order-helpers';
@@ -32,6 +34,7 @@ import {
   JournalSources,
   taskToJournalItem,
 } from '../../src/ehr/provider-journal/get-provider-journal/helpers';
+import { configReviewResultTask } from '../../src/ehr/radiology/shared';
 import { createTask } from '../../src/shared/tasks';
 
 const ME = 'prac-me';
@@ -580,6 +583,49 @@ describe('buildJournal: Today, Recent, Past and unsigned notes', () => {
     expect(journal.todayDone).toHaveLength(1);
   });
 
+  it('keeps an older open item under Today when the patient was seen today', () => {
+    const journal = buildJournal(
+      withVisits([seenToday('today', 'pat-lily'), { ...seenToday('old', 'pat-lily', '2026-11-02T20:10:00.000Z') }], {
+        patients: [patient('pat-lily', 'Lily', 'Nguyen')],
+        tasks: [
+          boardTask({
+            id: 'culture',
+            category: LAB_ORDER_TASK.category,
+            title: 'Review results',
+            encounterId: 'enc-old',
+            code: { coding: [{ system: LAB_ORDER_TASK.system, code: LAB_ORDER_TASK.code.reviewFinalResult }] },
+            input: [
+              { type: { coding: [{ code: LAB_ORDER_TASK.input.testName }] }, valueString: 'Throat culture' },
+              {
+                type: { coding: [{ code: LAB_ORDER_TASK.input.receivedDate }] },
+                valueString: '2026-11-04T14:00:00.000Z',
+              },
+            ],
+            basedOn: [{ reference: 'DiagnosticReport/dr-1' }, { reference: 'ServiceRequest/sr-1' }],
+          }),
+        ],
+      })
+    );
+    expect(journal.recent).toEqual([]);
+    expect(journal.today).toHaveLength(1);
+    const lily = journal.today[0];
+    expect(lily.visit?.appointmentId).toBe('appt-today');
+    expect(lily.visits.map((v) => v.appointmentId)).toEqual(['appt-today', 'appt-old']);
+    expect(lily.items).toEqual([
+      expect.objectContaining({
+        kind: 'external-lab',
+        label: 'Review Throat culture',
+        when: 'resulted',
+        since: '2026-11-04T14:00:00.000Z',
+        orderId: 'sr-1',
+        diagnosticReportId: 'dr-1',
+        appointmentId: 'appt-old',
+        encounterId: 'enc-old',
+        patientId: 'pat-lily',
+      }),
+    ]);
+  });
+
   it('puts earlier visits with open items under Recent and finished ones from the last 7 days under Past', () => {
     const journal = buildJournal(
       withVisits(
@@ -776,6 +822,37 @@ describe('buildJournal: task ownership and placement', () => {
     expect(journal.recent[0].items.map((item) => item.id)).toEqual(['final']);
   });
 
+  it('marks abnormal results like the Tasks page and lists them first on the row', () => {
+    const lab = (id: string, receivedDate: string, abnormal: boolean): Task =>
+      boardTask({
+        id,
+        category: LAB_ORDER_TASK.category,
+        title: 'Review results',
+        encounterId: 'enc-mine',
+        input: [
+          { type: { coding: [{ code: LAB_ORDER_TASK.input.receivedDate }] }, valueString: receivedDate },
+          ...(abnormal
+            ? [
+                {
+                  type: { coding: [{ code: LAB_ORDER_TASK.input.alert }] },
+                  valueString: TaskAlertCode.abnormalLabResult,
+                },
+              ]
+            : []),
+        ],
+      });
+    const journal = buildJournal(
+      withVisits([myVisit()], {
+        patients: [patient('pat-robert', 'Robert', 'Hill')],
+        tasks: [lab('potassium', '2026-11-04T14:00:00.000Z', true), lab('cbc', '2026-11-06T14:00:00.000Z', false)],
+      })
+    );
+    expect(journal.recent[0].items.map((item) => [item.id, item.alert])).toEqual([
+      ['potassium', TaskAlertCode.abnormalLabResult],
+      ['cbc', undefined],
+    ]);
+  });
+
   it('lists only account (user-relatedperson) SMS numbers as phones', () => {
     const journal = buildJournal(
       withVisits([myVisit()], {
@@ -837,6 +914,53 @@ describe('taskToJournalItem wording', () => {
     expect(isTaskCompletable(boardTask({ id: 'dme', category: DME_TASK.category }))).toBe(false);
     expect(isTaskCompletable(boardTask({ id: 'ref', category: REFERRAL_TASK.category }))).toBe(false);
   });
+  it('marks reflex results and keeps the lab task code (for the Tasks page links)', () => {
+    const labTask = (code: string, drTag?: string): Task =>
+      boardTask({
+        id: code,
+        category: LAB_ORDER_TASK.category,
+        code: { coding: [{ system: LAB_ORDER_TASK.system, code }] },
+        basedOn: [{ reference: 'DiagnosticReport/dr-1' }],
+        input: drTag ? [{ type: { coding: [{ code: LAB_ORDER_TASK.input.drTag }] }, valueString: drTag }] : undefined,
+      });
+    expect(taskToJournalItem(labTask(LAB_ORDER_TASK.code.reviewFinalResult, 'reflex'), {})).toEqual(
+      expect.objectContaining({ kind: 'external-lab', diagnosticReportId: 'dr-1', isReflex: true })
+    );
+    expect(taskToJournalItem(labTask(LAB_ORDER_TASK.code.matchUnsolicitedResult), {})).toEqual(
+      expect.objectContaining({ code: LAB_ORDER_TASK.code.matchUnsolicitedResult, isReflex: undefined })
+    );
+  });
+
+  it('titles an unmatched unsolicited result as the Tasks page does', () => {
+    const input = (code: string, valueString: string): NonNullable<Task['input']>[number] => ({
+      type: { coding: [{ code }] },
+      valueString,
+    });
+    const match = (inputs: Task['input']): Task =>
+      boardTask({
+        id: 'match',
+        category: LAB_ORDER_TASK.category,
+        code: { coding: [{ system: LAB_ORDER_TASK.system, code: LAB_ORDER_TASK.code.matchUnsolicitedResult }] },
+        basedOn: [{ reference: 'DiagnosticReport/dr-1' }],
+        input: inputs,
+      });
+    expect(
+      taskToJournalItem(
+        match([
+          input(LAB_ORDER_TASK.input.testName, 'CBC'),
+          input(LAB_ORDER_TASK.input.receivedDate, '2026-11-05T10:00:00.000Z'),
+        ]),
+        {}
+      ).label
+    ).toBe('Match unsolicited test results for CBC');
+    expect(
+      taskToJournalItem(
+        match([input(LAB_ORDER_TASK.input.testName, 'CBC'), input(LAB_ORDER_TASK.input.labName, 'Quest')]),
+        {}
+      ).label
+    ).toBe('Match unsolicited test results for CBC / Quest');
+  });
+
   it("keeps a fax's Communication id (for the Tasks page's Match link)", () => {
     const fax = boardTask({
       id: 'fax',
@@ -1224,6 +1348,49 @@ describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3
     subject: { reference: 'Patient/pat-robert' },
   };
 
+  it('reads a radiology result as "Review <study>, read …" with its order, as the radiology subscription creates it', () => {
+    const { encounter, appointment } = visit(myVisit);
+    const task: Task = {
+      ...configReviewResultTask({
+        diagnosticReport: {
+          resourceType: 'DiagnosticReport',
+          id: 'rad-dr-1',
+          status: 'final',
+          code: { text: 'Chest' },
+          basedOn: [{ reference: 'ServiceRequest/rad-sr-1' }],
+        },
+        serviceRequest: {
+          resourceType: 'ServiceRequest',
+          id: 'rad-sr-1',
+          status: 'active',
+          intent: 'order',
+          subject: { reference: 'Patient/pat-robert' },
+          authoredOn: '2026-11-03T15:30:00.000Z',
+          code: { coding: [{ system: CODE_SYSTEM_CPT, code: '71045', display: 'X-ray of chest, 1 view' }] },
+        },
+        patient: robert,
+        encounter,
+        requestingProvider: { resourceType: 'Practitioner', id: ME, name: [{ given: ['Ana'], family: 'Rivera' }] },
+        location: undefined,
+      }),
+      id: 'rad',
+      authoredOn: '2026-11-06T11:00:00.000Z',
+    };
+    const journal = buildJournal(withVisits([myVisit], { patients: [robert], tasks: [task] }));
+    expect(journal.recent[0].items).toEqual([
+      expect.objectContaining({
+        id: 'rad',
+        kind: 'radiology',
+        label: 'Review X-ray of chest, 1 view',
+        when: 'read',
+        since: '2026-11-06T11:00:00.000Z',
+        appointmentId: appointment.id,
+        orderId: 'rad-sr-1',
+        diagnosticReportId: 'rad-dr-1',
+      }),
+    ]);
+  });
+
   it('shows an unsolicited result that is preliminary, once assigned, while a solicited preliminary one stays off', () => {
     const unsolicitedPrelim = resultTask({
       id: 'unsolicited-prelim',
@@ -1268,6 +1435,31 @@ describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3
     expect(journal.recent[0].items.map((item) => item.id)).toEqual(['matched-prelim']);
   });
 
+  it('names the patient, as the lab sent it, in an unmatched unsolicited result’s to-do', () => {
+    const match = {
+      ...resultTask({
+        id: 'match',
+        code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+        drStatus: 'final',
+        isUnsolicited: true,
+      }),
+      owner: owner(ME),
+    };
+    const journal = buildJournal(sources({ tasks: [match] }));
+    expect(journal.notTied).toHaveLength(1);
+    expect(journal.notTied[0].patient).toBeUndefined();
+    expect(journal.notTied[0].items[0]).toEqual(
+      expect.objectContaining({
+        kind: 'external-lab',
+        label: 'Match unsolicited test results for CBC / Quest for ROBERT HILL',
+        when: 'resulted',
+        since: '2026-11-05T10:00:00.000Z',
+        code: LAB_ORDER_TASK.code.matchUnsolicitedResult,
+        diagnosticReportId: 'dr-1',
+      })
+    );
+  });
+
   describe('after "Submit" on Match Unsolicited Test Results', () => {
     // handleMatchUnsolicitedRequest completes the match task (owned by whoever submitted); the DiagnosticReport update
     // then makes handle-lab-result create a review task, unassigned, on the matched order's visit if one was picked.
@@ -1281,6 +1473,19 @@ describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3
       status: 'completed',
       owner: owner(ME),
     };
+    const reviewTask = (toVisit: boolean): Task =>
+      resultTask({
+        id: 'review',
+        code: LAB_ORDER_TASK.code.reviewFinalResult,
+        drStatus: 'final',
+        isUnsolicited: true,
+        encounterId: toVisit ? 'enc-mine' : undefined,
+        serviceRequestId: toVisit ? 'sr-1' : undefined,
+        extraInputs: [
+          labInput(LAB_ORDER_TASK.input.drTag, LabType.unsolicited),
+          ...(toVisit ? [labInput(LAB_ORDER_TASK.input.appointmentId, 'appt-mine')] : []),
+        ],
+      });
     const items = (tasks: Task[], practitionerId = ME): JournalItem[] => {
       const journal = buildJournal(
         withVisits([myVisit], { practitionerId, patients: [robert], tasks, diagnosticReports: [matchedReport] })
@@ -1290,6 +1495,34 @@ describe('buildJournal: radiology and unsolicited results (OTR-3941 r8 section 3
 
     it('takes the completed match to-do off the journal', () => {
       expect(items([completedMatch])).toEqual([]);
+    });
+
+    it('puts the new review task on the journal of the picked visit’s "Pr:", unassigned, with what "Go to Lab Test" opens', () => {
+      expect(items([completedMatch, reviewTask(true)])).toEqual([
+        expect.objectContaining({
+          id: 'review',
+          kind: 'external-lab',
+          label: 'Review CBC',
+          appointmentId: 'appt-mine',
+          orderId: 'sr-1',
+          diagnosticReportId: 'dr-1',
+          code: LAB_ORDER_TASK.code.reviewFinalResult,
+        }),
+      ]);
+      expect(items([reviewTask(true)], OTHER)).toEqual([]);
+    });
+
+    it('with "none" picked, shows the new review task only once someone assigns it', () => {
+      expect(items([completedMatch, reviewTask(false)])).toEqual([]);
+      expect(items([{ ...reviewTask(false), owner: owner(ME) }])).toEqual([
+        expect.objectContaining({
+          id: 'review',
+          patientId: 'pat-robert',
+          appointmentId: undefined,
+          orderId: undefined,
+          diagnosticReportId: 'dr-1',
+        }),
+      ]);
     });
   });
 });

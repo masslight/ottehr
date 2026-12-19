@@ -4,7 +4,10 @@ import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
 import { getManualTaskLink, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
+  getDrExternalLabEditUrl,
+  getExternalLabOrderEditUrl,
   getInPersonVisitDetailsUrl,
+  getRadiologyOrderEditUrl,
   getVisitDocumentsUrl,
   withEncounterIdParam,
 } from 'src/features/visits/in-person/routing/helpers';
@@ -12,6 +15,7 @@ import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 
@@ -179,6 +183,10 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
   switch (item.kind) {
     case 'unsigned-note':
       return undefined;
+    case 'external-lab':
+      return button(item.code === LAB_ORDER_TASK.code.matchUnsolicitedResult ? 'Match' : 'Go to Lab Test');
+    case 'radiology':
+      return button('Go to Order');
     case 'fax':
       return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
     case 'task': {
@@ -212,6 +220,23 @@ export const journalItemLink = (item: JournalItem): string => {
         return withEncounterIdParam(chartUrl(appointmentId, 'follow-up-note'), item.followUpEncounterId);
       }
       return appointmentId ? chart(chartUrl(appointmentId, 'review-and-sign')) : TASKS_URL;
+    case 'external-lab':
+      // Same pages as the Tasks page (useTasks fhirTaskToTask).
+      if (item.code === LAB_ORDER_TASK.code.matchUnsolicitedResult && item.diagnosticReportId) {
+        return `/unsolicited-results/${item.diagnosticReportId}/match`;
+      }
+      if (item.isReflex && appointmentId && item.diagnosticReportId) {
+        return chart(getDrExternalLabEditUrl(appointmentId, item.diagnosticReportId));
+      }
+      // A preliminary result opens its own report, as on the Tasks page: the order page drops it once a final arrives.
+      if (item.code === LAB_ORDER_TASK.code.reviewPreliminaryResult && item.diagnosticReportId) {
+        return `/unsolicited-results/${item.diagnosticReportId}/review`;
+      }
+      if (item.orderId && appointmentId) return chart(getExternalLabOrderEditUrl(appointmentId, item.orderId));
+      if (item.diagnosticReportId) return `/unsolicited-results/${item.diagnosticReportId}/review`;
+      return TASKS_URL;
+    case 'radiology':
+      return item.orderId && appointmentId ? chart(getRadiologyOrderEditUrl(appointmentId, item.orderId)) : TASKS_URL;
     case 'fax':
       if (appointmentId) return chart(getVisitDocumentsUrl(appointmentId));
       if (patientId) {
@@ -246,6 +271,11 @@ export const journalItemLink = (item: JournalItem): string => {
 
 const SUMMARY_CATEGORIES: { matches: (item: JournalItem) => boolean; one: string; many: string }[] = [
   { matches: (i) => i.kind === 'unsigned-note', one: 'unsigned note', many: 'unsigned notes' },
+  {
+    matches: (i) => i.kind === 'external-lab' || i.kind === 'radiology',
+    one: 'result to review',
+    many: 'results to review',
+  },
   { matches: (i) => i.kind === 'task' && !!i.isCallTask, one: 'follow-up call', many: 'follow-up calls' },
   { matches: (i) => i.kind === 'fax', one: 'fax', many: 'faxes' },
   { matches: (i) => i.kind === 'task' && !i.isCallTask, one: 'task', many: 'tasks' },
