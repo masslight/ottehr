@@ -2,11 +2,19 @@ import type { APIGatewayProxyResult } from 'aws-lambda';
 import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { PRIVATE_EXTENSION_BASE_URL, TASK_ASSIGNED_DATE_TIME_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalRow } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { SUPPORT_CHAT_THREAD_SYSTEM, SUPPORT_CHAT_UNREAD_TAG } from 'utils/lib/types/api/support-chat.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
-import { MANUAL_TASK, PATIENT_REQUEST_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+} from 'utils/lib/types/data/tasks/types';
 import { APIErrorCode, NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClinicalOystehrClient } from '../../src/shared/helpers';
@@ -537,29 +545,44 @@ describe('complete-journal-task', () => {
     expect(mockFhir.patch).not.toHaveBeenCalled();
   });
 
-  it('refuses result reviews and other non Patient Follow-up tasks (the Tasks page cannot complete them either)', async () => {
-    for (const category of [LAB_ORDER_TASK.category, RADIOLOGY_TASK.category, MANUAL_TASK.category.other]) {
+  it('refuses results, DME "Dispense" and referral tasks (the Tasks page cannot complete them either)', async () => {
+    for (const category of [
+      LAB_ORDER_TASK.category,
+      RADIOLOGY_TASK.category,
+      DME_TASK.category,
+      REFERRAL_TASK.category,
+    ]) {
       mockFhir.get.mockResolvedValue({ ...openTask(), ...createTask({ category, title: 'Review CBC' }), id: TASK_ID });
       await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
     }
     expect(mockFhir.patch).not.toHaveBeenCalled();
   });
 
-  it('completes a text task assigned to the caller (Free Form "Mark … done")', async () => {
-    mockFhir.get.mockResolvedValue({
-      ...openTask(),
-      ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Text message from Robert Hill' }),
-      code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
-      id: TASK_ID,
-    });
-    await call(handler, { taskId: TASK_ID });
-    expect(mockFhir.patch).toHaveBeenCalledTimes(1);
+  it('completes every kind the Tasks page completes: manual tasks, patient requests, texts, faxes and eRX', async () => {
+    const kinds: Partial<Task>[] = [
+      createTask({ category: MANUAL_TASK.category.other, title: 'Call pharmacy' }),
+      createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Prescription Refill' }),
+      {
+        ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Text message from Robert Hill' }),
+        code: { coding: [{ system: PATIENT_REQUEST_TASK.system, code: PATIENT_REQUEST_TASK.code.textMessage }] },
+      },
+      {
+        ...createTask({ category: FAX_TASK.category, title: 'Inbound fax' }),
+        code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.matchInboundFax }] },
+      },
+      createTask({ category: ERX_TASK.category, title: 'DoseSpot notifications' }),
+    ];
+    for (const kind of kinds) mockFhir.get.mockResolvedValueOnce({ ...openTask(), ...kind, id: TASK_ID });
+    for (let i = 0; i < kinds.length; i++) await call(handler, { taskId: TASK_ID });
+    expect(mockFhir.patch).toHaveBeenCalledTimes(kinds.length);
   });
 
-  it('refuses a Patient Request that is not a text (a portal request closes in Support Chat)', async () => {
+  it('refuses a fax a delete has reserved, as the Tasks page does', async () => {
     mockFhir.get.mockResolvedValue({
       ...openTask(),
-      ...createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Portal message' }),
+      ...createTask({ category: FAX_TASK.category, title: 'Inbound fax' }),
+      code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.matchInboundFax }] },
+      businessStatus: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.businessStatus.deleting }] },
       id: TASK_ID,
     });
     await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });

@@ -120,6 +120,13 @@ vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
 vi.mock('../../src/hooks/useLocationSupportPhones', () => ({
   useSupportPhonesMap: () => ({ phonesByLocationName: { 'New York': '(800) 555-0199' } }),
 }));
+// The task menu's assign items use the Tasks page's hooks.
+vi.mock('src/features/visits/in-person/hooks/useTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/in-person/hooks/useTasks')>()),
+  useAssignTask: () => ({ mutateAsync: vi.fn() }),
+  useUnassignTask: () => ({ mutateAsync: vi.fn() }),
+}));
+vi.mock('src/hooks/useEvolveUser', () => ({ default: () => undefined }));
 vi.mock('src/api/api', () => ({}));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: {} }) }));
 vi.mock('../../src/layout/PageContainer', () => ({
@@ -138,7 +145,9 @@ const openChat = async (label: string): Promise<Record<string, string>> => {
       <JournalPage />
     </MemoryRouter>
   );
+  // The to-do opens its task menu; its Text opens the row's chat.
   await userEvent.click(screen.getByText(label));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
   return buildQuickTextVariables(chatProps.at(-1).quickTextsContext);
 };
 

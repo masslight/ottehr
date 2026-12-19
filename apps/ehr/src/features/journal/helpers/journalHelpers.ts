@@ -2,7 +2,12 @@ import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
 import { patientReferralsPath, visitPlanPath } from 'src/features/referrals/referralPaths';
-import { getManualTaskLink } from 'src/features/visits/in-person/hooks/useTasks';
+import {
+  getManualTaskLink,
+  OPEN_DOSESPOT,
+  PATIENT_REQUEST_ACTION,
+  VIEW_FAX,
+} from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
   getDrExternalLabEditUrl,
@@ -12,6 +17,7 @@ import {
   getVisitDocumentsUrl,
   withEncounterIdParam,
 } from 'src/features/visits/in-person/routing/helpers';
+import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
@@ -146,8 +152,11 @@ const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-1
 export const sideColumnPhones = (ref: JournalRowRef): string[] => {
   const accountPhones = ref.row.patient?.phones.map((phone) => phone.number) ?? [];
   const booking = getRowVisit(ref)?.bookingPhone;
-  if (!booking) return accountPhones;
-  return [accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking];
+  // Written as Ottehr shows phone numbers elsewhere, "(410) 555-0199", whatever form they were saved in.
+  if (!booking) return accountPhones.map(formatPhoneNumberDisplay);
+  return [
+    formatPhoneNumberDisplay(accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking),
+  ];
 };
 
 /** The visit Progress Note and Visit Details open: a Today row's chart links open today's visit, not an older to-do's. */
@@ -189,20 +198,55 @@ export const patientRecordUrl = (patientId: string): string => `/patient/${patie
 export const followUpUrl = (patientId: string, encounterId?: string): string =>
   `/patient/${patientId}/followup/add${encounterId ? `?encounter=${encodeURIComponent(encounterId)}` : ''}`;
 
-/** Where an item's link goes; text-message items open the chat instead. */
-/**
- * A general task (no order, Progress Note section or form) opens its Task notes, as on the Tasks page, because staff
- * follow a task through its notes. Result reviews and order tasks keep opening their page.
- */
-export const opensTaskNotes = (item: JournalItem): boolean =>
-  item.kind === 'task' &&
-  !!item.taskId &&
-  !item.orderId &&
-  !item.progressNoteSection &&
-  !item.documentReferenceId &&
-  item.category !== DME_TASK.category &&
-  item.category !== REFERRAL_TASK.category;
+/** The task's button on the Tasks page (useTasks fhirTaskToTask `action`), first in the journal's task menu. */
+export interface TaskMenuAction {
+  label: string;
+  href?: string;
+  /** "Open DoseSpot" signs the signed-in user into the e-prescribing service instead of opening a page. */
+  dosespot?: boolean;
+}
 
+export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined => {
+  const link = journalItemLink(item);
+  const href = link === TASKS_URL ? undefined : link;
+  const button = (label: string): TaskMenuAction | undefined => (href ? { label, href } : undefined);
+  switch (item.kind) {
+    case 'unsigned-note':
+      return undefined;
+    case 'external-lab':
+      return button(item.code === LAB_ORDER_TASK.code.matchUnsolicitedResult ? 'Match' : 'Go to Lab Test');
+    case 'radiology':
+      return button('Go to Order');
+    case 'patient-request': {
+      const visitButton = item.appointmentId && item.code ? PATIENT_REQUEST_ACTION[item.code]?.name : undefined;
+      return button(visitButton ?? 'Patient Record');
+    }
+    case 'fax':
+      return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
+    case 'erx':
+      return { label: OPEN_DOSESPOT, dosespot: true };
+    case 'text-message':
+      return item.patientId ? { label: 'Patient Record', href: patientRecordUrl(item.patientId) } : undefined;
+    case 'task': {
+      if (item.category === DME_TASK.category) return button('Go to Order');
+      if (item.category === REFERRAL_TASK.category) return button('Go to task');
+      // A manual task has "Go to task" only when the Tasks page builds it a link.
+      const taskLink = getManualTaskLink({
+        category: item.category ?? '',
+        appointmentId: item.appointmentId,
+        encounterId: item.encounterId,
+        isFollowUp: !!item.isFollowUpVisit,
+        orderId: item.orderId,
+        progressNoteSection: item.progressNoteSection,
+        documentReferenceId: item.documentReferenceId,
+        patientId: item.patientId,
+      });
+      return taskLink ? { label: 'Go to task', href: taskLink } : undefined;
+    }
+  }
+};
+
+/** Where an item's page is: Review & Sign for an unsigned note, the Tasks page button's page for a task. */
 export const journalItemLink = (item: JournalItem): string => {
   const { appointmentId, patientId } = item;
   // Chart links need ?encounterId= when the visit is a scheduled follow-up.

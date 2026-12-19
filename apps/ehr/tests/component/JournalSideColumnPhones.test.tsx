@@ -26,7 +26,7 @@ const renderSide = (): void => {
       kind="provider"
       now={DateTime.now()}
       actions={[]}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
       onAddendum={() => {}}
     />
   );

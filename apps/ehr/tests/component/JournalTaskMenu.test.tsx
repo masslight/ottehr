@@ -18,7 +18,9 @@ const callTask = (id: string, label: string, assigneeId?: string, assignedTo?: s
   since: new Date().toISOString(),
   patientId: 'pat-ida',
   isCallTask: true,
+  completable: true,
   assigneeId,
+  assigneeName: assigneeId === ME ? 'Ana Rivera' : assignedTo,
   assignedTo,
 });
 
@@ -47,6 +49,7 @@ const journal: GetProviderJournalResponse = {
           since: new Date().toISOString(),
           patientId: 'pat-ida',
           assigneeId: ME,
+          assigneeName: 'Ana Rivera',
         },
         {
           id: 't-text',
@@ -57,14 +60,20 @@ const journal: GetProviderJournalResponse = {
           when: 'received',
           since: new Date().toISOString(),
           patientId: 'pat-ida',
-          assigneeId: ME,
+          completable: true,
         },
       ],
     },
   ],
 };
 
-const mocks = vi.hoisted(() => ({ complete: vi.fn(), refetch: vi.fn(), snackbar: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  complete: vi.fn(),
+  refetch: vi.fn(),
+  snackbar: vi.fn(),
+  assign: vi.fn(),
+  unassign: vi.fn(),
+}));
 
 vi.mock('../../src/features/journal/hooks/useProviderJournal', () => ({
   useProviderJournal: () => ({ data: journal, isLoading: false, isError: false, refetch: mocks.refetch }),
@@ -77,6 +86,11 @@ vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
   }),
 }));
 vi.mock('src/api/api', () => ({ completeJournalTask: mocks.complete }));
+vi.mock('src/features/visits/in-person/hooks/useTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/in-person/hooks/useTasks')>()),
+  useAssignTask: () => ({ mutateAsync: mocks.assign }),
+  useUnassignTask: () => ({ mutateAsync: mocks.unassign }),
+}));
 vi.mock('notistack', async (importOriginal) => ({
   ...(await importOriginal<typeof import('notistack')>()),
   enqueueSnackbar: mocks.snackbar,
@@ -94,10 +108,6 @@ vi.mock('../../src/layout/PageContainer', () => ({
 }));
 vi.mock('../../src/features/chat/ChatModal', () => ({ default: () => null }));
 
-/** The side column's Complete for this task, named after it since a row can hold several. */
-const completeIn = (label: string): HTMLButtonElement | null =>
-  screen.queryByRole<HTMLButtonElement>('button', { name: `Complete '${label}'` });
-
 const openRow = async (): Promise<void> => {
   render(
     <MemoryRouter>
@@ -107,31 +117,69 @@ const openRow = async (): Promise<void> => {
   await userEvent.click(screen.getByText('Ida Notied'));
 };
 
-describe('Complete on each task in the side column', () => {
+/** Clicks the to-do in the side column (the row shows it too) and returns its menu. */
+const openMenu = async (label: string): Promise<HTMLElement> => {
+  const names = screen.getAllByRole('button', { name: label });
+  await userEvent.click(names[names.length - 1]);
+  return screen.findByRole('menu');
+};
+const item = (menu: HTMLElement, name: string): HTMLElement => within(menu).getByRole('menuitem', { name });
+const items = (menu: HTMLElement): string[] =>
+  within(menu)
+    .getAllByRole('menuitem')
+    .map((el) => el.textContent ?? '');
+
+describe('The task menu a to-do opens', () => {
   beforeEach(() => {
     mocks.complete.mockReset().mockResolvedValue({});
     mocks.refetch.mockReset().mockResolvedValue({});
+    mocks.assign.mockReset().mockResolvedValue(undefined);
+    mocks.unassign.mockReset().mockResolvedValue(undefined);
     mocks.snackbar.mockReset();
   });
 
-  it('gives each call and text task its own Complete: mine and unassigned ones work, someone else’s is disabled', async () => {
+  it("offers my task's Go to task, notes, Complete and the Tasks page's assign items, naming who holds it", async () => {
     await openRow();
-    expect(completeIn('Call about culture results')?.disabled).toBe(false);
-    expect(completeIn('Call about refill')?.disabled).toBe(false);
-    expect(completeIn('Text message from Ida Notied')?.disabled).toBe(false);
-    expect(completeIn('Call about x-ray')?.disabled).toBe(true);
-    expect(completeIn('Review outside records')).toBeNull();
+    const menu = await openMenu('Call about culture results');
+    expect(menu).toHaveTextContent('Assigned to Ana Rivera');
+    expect(items(menu)).toEqual(['Go to task', 'Internal notes', 'Complete', 'Unassign', 'Assign to someone else']);
+    // The Tasks page's Go to task: the visit, or the Patient Record when the task has no visit.
+    expect(item(menu, 'Go to task')).toHaveAttribute('href', '/patient/pat-ida');
+    expect(item(menu, 'Complete')).not.toHaveAttribute('aria-disabled');
   });
 
-  it("says who holds someone else's task on hover", async () => {
+  it('lets me complete an unassigned task, and offers Assign me', async () => {
     await openRow();
-    await userEvent.hover(completeIn('Call about x-ray')!.parentElement!);
+    const menu = await openMenu('Call about refill');
+    expect(menu).toHaveTextContent('Unassigned');
+    expect(items(menu)).toEqual(['Go to task', 'Internal notes', 'Complete', 'Assign me', 'Assign to someone else']);
+    expect(item(menu, 'Complete')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it("disables Complete on someone else's task and says who holds it on hover", async () => {
+    await openRow();
+    const menu = await openMenu('Call about x-ray');
+    expect(item(menu, 'Complete')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.hover(item(menu, 'Complete').parentElement!);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Assigned to Joe Lin');
   });
 
-  it('completes only the task whose button was clicked, then reloads the journal', async () => {
+  it('leaves Complete out for a task the Tasks page cannot complete', async () => {
     await openRow();
-    await userEvent.click(completeIn('Call about refill')!);
+    const menu = await openMenu('Review outside records');
+    expect(within(menu).queryByRole('menuitem', { name: 'Complete' })).toBeNull();
+  });
+
+  it("starts a text task's menu with Text and the Tasks page's Patient Record", async () => {
+    await openRow();
+    const menu = await openMenu('Reply to text');
+    expect(items(menu).slice(0, 3)).toEqual(['Text', 'Patient Record', 'Internal notes']);
+    expect(item(menu, 'Patient Record')).toHaveAttribute('href', '/patient/pat-ida');
+  });
+
+  it('completes the task, then reloads the journal', async () => {
+    await openRow();
+    await userEvent.click(item(await openMenu('Call about refill'), 'Complete'));
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
     expect(mocks.complete).toHaveBeenCalledTimes(1);
     expect(mocks.complete).toHaveBeenCalledWith({}, { taskId: 't-none' });
@@ -140,13 +188,26 @@ describe('Complete on each task in the side column', () => {
   it("names the task when it can't be completed", async () => {
     mocks.complete.mockRejectedValue(new Error('stale'));
     await openRow();
-    await userEvent.click(completeIn('Call about culture results')!);
+    await userEvent.click(item(await openMenu('Call about culture results'), 'Complete'));
     await waitFor(() =>
       expect(mocks.snackbar).toHaveBeenCalledWith("Couldn't complete 'Call about culture results'. Please try again.", {
         variant: 'error',
       })
     );
     expect(mocks.refetch).toHaveBeenCalled();
+  });
+
+  it('assigns me as the Tasks page does, then reloads the journal', async () => {
+    await openRow();
+    await userEvent.click(item(await openMenu('Call about refill'), 'Assign me'));
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+    expect(mocks.assign).toHaveBeenCalledWith({ taskId: 't-none', assignee: { id: ME, name: 'Ana Rivera' } });
+  });
+
+  it('unassigns as the Tasks page does', async () => {
+    await openRow();
+    await userEvent.click(item(await openMenu('Call about culture results'), 'Unassign'));
+    await waitFor(() => expect(mocks.unassign).toHaveBeenCalledWith({ taskId: 't-mine' }));
   });
 
   it('leaves completing out of the Free Form Note dialog', async () => {

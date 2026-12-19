@@ -94,7 +94,7 @@ describe('date of birth next to the name, as on the tracking board', () => {
         kind="provider"
         now={DateTime.now()}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
         onAddendum={() => {}}
       />
     );

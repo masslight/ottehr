@@ -1,12 +1,10 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Operation } from 'fast-json-patch';
 import { Practitioner, Task } from 'fhir/r4b';
-import { getCoding } from 'utils/lib/fhir/helpers';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { CompleteJournalTaskInputSchema, CompleteJournalTaskOutput } from 'utils/lib/types/api/provider-journal.types';
 import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
-import { MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import {
   CONCURRENT_UPDATE_WITH_MESSAGE,
   FHIR_RESOURCE_NOT_FOUND,
@@ -21,15 +19,14 @@ import { wrapHandler } from '../../../shared/sentry';
 import { createOwnerReference } from '../../../shared/tasks';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateWithSchema } from '../../../shared/validation';
-import { isOpenBoardTask, taskOwnerId } from '../get-provider-journal/helpers';
+import { isOpenBoardTask, isTaskCompletable, taskOwnerId } from '../get-provider-journal/helpers';
 
 const ZAMBDA_NAME = 'complete-journal-task';
 
 const isForbidden = (error: unknown): boolean => [401, 403].includes((error as { code?: number })?.code ?? 0);
 
 /**
- * Completes an open Patient Follow-up or text task from the journal's Free form note dialog ("Complete '…'"), with
- * the same access as the Tasks page's Assign me + Complete: an EHR staff role whose own access policy can update the
+ * Completes an open task from the journal's task menu, for any kind the Tasks page can complete, with the same access as the Tasks page's Assign me + Complete: an EHR staff role whose own access policy can update the
  * task. A task assigned to the caller is completed; an unassigned task is assigned to the caller and completed in the
  * same update, so it records who did it; a task assigned to someone else is refused.
  */
@@ -51,13 +48,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     throw error;
   }
   if (!isOpenBoardTask(task)) throw INVALID_INPUT_ERROR('Only an open task on the Tasks board can be completed');
-  // The Free form note dialog only offers Patient Follow-up and text tasks; result reviews close through the order.
-  const isTextTask =
-    task.groupIdentifier?.value === PATIENT_REQUEST_TASK.category &&
-    getCoding(task.code, PATIENT_REQUEST_TASK.system)?.code === PATIENT_REQUEST_TASK.code.textMessage;
-  if (task.groupIdentifier?.value !== MANUAL_TASK.category.patientFollowUp && !isTextTask) {
-    throw INVALID_INPUT_ERROR('Only a Patient Follow-up or text task can be marked done here');
-  }
+  // Only kinds the Tasks page completes: result reviews, DME "Dispense" and referral tasks close when their work is done.
+  if (!isTaskCompletable(task)) throw INVALID_INPUT_ERROR('This kind of task closes when its work is done');
   // The Tasks page shows Complete only to the task's assignee, and Assign me only on an unassigned task.
   const callerId = getIdFromReference(user.profile, 'Practitioner');
   const unassigned = !task.owner?.reference;

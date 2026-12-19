@@ -31,7 +31,7 @@ const renderSide = (section: JournalSectionKey, visits: JournalVisit[]): void =>
       kind="provider"
       now={now}
       actions={[]}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
       onAddendum={() => {}}
     />
   );

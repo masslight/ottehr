@@ -57,6 +57,13 @@ vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
     isLoading: false,
   }),
 }));
+// The task menu's assign items use the Tasks page's hooks.
+vi.mock('src/features/visits/in-person/hooks/useTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/in-person/hooks/useTasks')>()),
+  useAssignTask: () => ({ mutateAsync: vi.fn() }),
+  useUnassignTask: () => ({ mutateAsync: vi.fn() }),
+}));
+vi.mock('src/hooks/useEvolveUser', () => ({ default: () => undefined }));
 vi.mock('src/api/api', () => ({}));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: {} }) }));
 vi.mock('../../src/hooks/useLocationSupportPhones', () => ({
@@ -93,6 +100,7 @@ describe('JournalPage text chat', () => {
       </MemoryRouter>
     );
     await userEvent.click(screen.getByText('Reply to text'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
     expect(chatProps.at(-1).appointment.smsModel.hasUnreadMessages).toBe(true);
 
     await userEvent.click(screen.getByText('mark read'));
@@ -106,6 +114,7 @@ describe('JournalPage text chat', () => {
       </MemoryRouter>
     );
     await userEvent.click(screen.getByText('Reply to text'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
     await userEvent.click(screen.getByText('mark read'));
     await userEvent.click(screen.getByText('close chat'));
     // A reload after the patient texts again: the server says unread.
@@ -116,6 +125,7 @@ describe('JournalPage text chat', () => {
       </MemoryRouter>
     );
     await userEvent.click(screen.getByText('Reply to text'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
     expect(chatProps.at(-1).appointment.smsModel.hasUnreadMessages).toBe(true);
     served.journal = undefined;
   });
@@ -128,10 +138,12 @@ describe('JournalPage text chat', () => {
     );
     refetch.mockClear();
     await userEvent.click(screen.getByText('Reply to text'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
     await userEvent.click(screen.getByText('close chat'));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
 
     await userEvent.click(screen.getByText('Reply to text'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Text' }));
     await userEvent.click(screen.getByText('close chat'));
     await new Promise((r) => setTimeout(r, 0));
     expect(refetch).toHaveBeenCalledTimes(1);

@@ -20,6 +20,7 @@ export interface CompleteJournalTaskOutput {
   taskId: string;
   status: 'completed';
 }
+
 /** Provider = visits where they are the attender; clinician = visits where they are the admitter (intake). */
 export type JournalKind = 'provider' | 'clinician';
 
@@ -81,10 +82,15 @@ export interface JournalItem {
   folderId?: string;
   /** Fax task: the fax's Communication id, for the Tasks page's Match Inbound Fax link. */
   communicationId?: string;
-  /** Manual "Patient Follow-up" tasks: the Free form note dialog offers to complete them. */
+  /** Manual "Patient Follow-up" tasks with no form: counted as a "follow-up call". */
   isCallTask?: boolean;
-  /** Patient Follow-up and text tasks: the assignee's practitioner id (only the assignee can mark it done, like Complete). */
+  /** Tasks: the assignee's practitioner id and name, for the task menu's Complete and assign items. */
   assigneeId?: string;
+  assigneeName?: string;
+  /** Tasks the Tasks page can complete (useTasks fhirTaskToTask `completable`): the task menu offers Complete. */
+  completable?: boolean;
+  /** Fax tasks filed into a chart: the Tasks page's "View" instead of "Match", and Complete asks nothing. */
+  faxFiled?: boolean;
   /** Provider journals: a task on their visit that someone else holds, by that person's name ("assigned to Joe Lin"). */
   assignedTo?: string;
   /** Text tasks: the patient has unread texts ("Reply to text"); Support Chat requests: unread messages. */

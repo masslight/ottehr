@@ -57,6 +57,18 @@ vi.mock('../../src/features/journal/hooks/useJournalOwners', () => ({
     isLoading: false,
   }),
 }));
+// Support Chat requests get the Tasks page's chat only where Support Chat is on.
+vi.mock('src/constants/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('src/constants/feature-flags')>();
+  return { ...actual, FEATURE_FLAGS: { ...actual.FEATURE_FLAGS, SUPPORT_CHAT_ENABLED: true } };
+});
+// The task menu's assign items use the Tasks page's hooks.
+vi.mock('src/features/visits/in-person/hooks/useTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('src/features/visits/in-person/hooks/useTasks')>()),
+  useAssignTask: () => ({ mutateAsync: vi.fn() }),
+  useUnassignTask: () => ({ mutateAsync: vi.fn() }),
+}));
+vi.mock('src/hooks/useEvolveUser', () => ({ default: () => undefined }));
 vi.mock('src/api/api', () => ({}));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: {} }) }));
 vi.mock('../../src/hooks/useLocationSupportPhones', () => ({
@@ -82,6 +94,7 @@ describe('JournalPage Support Chat request', () => {
     );
     refetch.mockClear();
     await userEvent.click(screen.getByText('Reply to patient message'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Support Chat' }));
     expect(modalProps.at(-1).task).toEqual(
       expect.objectContaining({
         id: TASK_ID,
@@ -96,7 +109,7 @@ describe('JournalPage Support Chat request', () => {
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
   });
 
-  it('keeps the page link once the request is read', () => {
+  it("offers the request's Tasks page button in its menu once read", async () => {
     data = journal(
       request({ unread: undefined, title: undefined, label: 'Prescription Refill for Ava Doe 11/06/2026' })
     );
@@ -105,8 +118,10 @@ describe('JournalPage Support Chat request', () => {
         <JournalPage />
       </MemoryRouter>
     );
-    const link = screen.getByText('Prescription Refill for Ava Doe 11/06/2026').closest('a');
-    expect(link?.getAttribute('target')).toBe('_blank');
+    await userEvent.click(screen.getByText('Prescription Refill for Ava Doe 11/06/2026'));
+    const names = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    expect(names.slice(0, 3)).toEqual(['Support Chat', 'eRX', 'Internal notes']);
+    expect(screen.getByRole('menuitem', { name: 'eRX' }).getAttribute('target')).toBe('_blank');
   });
 });
 

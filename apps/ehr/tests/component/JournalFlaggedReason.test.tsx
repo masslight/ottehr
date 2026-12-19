@@ -45,7 +45,7 @@ const renderRow = (r: JournalRowData): void => {
       selected={false}
       handlers={handlers}
       onSelect={() => {}}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
     />
   );
 };
@@ -72,7 +72,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
         onAddendum={() => {}}
       />
     );
@@ -86,7 +86,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
         onAddendum={() => {}}
       />
     );

@@ -46,7 +46,7 @@ describe('JournalSideColumn Recent row', () => {
         kind="provider"
         now={NOW}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
         onAddendum={() => {}}
       />
     );

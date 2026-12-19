@@ -34,6 +34,8 @@ import {
   ERX_TASK,
   FAX_TASK,
   getTaskInputValue,
+  isInboundFaxDeleting,
+  isInboundFaxFiled,
   isTaskOverdue,
   MANUAL_TASK,
   PATIENT_REQUEST_TASK,
@@ -146,6 +148,21 @@ export const isOpenBoardTask = (task: Task): boolean =>
 export const taskOwnerId = (task: Task): string | undefined =>
   getIdFromReference(task.owner?.reference, 'Practitioner');
 
+/**
+ * Whether the Tasks page offers Complete on this task (useTasks fhirTaskToTask `completable`): manual tasks, patient
+ * requests, faxes (unless a delete has reserved the fax) and the eRX notifications task. Results, DME "Dispense" and
+ * referral tasks close when their work is done.
+ */
+export const isTaskCompletable = (task: Task): boolean => {
+  const category = task.groupIdentifier?.value ?? '';
+  if (category === FAX_TASK.category) {
+    const code = getCoding(task.code, FAX_TASK.system)?.code;
+    if (code === FAX_TASK.code.matchInboundFax) return !isInboundFaxDeleting(task);
+    return code === FAX_TASK.code.reviewInboundFax;
+  }
+  return category.startsWith('manual') || category === PATIENT_REQUEST_TASK.category || category === ERX_TASK.category;
+};
+
 const taskAssignedAt = (task: Task): string | undefined =>
   task.owner?.extension?.find((extension) => extension.url === TASK_ASSIGNED_DATE_TIME_EXTENSION_URL)?.valueDateTime;
 
@@ -255,6 +272,9 @@ export function taskToJournalItem(
     encounterId: context.encounterId,
     isFollowUpVisit: context.isFollowUpVisit || undefined,
     alert: taskAlert(task),
+    assigneeId: taskOwnerId(task),
+    assigneeName: (taskOwnerId(task) && task.owner?.display) || undefined,
+    completable: isTaskCompletable(task) || undefined,
   };
   const assignedOrCreated = (): { when: JournalItemWhen; since: string } => ({
     when: owned ? 'assigned' : 'created',
@@ -307,7 +327,6 @@ export function taskToJournalItem(
         when: 'received',
         since: task.lastModified ?? task.authoredOn ?? '',
         code,
-        assigneeId: taskOwnerId(task),
       };
     }
     const unread = hasTag(task, SUPPORT_CHAT_UNREAD_TAG);
@@ -338,6 +357,7 @@ export function taskToJournalItem(
       code: faxCode,
       folderId: getTaskInputValue(task, FAX_TASK.input.folderId),
       communicationId: getTaskInputValue(task, FAX_TASK.input.communicationId),
+      faxFiled: isInboundFaxFiled(task) || undefined,
     };
   }
   if (category === ERX_TASK.category) {
@@ -370,7 +390,6 @@ export function taskToJournalItem(
         : getTaskInputValue(task, MANUAL_TASK.input.orderId),
     progressNoteSection: getTaskInputValue(task, MANUAL_TASK.input.progressNoteSection),
     isCallTask: isCallTask || undefined,
-    assigneeId: isCallTask ? taskOwnerId(task) : undefined,
     // The Tasks page shows "Overdue" on referral tasks only (useTasks fhirTaskToTask).
     overdue: (isReferral && isTaskOverdue(task, context.now)) || undefined,
   };

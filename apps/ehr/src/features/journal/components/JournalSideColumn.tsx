@@ -4,10 +4,8 @@ import { Box, Button, ButtonGroup, Link, Menu, MenuItem, Tooltip, Typography } f
 import { DateTime } from 'luxon';
 import { ReactElement, ReactNode, useState } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
-import { RoundedButton } from 'src/components/RoundedButton';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -19,7 +17,6 @@ import {
   isInProgress,
   isReadyInToday,
   JOURNAL_COLORS,
-  journalItemLink,
   JournalRowRef,
   lookaheadLabel,
   rowRole,
@@ -34,11 +31,8 @@ interface Props {
   kind: JournalKind;
   now: DateTime;
   actions: JournalAction[];
-  onOpenChat: (row: JournalRow, item: JournalItem) => void;
+  onOpenTask: (row: JournalRow, item: JournalItem, anchor: HTMLElement) => void;
   onAddendum: (row: JournalRow, visit: JournalVisit) => void;
-  /** Whether a to-do gets a Complete button (none: undefined), and why it's disabled. */
-  taskCompletion?: (item: JournalItem) => { disabledReason?: string } | undefined;
-  onCompleteTask?: (item: JournalItem) => Promise<void>;
 }
 
 const PANEL_SX = {
@@ -177,50 +171,6 @@ const AddendumLink = ({ onClick }: { onClick: () => void }): ReactElement => (
 );
 
 /** Everything a row does not show, with the icons as buttons. */
-/** The Tasks page's Complete, one per task, so a row with several tasks completes each on its own. */
-const CompleteTaskButton = ({
-  label,
-  disabledReason,
-  onComplete,
-}: {
-  /** Names the task, since a row can hold several Complete buttons. */
-  label: string;
-  disabledReason?: string;
-  onComplete: () => Promise<void>;
-}): ReactElement => {
-  const [completing, setCompleting] = useState(false);
-  const button = (
-    <RoundedButton
-      variant="contained"
-      size="small"
-      disabled={!!disabledReason}
-      loading={completing}
-      onClick={async () => {
-        setCompleting(true);
-        try {
-          await onComplete();
-        } finally {
-          setCompleting(false);
-        }
-      }}
-      aria-label={`Complete '${label}'`}
-      sx={{ flexShrink: 0, height: 28, fontSize: '13px' }}
-    >
-      Complete
-    </RoundedButton>
-  );
-  // A disabled button gets no pointer events; its wrapper does, so its hover says why.
-  return disabledReason ? (
-    <Tooltip {...DEFAULT_TOOLTIP_PROPS} title={disabledReason}>
-      <Box component="span" sx={{ flexShrink: 0 }}>
-        {button}
-      </Box>
-    </Tooltip>
-  ) : (
-    button
-  );
-};
-
 /** The phone that booked the row's visit, or the account phones when staff booked it or there is no visit. */
 const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   <>
@@ -248,16 +198,7 @@ const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   </>
 );
 
-export const JournalSideColumn = ({
-  selected,
-  kind,
-  now,
-  actions,
-  onOpenChat,
-  onAddendum,
-  taskCompletion,
-  onCompleteTask,
-}: Props): ReactElement => {
+export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask, onAddendum }: Props): ReactElement => {
   if (!selected) {
     return (
       <Panel>
@@ -281,39 +222,6 @@ export const JournalSideColumn = ({
     </Box>
   );
 
-  // An item with no patient (an unmatched fax, eRx notifications): the to-do and an Open button
-  // (Match for an unmatched fax, as on the Tasks page).
-  if (!patient) {
-    const item = row.items[0];
-    if (!item) return <Panel>Select a row</Panel>;
-    const buttonLabel =
-      item.kind === 'fax' && item.code === FAX_TASK.code.matchInboundFax && item.communicationId ? 'Match' : 'Open';
-    return (
-      <Panel>
-        <Typography component="h3" sx={{ fontSize: 18, fontWeight: 600, color: 'primary.dark' }}>
-          {item.label}
-        </Typography>
-        <Box sx={{ ...LINE_SX, color: JOURNAL_COLORS.text2, fontVariantNumeric: 'tabular-nums' }}>
-          {item.when} {formatAge(item.since, now)} ago
-        </Box>
-        <Box
-          sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, borderTop: `1px solid ${JOURNAL_COLORS.divider}`, pt: 1.5 }}
-        >
-          <SideButton
-            primary
-            action={{
-              key: 'record',
-              label: buttonLabel,
-              tooltip: buttonLabel,
-              icon: null,
-              href: journalItemLink(item),
-            }}
-          />
-        </Box>
-      </Panel>
-    );
-  }
-
   // A flagged reason reads as the tracking board shows it, in every section.
   const reasonText = (reason: string): ReactNode =>
     isFlaggedReason(reason) ? <FlaggedReason reason={reason} /> : reason;
@@ -323,32 +231,22 @@ export const JournalSideColumn = ({
       {visit.hasProgressNote && <AddendumLink onClick={() => onAddendum(row, visit)} />}
     </Box>
   );
-  const todo = (item: JournalRow['items'][number]): ReactElement => {
-    const completion = onCompleteTask && taskCompletion?.(item);
-    const link = <JournalItemLink item={item} now={now} onOpenChat={(item) => onOpenChat(row, item)} inPanel />;
-    return (
-      <Box
-        key={item.id}
-        sx={item.assignedTo ? { ...TODO_SX, border: `1px dashed ${JOURNAL_COLORS.rowLineDash}` } : TODO_SX}
-      >
-        {completion ? (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Box sx={{ flex: 1, minWidth: 0 }}>{link}</Box>
-            <CompleteTaskButton
-              label={item.title ?? item.label}
-              disabledReason={completion.disabledReason}
-              onComplete={() => onCompleteTask(item)}
-            />
-          </Box>
-        ) : (
-          link
-        )}
-      </Box>
-    );
-  };
+  const todo = (item: JournalRow['items'][number]): ReactElement => (
+    <Box
+      key={item.id}
+      sx={item.assignedTo ? { ...TODO_SX, border: `1px dashed ${JOURNAL_COLORS.rowLineDash}` } : TODO_SX}
+    >
+      <JournalItemLink item={item} now={now} onOpenTask={(item, anchor) => onOpenTask(row, item, anchor)} inPanel />
+    </Box>
+  );
   // Tasks on this provider's visits that someone else holds sit apart, under their own heading.
   const ownItems = row.items.filter((item) => !item.assignedTo);
   const othersItems = row.items.filter((item) => item.assignedTo);
+
+  // A to-do with no patient (a Fax task, eRX notifications): just the to-do, whose menu does the rest.
+  if (!patient) {
+    return <Panel>{row.items.map(todo)}</Panel>;
+  }
 
   // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
   const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;

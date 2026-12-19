@@ -22,6 +22,7 @@ import { JournalDot } from '../components/JournalDot';
 import { JournalNoteDialog, JournalNoteTarget } from '../components/JournalNoteDialog';
 import { JournalRow } from '../components/JournalRow';
 import { JournalSideColumn } from '../components/JournalSideColumn';
+import { journalItemTask, JournalTaskMenu, JournalTaskMenuTarget } from '../components/JournalTaskMenu';
 import { buildJournalActions, JournalActionHandlers } from '../helpers/journalActions';
 import {
   getChartVisit,
@@ -31,7 +32,6 @@ import {
   JOURNAL_COLORS,
   JournalRowRef,
   journalTitle,
-  opensTaskNotes,
   patientsSearchUrl,
   plural,
   reviewAndSignUrl,
@@ -142,14 +142,14 @@ export const JournalPage = (): ReactElement => {
   /** Chats marked read since the last load, like the tracking board row's local unread state (reset on new data). */
   const [readChatPatientIds, setReadChatPatientIds] = useState<string[]>([]);
   useEffect(() => setReadChatPatientIds([]), [data]);
-  /** An unread Support Chat request: opens the Tasks page's Support Chat dialog. */
-  const [supportChatItem, setSupportChatItem] = useState<JournalItem>();
+  /** A Support Chat request: the Tasks page's Support Chat dialog, or its "Complete the request" dialog. */
+  const [supportChat, setSupportChat] = useState<{ item: JournalItem; completing: boolean }>();
   const [notesTaskId, setNotesTaskId] = useState<string>();
-  const openChat = (row: JournalRowData, item: JournalItem): void => {
-    if (opensTaskNotes(item)) setNotesTaskId(item.taskId);
-    else if (item.kind === 'text-message') setChatRow(row);
-    else setSupportChatItem(item);
-  };
+  /** The task menu a to-do opened, with the row it's on. */
+  const [taskMenu, setTaskMenu] = useState<JournalTaskMenuTarget & { row: JournalRowData }>();
+  const openTask = (row: JournalRowData, item: JournalItem, anchor: HTMLElement): void =>
+    setTaskMenu({ row, item, anchor });
+  const closeTaskMenu = useCallback(() => setTaskMenu(undefined), []);
 
   // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
   // even one that returns the same journal, which React Query hands back as the same object.
@@ -188,14 +188,7 @@ export const JournalPage = (): ReactElement => {
 
   const kind = data?.kind ?? 'provider';
 
-  // Like the Tasks page: the assignee can complete a call or text task, and an unassigned one is assigned to me as
-  // it's completed (Assign me + Complete); someone else's task is shown disabled with who holds it.
-  const taskCompletion = (item: JournalItem): { disabledReason?: string } | undefined => {
-    if (!item.taskId || !(item.isCallTask || item.kind === 'text-message')) return undefined;
-    if (!item.assigneeId || item.assigneeId === myPractitionerId) return {};
-    const holder = item.assignedTo ?? owners.find((o) => o.practitionerId === item.assigneeId)?.name ?? 'someone else';
-    return { disabledReason: `Assigned to ${holder}` };
-  };
+  // The task menu's Complete: the assignee's task, or an unassigned one, which is assigned to me as it's completed.
   const completeTask = async (item: JournalItem): Promise<void> => {
     if (!oystehrZambda || !item.taskId) return;
     try {
@@ -262,8 +255,8 @@ export const JournalPage = (): ReactElement => {
   };
 
   // Rows are memoized, so they get handlers that never change and call this render's.
-  const latest = useRef({ handlers, openChat });
-  latest.current = { handlers, openChat };
+  const latest = useRef({ handlers, openTask });
+  latest.current = { handlers, openTask };
   const canMakeMeProvider = Boolean(handlers.onMakeMeProvider);
   const rowHandlers = useMemo<JournalActionHandlers>(
     () => ({
@@ -276,7 +269,10 @@ export const JournalPage = (): ReactElement => {
     }),
     [canMakeMeProvider]
   );
-  const rowOpenChat = useCallback((row: JournalRowData, item: JournalItem) => latest.current.openChat(row, item), []);
+  const rowOpenTask = useCallback(
+    (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => latest.current.openTask(row, item, anchor),
+    []
+  );
   const toggleSelected = useCallback(
     (key: string) => setSelectedKey((current) => (current === key ? undefined : key)),
     []
@@ -291,7 +287,7 @@ export const JournalPage = (): ReactElement => {
       selected={ref.key === selectedKey}
       handlers={rowHandlers}
       onSelect={toggleSelected}
-      onOpenChat={rowOpenChat}
+      onOpenTask={rowOpenTask}
     />
   );
 
@@ -579,10 +575,8 @@ export const JournalPage = (): ReactElement => {
                   kind={kind}
                   now={now}
                   actions={selected ? buildJournalActions(selected, kind, handlers) : []}
-                  onOpenChat={openChat}
+                  onOpenTask={openTask}
                   onAddendum={handlers.onAddendum}
-                  taskCompletion={taskCompletion}
-                  onCompleteTask={completeTask}
                 />
               )}
             </Box>
@@ -593,6 +587,18 @@ export const JournalPage = (): ReactElement => {
             target={noteTarget}
             onClose={() => setNoteTarget(undefined)}
             onSaved={() => void refetch()}
+          />
+        )}
+        {taskMenu && (
+          <JournalTaskMenu
+            key={taskMenu.item.id}
+            target={taskMenu}
+            onDone={closeTaskMenu}
+            onNotes={setNotesTaskId}
+            onSupportChat={(item, completing) => setSupportChat({ item, completing })}
+            onText={() => setChatRow(taskMenu.row)}
+            onComplete={completeTask}
+            onChanged={() => void refetch()}
           />
         )}
         {notesTaskId && (
@@ -608,20 +614,12 @@ export const JournalPage = (): ReactElement => {
             }}
           />
         )}
-        {supportChatItem?.taskId && (
+        {supportChat?.item.taskId && (
           <SupportChatModal
-            task={{
-              id: supportChatItem.taskId,
-              category: supportChatItem.category ?? '',
-              createdDate: supportChatItem.since,
-              title: supportChatItem.title ?? '',
-              subtitle: '',
-              status: 'ready',
-              completable: true,
-              chat: { hasUnread: true },
-            }}
+            task={journalItemTask(supportChat.item)}
+            isCompleting={supportChat.completing}
             onClose={() => {
-              setSupportChatItem(undefined);
+              setSupportChat(undefined);
               void refetch();
             }}
           />

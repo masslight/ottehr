@@ -31,7 +31,7 @@ const renderRow = (rowHandlers = handlers): void => {
       selected={false}
       handlers={rowHandlers}
       onSelect={() => {}}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
     />
   );
 };

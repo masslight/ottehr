@@ -44,7 +44,7 @@ const side = (r: JournalRowData, actions: JournalAction[] = [], kind: 'provider'
       kind={kind}
       now={NOW}
       actions={actions}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
       onAddendum={() => {}}
     />
   );
@@ -60,7 +60,7 @@ describe('OTR-3941 review answers', () => {
         selected={false}
         handlers={{ onSelect: () => {}, onStart: () => {}, onText: () => {}, onNote: () => {}, onAddendum: () => {} }}
         onSelect={() => {}}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
       />
     );
     expect(screen.getByText(/Waiting/)).toBeInTheDocument();
