@@ -182,8 +182,8 @@ export const buildJournalActions = (
     },
     {
       key: 'note',
-      label: 'Free Form',
-      tooltip: 'Add Free Form note',
+      label: 'Free Form Note',
+      tooltip: 'Add Free Form Note',
       icon: <EditIcon />,
       onClick: () => handlers.onNote(row),
     }

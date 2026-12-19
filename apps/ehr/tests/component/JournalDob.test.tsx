@@ -83,7 +83,7 @@ describe('date of birth next to the name, as on the tracking board', () => {
       </MemoryRouter>
     );
     expect(screen.getAllByText(DOB).length).toBeGreaterThan(0);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form note' })[0]);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Add Free Form Note' })[0]);
     expect(within(screen.getByRole('dialog')).getByText(DOB)).toBeTruthy();
   });
 

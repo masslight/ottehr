@@ -2,7 +2,7 @@ import { Box, Link, MenuItem, Paper, Select, Skeleton, TextField, Typography } f
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { assignPractitioner } from 'src/api/api';
+import { assignPractitioner, completeJournalTask } from 'src/api/api';
 import { visitQuickTextsContext } from 'src/features/chat/chat.queries';
 import ChatModal from 'src/features/chat/ChatModal';
 import { getChiefComplaintUrl } from 'src/features/visits/in-person/routing/helpers';
@@ -188,6 +188,26 @@ export const JournalPage = (): ReactElement => {
 
   const kind = data?.kind ?? 'provider';
 
+  // Like the Tasks page: the assignee can complete a call or text task, and an unassigned one is assigned to me as
+  // it's completed (Assign me + Complete); someone else's task is shown disabled with who holds it.
+  const taskCompletion = (item: JournalItem): { disabledReason?: string } | undefined => {
+    if (!item.taskId || !(item.isCallTask || item.kind === 'text-message')) return undefined;
+    if (!item.assigneeId || item.assigneeId === myPractitionerId) return {};
+    const holder = item.assignedTo ?? owners.find((o) => o.practitionerId === item.assigneeId)?.name ?? 'someone else';
+    return { disabledReason: `Assigned to ${holder}` };
+  };
+  const completeTask = async (item: JournalItem): Promise<void> => {
+    if (!oystehrZambda || !item.taskId) return;
+    try {
+      await completeJournalTask(oystehrZambda, { taskId: item.taskId });
+    } catch (error) {
+      console.error(error);
+      enqueueSnackbar(`Couldn't complete '${item.title ?? item.label}'. Please try again.`, { variant: 'error' });
+    }
+    // Also on failure: a refused Complete means the row is stale.
+    await refetch();
+  };
+
   const handlers: JournalActionHandlers = {
     myPractitionerId,
     iAmProvider,
@@ -210,23 +230,7 @@ export const JournalPage = (): ReactElement => {
     onText: (row) => setChatRow(row),
     onNote: (row) => {
       if (!row.patient) return;
-      setNoteTarget({
-        mode: 'free-form',
-        patient: row.patient,
-        // Like the Tasks page: the assignee can complete a task, and an unassigned one is assigned to me as it's
-        // completed (Assign me + Complete); someone else's task is shown disabled with who holds it.
-        markDoneTasks: row.items
-          .filter((i) => i.isCallTask || i.kind === 'text-message')
-          .map((task) => ({
-            task,
-            disabledReason:
-              task.assigneeId && task.assigneeId !== myPractitionerId
-                ? `Assigned to ${
-                    task.assignedTo ?? owners.find((o) => o.practitionerId === task.assigneeId)?.name ?? 'someone else'
-                  }`
-                : undefined,
-          })),
-      });
+      setNoteTarget({ mode: 'free-form', patient: row.patient });
     },
     onAddendum: (row, visit) => {
       if (!row.patient) return;
@@ -577,6 +581,8 @@ export const JournalPage = (): ReactElement => {
                   actions={selected ? buildJournalActions(selected, kind, handlers) : []}
                   onOpenChat={openChat}
                   onAddendum={handlers.onAddendum}
+                  taskCompletion={taskCompletion}
+                  onCompleteTask={completeTask}
                 />
               )}
             </Box>

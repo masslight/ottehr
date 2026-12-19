@@ -8,7 +8,7 @@ const { saveFreeFormEncounter, saveChartData } = vi.hoisted(() => ({
   saveChartData: vi.fn(),
 }));
 
-vi.mock('src/api/api', () => ({ saveFreeFormEncounter, completeJournalTask: vi.fn() }));
+vi.mock('src/api/api', () => ({ saveFreeFormEncounter }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehrZambda: {}, oystehr: {} }) }));
 vi.mock('src/features/visits/shared/hooks/useOystehrAPIClient', () => ({
   useOystehrAPIClient: () => ({ saveChartData }),
@@ -21,7 +21,7 @@ const patient = { patientId: 'pat-1', name: 'Ida Notied', phones: [] };
 
 describe('JournalNoteDialog required note', () => {
   it.each([
-    ['Free Form', { mode: 'free-form' as const, patient, markDoneTasks: [] }, saveFreeFormEncounter],
+    ['Free Form Note', { mode: 'free-form' as const, patient }, saveFreeFormEncounter],
     [
       'Addendum',
       {
