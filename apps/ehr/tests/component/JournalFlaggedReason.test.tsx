@@ -14,6 +14,7 @@ const handlers: JournalActionHandlers = {
   onStart: () => {},
   onText: () => {},
   onNote: () => {},
+  onAddendum: () => {},
 };
 const comingUp = (reasonForVisit: string): JournalRowData => {
   const visit: JournalVisit = {
@@ -72,6 +73,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         now={NOW}
         actions={[]}
         onOpenTask={() => {}}
+        onAddendum={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');
@@ -85,6 +87,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         now={NOW}
         actions={[]}
         onOpenTask={() => {}}
+        onAddendum={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');

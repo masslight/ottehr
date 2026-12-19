@@ -27,6 +27,7 @@ const renderSide = (): void => {
       now={DateTime.now()}
       actions={[]}
       onOpenTask={() => {}}
+      onAddendum={() => {}}
     />
   );
 };

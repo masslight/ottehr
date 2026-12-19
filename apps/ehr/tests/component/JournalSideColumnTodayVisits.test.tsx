@@ -26,7 +26,14 @@ const renderSide = (section: JournalSectionKey, visits: JournalVisit[]): void =>
     items: [],
   };
   render(
-    <JournalSideColumn selected={rowRef(section, row)} kind="provider" now={now} actions={[]} onOpenTask={() => {}} />
+    <JournalSideColumn
+      selected={rowRef(section, row)}
+      kind="provider"
+      now={now}
+      actions={[]}
+      onOpenTask={() => {}}
+      onAddendum={() => {}}
+    />
   );
 };
 

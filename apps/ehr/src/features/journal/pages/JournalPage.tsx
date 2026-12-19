@@ -225,6 +225,10 @@ export const JournalPage = (): ReactElement => {
       if (!row.patient) return;
       setNoteTarget({ mode: 'free-form', patient: row.patient });
     },
+    onAddendum: (row, visit) => {
+      if (!row.patient) return;
+      setNoteTarget({ mode: 'addendum', patient: row.patient, visit });
+    },
     // A covering provider takes the visit over, as "Assign Current Chart to Me" does in the command palette.
     // Shown on every colleague's journal; disabled (iAmProvider, myPractitionerId) when it can't apply.
     onMakeMeProvider:
@@ -260,6 +264,7 @@ export const JournalPage = (): ReactElement => {
       onStart: (row) => latest.current.handlers.onStart(row),
       onText: (row) => latest.current.handlers.onText(row),
       onNote: (row) => latest.current.handlers.onNote(row),
+      onAddendum: (row, visit) => latest.current.handlers.onAddendum(row, visit),
       onMakeMeProvider: canMakeMeProvider ? (visit) => latest.current.handlers.onMakeMeProvider?.(visit) : undefined,
     }),
     [canMakeMeProvider]
@@ -571,6 +576,7 @@ export const JournalPage = (): ReactElement => {
                   now={now}
                   actions={selected ? buildJournalActions(selected, kind, handlers) : []}
                   onOpenTask={openTask}
+                  onAddendum={handlers.onAddendum}
                 />
               )}
             </Box>
