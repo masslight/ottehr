@@ -1,0 +1,137 @@
+import { DateTime } from 'luxon';
+import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
+import { getInPersonVisitDetailsUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
+import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
+import { VisitStatusWithoutUnknown } from 'utils/lib/types/api/appointment.types';
+import { JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
+
+/** Colors from the Provider Journal panel mockup (v15). */
+export const JOURNAL_COLORS = {
+  line: '#DFE5E9',
+  rowLine: '#B4C0CA',
+  rowLineDash: '#7F8E9B',
+  divider: 'rgba(0,0,0,.08)',
+  bar: '#EEF0F2',
+  text2: 'rgba(0,0,0,.6)',
+  primaryTint: 'rgba(33,105,245,.06)',
+  blueDot: '#2F7BEA',
+  orangeDot: '#F5A623',
+  greenDot: '#2E9E5B',
+  purpleDot: '#8E44AD',
+  red: '#D32F2F',
+  warnTint: '#FFF6DE',
+  warnLine: '#F5B82E',
+  selected: '#E2F0FF',
+  hover: '#FAFBFC',
+  disabledIcon: 'rgba(0,0,0,.26)',
+  disabledText: 'rgba(0,0,0,.38)',
+  disabledLine: 'rgba(0,0,0,.12)',
+};
+
+/** A row shows its icon group only while the pointer is over the row or focus is in it. */
+export const ROW_ACTIONS_CLASS = 'journal-row-actions';
+/** A row icon's width and height, and the gap between two, in px. */
+export const ROW_ICON_SIZE = 34;
+export const ROW_ICON_GAP = 6;
+
+export type JournalSectionKey = 'cu' | 'td' | 'tdd' | 'pa';
+
+export interface JournalRowRef {
+  section: JournalSectionKey;
+  row: JournalRow;
+  /** Selection key, unique across sections. */
+  key: string;
+}
+
+export const rowRef = (section: JournalSectionKey, row: JournalRow): JournalRowRef => ({
+  section,
+  row,
+  key: `${section}:${row.patient.patientId}`,
+});
+
+export const inProgressStatus = (kind: JournalKind): VisitStatusWithoutUnknown =>
+  kind === 'provider' ? 'provider' : 'intake';
+export const inProgressLabel = (kind: JournalKind): string => (kind === 'provider' ? 'With provider' : 'In intake');
+/** A Coming Up look-ahead row: the patient one step before this journal's Ready. */
+export const lookaheadLabel = (kind: JournalKind): string =>
+  kind === 'provider' ? 'In intake, next up' : 'Arrived, next up';
+/** Whose step the row's visit is at: the journal's kind, unless a provider is also the visit's "In:" (intake). */
+export const rowRole = (row: JournalRow, kind: JournalKind): JournalKind => row.role ?? kind;
+export const isInProgress = (row: JournalRow, kind: JournalKind): boolean =>
+  row.visit?.status === inProgressStatus(rowRole(row, kind));
+/** Today: Ready for provider after the provider did the intake themselves, so they're already with the patient. */
+export const isReadyInToday = ({ section, row }: JournalRowRef): boolean => section === 'td' && !!row.waitingSince;
+
+/** "2d 5h", "1h 8m", "5m" — the mockup's rel(). */
+export const formatAge = (iso: string, now: DateTime = DateTime.now()): string => {
+  const m = Math.max(0, Math.round(now.diff(DateTime.fromISO(iso), 'minutes').minutes));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  const mm = m % 60;
+  if (d) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h) return mm ? `${h}h ${mm}m` : `${h}h`;
+  return `${mm}m`;
+};
+
+export const isToday = (iso: string, now: DateTime = DateTime.now()): boolean =>
+  DateTime.fromISO(iso).hasSame(now, 'day');
+
+/** The patient's visits today on this journal, leaving out cancelled and no-show ones. */
+export const countTodayVisits = (row: JournalRow, now: DateTime = DateTime.now()): number =>
+  row.visits.filter((v) => isToday(v.start, now) && v.status !== 'cancelled' && v.status !== 'no show').length;
+
+/** "Today 2:30 PM" or "Nov 3 10:20 AM", in the browser's timezone. */
+export const formatVisitLabel = (iso: string, now: DateTime = DateTime.now()): string => {
+  const dt = DateTime.fromISO(iso);
+  return dt.hasSame(now, 'day') ? `Today ${dt.toFormat('h:mm a')}` : dt.toFormat('MMM d h:mm a');
+};
+
+export const formatVisitDay = (iso: string): string => DateTime.fromISO(iso).toFormat('MMM d');
+
+/** "<visit label> · In Person|Virtual · <serviceCategory>", the tracking board's visit-type words. */
+export const visitHeading = (visit: JournalVisit, now?: DateTime): string =>
+  [formatVisitLabel(visit.start, now), visit.isTelemed ? 'Virtual' : 'In Person', visit.serviceCategory]
+    .filter(Boolean)
+    .join(' · ');
+
+export const isFlaggedReason = (reason: string | undefined): boolean =>
+  !!reason && FLAGGED_REASONS_FOR_VISIT.includes(reason);
+
+/** The row's visit: the one its Progress Note and Visit Details open. */
+export const getRowVisit = (ref: JournalRowRef): JournalVisit | undefined => ref.row.visit;
+
+const phoneDigits = (phone: string): string => phone.replace(/\D/g, '').slice(-10);
+
+/** The side column's phones: the one that booked the row's visit, else the account phones (staff booked it, or no visit). */
+export const sideColumnPhones = (ref: JournalRowRef): string[] => {
+  const accountPhones = ref.row.patient.phones.map((phone) => phone.number);
+  const booking = getRowVisit(ref)?.bookingPhone;
+  // Written as Ottehr shows phone numbers elsewhere, "(410) 555-0199", whatever form they were saved in.
+  if (!booking) return accountPhones.map(formatPhoneNumberDisplay);
+  return [
+    formatPhoneNumberDisplay(accountPhones.find((number) => phoneDigits(number) === phoneDigits(booking)) ?? booking),
+  ];
+};
+
+/** The visit Progress Note and Visit Details open: a Today row's chart links open today's visit, not an older to-do's. */
+export const getChartVisit = (ref: JournalRowRef): JournalVisit | undefined => {
+  const visit = getRowVisit(ref);
+  return visit && ref.section === 'td' ? ref.row.visit ?? visit : visit;
+};
+
+const chartUrl = (appointmentId: string, path: string): string => `/in-person/${appointmentId}/${path}`;
+
+export const reviewAndSignUrl = (visit: Pick<JournalVisit, 'appointmentId' | 'encounterId' | 'isFollowUp'>): string =>
+  withEncounterIdParam(
+    chartUrl(visit.appointmentId, 'review-and-sign'),
+    visit.isFollowUp ? visit.encounterId : undefined
+  );
+
+export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisitDetailsUrl(visit.appointmentId);
+
+export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;
+
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+export const journalTitle = (ownerName: string, isMe: boolean): string =>
+  isMe ? 'My Journal' : `${ownerName}'s Journal`;

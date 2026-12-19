@@ -1,0 +1,366 @@
+import { Box, MenuItem, Paper, Select, Skeleton, Typography } from '@mui/material';
+import { DateTime } from 'luxon';
+import { ReactElement, ReactNode, useCallback, useMemo, useState } from 'react';
+import { adjustTopForBannerHeight, NAVBAR_HEIGHT_CSS_VAR } from 'src/helpers/misc.helper';
+import PageContainer from 'src/layout/PageContainer';
+import { JournalDot } from '../components/JournalDot';
+import { JournalRow } from '../components/JournalRow';
+import { JournalSideColumn } from '../components/JournalSideColumn';
+import { buildJournalActions } from '../helpers/journalActions';
+import {
+  inProgressLabel,
+  isInProgress,
+  JOURNAL_COLORS,
+  JournalRowRef,
+  journalTitle,
+  plural,
+  rowRef,
+} from '../helpers/journalHelpers';
+import { useJournalOwners } from '../hooks/useJournalOwners';
+import { useProviderJournal } from '../hooks/useProviderJournal';
+
+/* Two columns: min 420px main, 280-360px sticky side, 16px gap, one column under 716px (the procedures layout). */
+const MAIN_MIN_WIDTH = 420;
+const SIDE_MIN_WIDTH = 280;
+const SIDE_MAX_WIDTH = 360;
+const COLUMN_GAP_PX = 16;
+const TWO_COLUMN_QUERY = `@container (min-width: ${MAIN_MIN_WIDTH + COLUMN_GAP_PX + SIDE_MIN_WIDTH}px)`;
+
+const META_SX = { color: JOURNAL_COLORS.text2, fontSize: '13px' };
+const MORE_SX = {
+  fontSize: '13px',
+  color: JOURNAL_COLORS.text2,
+  padding: '2px 4px 4px',
+  cursor: 'pointer',
+  textAlign: 'left',
+  '&:hover': { color: 'primary.main' },
+};
+
+const Section = ({
+  title,
+  meta,
+  sumbar,
+  children,
+}: {
+  /** Past has no title: its collapsed bar is the heading. */
+  title?: string;
+  meta?: string;
+  sumbar?: string;
+  children?: ReactNode;
+}): ReactElement => (
+  <Box
+    sx={{
+      padding: '10px 16px 6px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      '& + &': { borderTop: `1px solid ${JOURNAL_COLORS.divider}` },
+    }}
+  >
+    {title && (
+      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: '10px' }}>
+        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600 }}>
+          {title}
+        </Typography>
+        {meta && <Box sx={META_SX}>{meta}</Box>}
+      </Box>
+    )}
+    {sumbar && (
+      <Box sx={{ bgcolor: JOURNAL_COLORS.bar, borderRadius: '6px', padding: '6px 12px', fontSize: '13.5px' }}>
+        {sumbar}
+      </Box>
+    )}
+    {children}
+  </Box>
+);
+
+/** Placeholder sections in the journal's shape while it loads, like the side column's phone labels. */
+const LoadingSections = (): ReactElement => (
+  <Box role="progressbar" aria-label="Loading the journal" aria-busy="true">
+    {[3, 4].map((rows, section) => (
+      <Section key={section}>
+        <Skeleton variant="text" width={120} sx={{ fontSize: 16 }} />
+        {Array.from({ length: rows }, (_, row) => (
+          <Skeleton key={row} variant="rounded" height={46} />
+        ))}
+      </Section>
+    ))}
+  </Box>
+);
+
+export const JournalPage = (): ReactElement => {
+  const { owners, myPractitionerId, isLoading: ownersLoading, isError: ownersFailed } = useJournalOwners();
+  const [pickedOwnerId, setPickedOwnerId] = useState<string>();
+  // While the staff list loads, start on the user's own journal rather than wait for it. A user without a journal
+  // gets a failed request, hidden behind the spinner, then the first owner's once the list arrives. A list that
+  // fails to load keeps the user on their own journal.
+  const ownerId =
+    pickedOwnerId ??
+    (ownersLoading || ownersFailed || owners.some((o) => o.practitionerId === myPractitionerId)
+      ? myPractitionerId
+      : owners[0]?.practitionerId);
+  const owner = owners.find((o) => o.practitionerId === ownerId);
+  const isMe = ownerId === myPractitionerId;
+
+  const { data, isLoading, dataUpdatedAt } = useProviderJournal(ownerId);
+
+  const [selectedKey, setSelectedKey] = useState<string>();
+  const [showMore, setShowMore] = useState(false);
+  const [showPast, setShowPast] = useState(false);
+
+  // Ages count to when the journal loaded, so rows stay memoized; every reload (tab focus, actions) moves it on,
+  // even one that returns the same journal, which React Query hands back as the same object.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const now = useMemo(() => DateTime.now(), [dataUpdatedAt]);
+
+  const refs = useMemo(() => {
+    if (!data) return undefined;
+    const comingUp = [...data.comingUp.filter((r) => !r.lookahead), ...data.comingUp.filter((r) => r.lookahead)];
+    return {
+      cu: comingUp.map((r) => rowRef('cu', r)),
+      td: data.today.filter((r) => r.waitingSince || isInProgress(r, data.kind)).map((r) => rowRef('td', r)),
+      tdd: data.todayDone.map((r) => rowRef('tdd', r)),
+      pa: data.past.map((r) => rowRef('pa', r)),
+    };
+  }, [data]);
+
+  const allRefs = useMemo(() => (refs ? Object.values(refs).flat() : []), [refs]);
+  const selected = allRefs.find((r) => r.key === selectedKey);
+
+  const changeOwner = (id: string): void => {
+    setPickedOwnerId(id);
+    setSelectedKey(undefined);
+    setShowMore(false);
+    setShowPast(false);
+  };
+
+  const kind = data?.kind ?? 'provider';
+
+  const toggleSelected = useCallback(
+    (key: string) => setSelectedKey((current) => (current === key ? undefined : key)),
+    []
+  );
+
+  const renderRow = (ref: JournalRowRef): ReactElement => (
+    <JournalRow
+      key={ref.key}
+      rowRef={ref}
+      kind={kind}
+      now={now}
+      selected={ref.key === selectedKey}
+      onSelect={toggleSelected}
+    />
+  );
+
+  let content: ReactNode;
+  if (ownersLoading || (isLoading && ownerId)) {
+    content = <LoadingSections />;
+  } else if (!data || !refs) {
+    content = (
+      <Typography color="error" sx={{ p: 2 }}>
+        {ownerId ? "Couldn't load the journal. Reload the page and try again." : 'No providers or clinicians found'}
+      </Typography>
+    );
+  } else {
+    const { cu, td } = refs;
+    const readyCount = cu.filter((r) => !r.row.lookahead).length;
+
+    content = (
+      <>
+        {cu.length > 0 && (
+          <Section title="Coming Up" meta={`${plural(readyCount, 'patient')} ready`}>
+            {cu.map(renderRow)}
+          </Section>
+        )}
+        <Section title="Today" sumbar={`${plural(data.seenTodayCount, 'patient')} seen`}>
+          {td.map(renderRow)}
+          {refs.tdd.length > 0 ? (
+            <>
+              {showMore && refs.tdd.map(renderRow)}
+              <Box
+                component="button"
+                type="button"
+                onClick={() => setShowMore(!showMore)}
+                sx={{ ...MORE_SX, border: 0, background: 'none', font: 'inherit' }}
+              >
+                {showMore
+                  ? 'Show less'
+                  : `+ ${refs.tdd.length} ${refs.td.length ? 'more ' : ''}${
+                      refs.tdd.length === 1 ? 'patient' : 'patients'
+                    } seen today, nothing to do`}
+              </Box>
+            </>
+          ) : null}
+        </Section>
+        {refs.pa.length > 0 && (
+          <Section>
+            <Box
+              role="button"
+              tabIndex={0}
+              onClick={() => setShowPast(!showPast)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setShowPast(!showPast);
+                }
+              }}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '14px',
+                border: `1px solid ${JOURNAL_COLORS.line}`,
+                borderRadius: '6px',
+                padding: '7px 12px',
+                margin: '4px 0 6px',
+                cursor: 'pointer',
+              }}
+            >
+              <Box component="b" sx={{ fontWeight: 600, fontSize: 15 }}>
+                {showPast ? '⌄' : '›'} Past
+              </Box>
+              <Box sx={{ ...META_SX, flex: 1 }}>
+                {plural(refs.pa.length, 'patient')} in the last 7 days, nothing left to do
+              </Box>
+              <Box
+                sx={{
+                  color: 'primary.main',
+                  fontWeight: 500,
+                  fontSize: '13.5px',
+                  whiteSpace: 'nowrap',
+                  padding: '2px 4px',
+                }}
+              >
+                {showPast ? 'Hide' : 'Show'}
+              </Box>
+            </Box>
+            {(showPast ? refs.pa : []).map(renderRow)}
+          </Section>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <PageContainer tabTitle="Journal">
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <Box sx={{ containerType: 'inline-size' }}>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr)',
+              gap: `${COLUMN_GAP_PX}px`,
+              alignItems: 'start',
+              [TWO_COLUMN_QUERY]: {
+                gridTemplateColumns: `minmax(${MAIN_MIN_WIDTH}px, 1fr) minmax(${SIDE_MIN_WIDTH}px, ${SIDE_MAX_WIDTH}px)`,
+              },
+            }}
+          >
+            <Paper
+              elevation={0}
+              sx={{
+                // The rows lay themselves out by the list's width.
+                containerType: 'inline-size',
+                borderRadius: '8px',
+                boxShadow: `0 0 0 1px ${JOURNAL_COLORS.line}`,
+                overflow: 'hidden',
+              }}
+            >
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '12px 16px',
+                  borderBottom: `1px solid ${JOURNAL_COLORS.line}`,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Typography component="h1" sx={{ fontSize: 22, fontWeight: 600, color: 'primary.dark' }}>
+                  {owner ? journalTitle(owner.name, isMe) : 'Journal'}
+                </Typography>
+                {/* The page key sits in the title row, inside the page. */}
+                <Box
+                  sx={{
+                    display: 'flex',
+                    gap: '18px',
+                    flexWrap: 'wrap',
+                    flex: 1,
+                    color: JOURNAL_COLORS.text2,
+                    fontSize: '12.5px',
+                  }}
+                >
+                  {(
+                    [
+                      ['blue', 'Ready to see'],
+                      // A clinician's patients in the room are in intake, so the key reads as their rows do.
+                      ['purple', inProgressLabel(kind)],
+                      ['green', 'No action required'],
+                    ] as const
+                  ).map(([color, label]) => (
+                    <Box key={label} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <JournalDot color={color} />
+                      {label}
+                    </Box>
+                  ))}
+                </Box>
+                <Select
+                  size="small"
+                  value={ownerId ?? ''}
+                  onChange={(e) => changeOwner(e.target.value)}
+                  inputProps={{ 'aria-label': 'Journal for' }}
+                  sx={{ height: 36, fontSize: 14 }}
+                  displayEmpty
+                >
+                  {owners.map((o) => (
+                    <MenuItem key={o.practitionerId} value={o.practitionerId}>
+                      Journal for: {o.name}
+                      {o.practitionerId === myPractitionerId ? ' (me)' : ''}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </Box>
+              {owner && !isMe && (
+                <Box
+                  sx={{
+                    margin: '10px 16px 0',
+                    bgcolor: JOURNAL_COLORS.warnTint,
+                    border: `1px solid ${JOURNAL_COLORS.warnLine}`,
+                    borderRadius: '6px',
+                    padding: '7px 12px',
+                    fontSize: '13.5px',
+                  }}
+                >
+                  You&apos;re viewing {owner.name}&apos;s journal. What you can do follows your own permissions.
+                </Box>
+              )}
+              {content}
+            </Paper>
+            <Box
+              component="aside"
+              aria-label="Details"
+              sx={{
+                [TWO_COLUMN_QUERY]: {
+                  position: 'sticky',
+                  top: `calc(${adjustTopForBannerHeight(COLUMN_GAP_PX)}px + var(${NAVBAR_HEIGHT_CSS_VAR}, 0px))`,
+                  maxHeight: `calc(100vh - ${adjustTopForBannerHeight(
+                    COLUMN_GAP_PX * 2
+                  )}px - var(${NAVBAR_HEIGHT_CSS_VAR}, 0px))`,
+                  overflowY: 'auto',
+                },
+              }}
+            >
+              {data && (
+                <JournalSideColumn
+                  selected={selected}
+                  kind={kind}
+                  now={now}
+                  actions={selected ? buildJournalActions(selected) : []}
+                />
+              )}
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+    </PageContainer>
+  );
+};
