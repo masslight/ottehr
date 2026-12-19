@@ -1,5 +1,5 @@
 import { JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { buildJournalActions } from '../../src/features/journal/helpers/journalActions';
 import { journalItemLink, rowRef, visitHeading } from '../../src/features/journal/helpers/journalHelpers';
 
@@ -21,7 +21,8 @@ describe('journal labels use Ottehr names', () => {
       visits: [],
       items: [],
     };
-    const actions = buildJournalActions(rowRef('td', row));
+    const handlers = { onSelect: vi.fn(), onStart: vi.fn(), onText: vi.fn(), onNote: vi.fn(), onAddendum: vi.fn() };
+    const actions = buildJournalActions(rowRef('td', row), 'provider', handlers);
     const byKey = (key: string): { label: string; tooltip: string; disabledReason?: string } | undefined =>
       actions.find((a) => a.key === key);
     expect(byKey('record')).toMatchObject({ label: 'Patient Record', tooltip: 'Patient Record' });

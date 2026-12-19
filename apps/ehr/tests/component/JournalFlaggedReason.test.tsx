@@ -5,9 +5,14 @@ import { JournalRow as JournalRowData, JournalVisit } from 'utils/lib/types/api/
 import { describe, expect, it } from 'vitest';
 import { JournalRow } from '../../src/features/journal/components/JournalRow';
 import { JournalSideColumn } from '../../src/features/journal/components/JournalSideColumn';
+import { JournalActionHandlers } from '../../src/features/journal/helpers/journalActions';
 import { rowRef } from '../../src/features/journal/helpers/journalHelpers';
 
 const NOW = DateTime.fromISO('2026-11-21T15:00:00.000Z');
+const handlers: JournalActionHandlers = {
+  onSelect: () => {},
+  onText: () => {},
+};
 const comingUp = (reasonForVisit: string): JournalRowData => {
   const visit: JournalVisit = {
     appointmentId: 'appt-1',
@@ -35,6 +40,7 @@ const renderRow = (r: JournalRowData): void => {
       kind="provider"
       now={NOW}
       selected={false}
+      handlers={handlers}
       onSelect={() => {}}
       onOpenTask={() => {}}
     />

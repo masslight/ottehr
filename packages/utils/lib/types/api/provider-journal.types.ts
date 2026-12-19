@@ -1,3 +1,4 @@
+import { Location } from 'fhir/r4b';
 import { z } from 'zod';
 import { TaskAlertCode } from '../data/tasks/types';
 import { VisitStatusLabel } from './appointment.types';
@@ -115,6 +116,8 @@ export interface JournalVisit {
   hasProgressNote: boolean;
   /** The phone that booked the visit in the patient portal, from its created-by tag; none when staff booked it. */
   bookingPhone?: string;
+  /** The encounter's Location, trimmed to what quick texts use: name, phone, review link. */
+  location?: Location;
 }
 
 export interface JournalPhone {
@@ -131,6 +134,8 @@ export interface JournalPatient {
   firstName?: string;
   lastName?: string;
   phones: JournalPhone[];
+  /** An unread text from an account phone (the tracking board's unread rule); opening the chat marks it read. */
+  hasUnreadTexts?: boolean;
 }
 
 export interface JournalRow {
@@ -155,6 +160,8 @@ export interface JournalRow {
   role?: JournalKind;
   /** Recent: ISO start of the newest visit on this journal the patient was seen at. */
   lastSeen?: string;
+  /** A row with no visit: its newest to-do's own Location, trimmed like `JournalVisit.location` (chat quick texts). */
+  location?: Location;
 }
 
 export interface GetProviderJournalResponse {

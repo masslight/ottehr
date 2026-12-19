@@ -6,7 +6,7 @@ import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { FLAGGED_REASON_FOR_VISIT_TOOLTIP } from 'src/constants';
 import { JournalItem, JournalKind, JournalRow as JournalRowData } from 'utils/lib/types/api/provider-journal.types';
-import { buildJournalActions, ROW_ICON_ORDER } from '../helpers/journalActions';
+import { buildJournalActions, JournalActionHandlers, ROW_ICON_ORDER } from '../helpers/journalActions';
 import {
   formatAge,
   formatVisitDay,
@@ -31,6 +31,8 @@ interface Props {
   kind: JournalKind;
   now: DateTime;
   selected: boolean;
+  /** Must not change between renders, or every row redraws. */
+  handlers: JournalActionHandlers;
   onSelect: (key: string) => void;
   onOpenTask: (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => void;
 }
@@ -84,11 +86,12 @@ export const JournalRow = memo(function JournalRow({
   kind,
   now,
   selected,
+  handlers,
   onSelect,
   onOpenTask,
 }: Props): ReactElement {
   const { row, section } = rowRef;
-  const actions = useMemo(() => buildJournalActions(rowRef), [rowRef]);
+  const actions = useMemo(() => buildJournalActions(rowRef, kind, handlers), [rowRef, kind, handlers]);
   const items = row.items.map((item, index) => (
     <Box component="span" key={item.id}>
       <JournalItemLink item={item} now={now} onOpenTask={(item, anchor) => onOpenTask(row, item, anchor)} />
