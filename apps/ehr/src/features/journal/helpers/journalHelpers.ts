@@ -1,7 +1,12 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
-import { getManualTaskLink, PATIENT_REQUEST_ACTION, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
+import {
+  getManualTaskLink,
+  OPEN_DOSESPOT,
+  PATIENT_REQUEST_ACTION,
+  VIEW_FAX,
+} from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
   getDrExternalLabEditUrl,
@@ -174,6 +179,8 @@ export const patientRecordUrl = (patientId: string): string => `/patient/${patie
 export interface TaskMenuAction {
   label: string;
   href?: string;
+  /** "Open DoseSpot" signs the signed-in user into the e-prescribing service instead of opening a page. */
+  dosespot?: boolean;
 }
 
 export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined => {
@@ -193,6 +200,8 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
     }
     case 'fax':
       return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
+    case 'erx':
+      return { label: OPEN_DOSESPOT, dosespot: true };
     case 'task': {
       if (item.category === DME_TASK.category) return button('Go to Order');
       // A manual task has "Go to task" only when the Tasks page builds it a link.

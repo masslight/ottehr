@@ -6,7 +6,7 @@ import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { FAX_TASK, MANUAL_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
-import { journalItemLink } from '../../src/features/journal/helpers/journalHelpers';
+import { journalItemLink, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
 import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
 
 const item = (overrides: Partial<JournalItem>): JournalItem => ({
@@ -137,6 +137,15 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     it('opens what the Tasks page opens for a preliminary result matched to a visit', () => {
       const prelim = LAB_ORDER_TASK.code.reviewPreliminaryResult;
       expect(journalItemLink(lab(prelim, true))).toBe(fhirTaskToTask(reviewTask(prelim, 'sr-1')).action?.link);
+    });
+  });
+});
+
+describe('taskMenuAction names the Tasks page button', () => {
+  it("offers the eRX notifications task's Open DoseSpot, which opens no page", () => {
+    expect(taskMenuAction(item({ kind: 'erx', label: 'Check eRX notifications' }))).toEqual({
+      label: 'Open DoseSpot',
+      dosespot: true,
     });
   });
 });
