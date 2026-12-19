@@ -3,6 +3,7 @@ import { Box, Link } from '@mui/material';
 import { DateTime } from 'luxon';
 import { KeyboardEvent, MouseEvent, ReactElement } from 'react';
 import { GenericToolTip } from 'src/components/GenericToolTip';
+import { StatusChip } from 'src/components/StatusChip';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
 import { TaskAlertDisplay } from 'utils/lib/types/data/tasks/types';
 import { formatAge, JOURNAL_COLORS, journalItemLink } from '../helpers/journalHelpers';
@@ -77,6 +78,12 @@ export const JournalItemLink = ({ item, now, onOpenTask, inPanel }: Props): Reac
               item.assignedTo ? `, assigned to ${item.assignedTo}` : ''
             }`}
       </Box>
+      {item.overdue && (
+        // The Tasks page's chip for a referral task past its due date.
+        <Box component="span" sx={{ display: 'inline-block', ml: 1, verticalAlign: 'middle' }}>
+          <StatusChip status="Overdue" style="orange" />
+        </Box>
+      )}
     </Box>
   );
 };
