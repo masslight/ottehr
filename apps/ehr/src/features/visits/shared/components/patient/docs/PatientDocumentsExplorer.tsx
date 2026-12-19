@@ -544,7 +544,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
           onUploaded={handleUploaded}
         />
       )}
-      <SendDocumentsDialog controller={sendDocumentsController} title="Send Document" />
+      <SendDocumentsDialog controller={sendDocumentsController} title="Send document" />
     </Stack>
   );
 };

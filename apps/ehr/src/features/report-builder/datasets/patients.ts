@@ -20,6 +20,7 @@ async function fetchAdHocPatients({
   queryClient,
   dateRange,
   options,
+  savedReportId,
 }: FetchContext): Promise<AdHocRow[]> {
   const opts = options ?? {};
 
@@ -30,6 +31,7 @@ async function fetchAdHocPatients({
         datasetId: 'patients',
         dateRange,
         options: opts,
+        savedReportId,
       }),
     staleTime: ADHOC_QUERY_STALE_MS,
   });

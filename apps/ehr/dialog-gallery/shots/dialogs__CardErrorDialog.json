@@ -1,0 +1,65 @@
+{
+  "id": "dialogs/CardErrorDialog",
+  "status": "ok",
+  "title": "Card cannot be saved (paperwork credit-card field)",
+  "source": "packages/ui-components/lib/components/paperwork/form-components/credit-card/CardErrorDialog.tsx",
+  "base": "ui-components intake CustomDialog",
+  "kind": "confirm",
+  "where": "Patient paperwork (PagedQuestionnaire) when saving a credit card fails. In the EHR it is only mounted, closed, inside PagedQuestionnaire (EditFormResponseDialog, QuestionnairePreview).",
+  "notes": "FORCED STATE: opened by setting useCreditCardStore directly; nothing in apps/ehr/src imports this dialog and EHR forms have no credit-card field to trigger it. Rendered under the EHR theme, not the intake theme where it normally appears. Also the only use of ui-components intake/CustomDialog.",
+  "shot": "dialogs__CardErrorDialog.png",
+  "full": "dialogs__CardErrorDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 500,
+      "height": 242,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Card cannot be saved",
+      "isDialogTitle": false,
+      "fontSize": "32px",
+      "fontWeight": "600",
+      "color": "rgb(33, 105, 245)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Continue anyway",
+        "variant": "outlined",
+        "color": "Secondary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 39,
+        "x": 40
+      },
+      {
+        "label": "Edit card information",
+        "variant": "contained",
+        "color": "Secondary",
+        "inActions": false,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "700",
+        "height": 39,
+        "x": 240
+      }
+    ]
+  },
+  "unmatched": []
+}

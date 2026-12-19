@@ -19,12 +19,12 @@ import {
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
   VACCINE_ADMINISTRATION_VIS_DATE_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { CvxVaccine } from 'utils/lib/types/data/immunization/vaccine-codes';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 
 export const CONTAINED_MEDICATION_ID = 'medication';

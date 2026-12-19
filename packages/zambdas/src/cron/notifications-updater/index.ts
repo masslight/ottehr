@@ -32,7 +32,7 @@ import {
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getPatchBinary, getPatchOperationForNewMetaTag, normalizePhoneNumber } from 'utils/lib/fhir/resourcePatch';
 import { removePrefix } from 'utils/lib/helpers/helpers';
-import { Secrets } from 'utils/lib/secrets';
+import { getOptionalSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   AppointmentProviderNotificationTags,
@@ -69,6 +69,7 @@ import { USER_TIMEZONE_EXTENSION_URL } from 'utils/lib/types/constants';
 import { ERX_TASK, FAX_TASK, getTaskInputValue } from 'utils/lib/types/data/tasks/types';
 import { getInPersonVisitStatus } from 'utils/lib/utils/visitUtils';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
+import { reportSmsError } from '../../shared/communication';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getNoteTaskId, isTaskNote, isTaskNoteUnreadBy, TASK_NOTE_TAG } from '../../shared/notes';
 import { hasOverdueNotifiedTag, OPEN_TASK_STATUSES } from '../../shared/referrals/referral-task';
@@ -89,11 +90,11 @@ export const READY_OR_UNSIGNED_ENCOUNTER_STATUSES: Encounter['status'][] = ['pla
 export function resolveTaskRecipients(
   task: Task,
   owner: Practitioner | undefined,
-  activeProviders: Practitioner[]
+  activeStaff: Practitioner[]
 ): Practitioner[] {
   if (owner) return [owner];
   const taskCode = task.code?.coding?.find((c) => c.system === OttehrTaskSystem)?.code;
-  if (taskCode === VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE) return activeProviders;
+  if (taskCode === VIDEO_CHAT_WAITING_ROOM_NOTIFICATION_TASK_CODE) return activeStaff;
   return [];
 }
 
@@ -156,25 +157,21 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
   // Generous 1h lookback; the per-resource idempotency tags — not the window — gate "already notified?".
   const notificationWindowStart = DateTime.utc().minus({ hours: 1 });
 
-  const [
-    readyOrUnsignedVisitPackages,
-    { activeStaffMap, activeProvidersMap },
-    recentTaskResources,
-    openReferralTaskResources,
-  ] = await Promise.all([
-    getResourcePackagesAppointmentsMap(
-      oystehr,
-      READY_OR_UNSIGNED_ENCOUNTER_STATUSES,
-      // getting ready and unsigned appointments for the last 49 hours just to send appropriate notifications
-      // on unsigned appointments that are in the unsigned state for too long
-      DateTime.utc().minus(Duration.fromISO('PT49H')),
-      // 'booked' for telemed appointment notifications, 'arrived' for waiting room notifications
-      ['booked', 'arrived']
-    ),
-    getActiveStaffAndProviders(oystehr),
-    getRecentTaskResources(oystehr, notificationWindowStart),
-    getOpenReferralTaskResources(oystehr),
-  ]);
+  const [readyOrUnsignedVisitPackages, activeStaffMap, recentTaskResources, openReferralTaskResources] =
+    await Promise.all([
+      getResourcePackagesAppointmentsMap(
+        oystehr,
+        READY_OR_UNSIGNED_ENCOUNTER_STATUSES,
+        // getting ready and unsigned appointments for the last 49 hours just to send appropriate notifications
+        // on unsigned appointments that are in the unsigned state for too long
+        DateTime.utc().minus(Duration.fromISO('PT49H')),
+        // 'booked' for telemed appointment notifications, 'arrived' for waiting room notifications
+        ['booked', 'arrived']
+      ),
+      getActiveStaff(oystehr),
+      getRecentTaskResources(oystehr, notificationWindowStart),
+      getOpenReferralTaskResources(oystehr),
+    ]);
   const recentlyCreatedTasks = recentTaskResources.filter((res): res is Task => res.resourceType === 'Task');
   const recentlyAssignedTasksMap = buildRecentlyAssignedTasksMap(recentTaskResources, notificationWindowStart);
   const overdueReferralTasks = findOverdueReferralTasks(openReferralTaskResources, DateTime.utc());
@@ -182,7 +179,6 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
   // that even the assigned-task id list is worth dropping (the ids are recoverable from FHIR).
   const runCounts = [
     `ready or unsigned visits: ${Object.keys(readyOrUnsignedVisitPackages).length}`,
-    `active providers: ${Object.keys(activeProvidersMap).length}`,
     `active staff: ${Object.keys(activeStaffMap).length}`,
     `recently created tasks: ${recentlyCreatedTasks.length}`,
     `recently assigned tasks: ${Object.keys(recentlyAssignedTasksMap).length}`,
@@ -226,7 +222,7 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
           );
           postponedCommunications.forEach((communication) => {
             const communicationPractitionerId = communication.recipient![0].reference!.split('/')[1];
-            const practitioner = activeProvidersMap[communicationPractitionerId];
+            const practitioner = activeStaffMap[communicationPractitionerId];
             const notificationSettings = getProviderNotificationSettingsForPractitioner(practitioner);
             if (notificationSettings && notificationSettings.telemedNotificationsEnabled) {
               const newStatus = getCommunicationStatus(notificationSettings);
@@ -267,7 +263,7 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
             .toFormat('h:mm a');
         };
 
-        // Notify every provider whose V2 row matches this appointment. Idempotent via an appointment
+        // Notify every staff member whose V2 row matches this appointment. Idempotent via an appointment
         // meta.tag; each row uses its own tag system so the two markers never clobber each other.
         const emitTelemedNotification = (
           rowSelector: (prefs: ProviderNotificationPreferencesV2) => NotificationRowPref,
@@ -287,7 +283,7 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
           );
 
           const locationId = location?.id;
-          for (const provider of Object.values(activeProvidersMap)) {
+          for (const provider of Object.values(activeStaffMap)) {
             const prefs = getPrefsCached(provider);
             if (!prefs) continue;
             const row = rowSelector(prefs);
@@ -440,7 +436,7 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
       );
       if (isProcessed) return;
 
-      const recipients = resolveTaskRecipients(task, practitioner, Object.values(activeProvidersMap));
+      const recipients = resolveTaskRecipients(task, practitioner, Object.values(activeStaffMap));
       if (recipients.length === 0) return;
 
       queueTaskMetaTag(task, {
@@ -616,10 +612,14 @@ export const index = wrapHandler('notification-Updater', async (input: ZambdaInp
         oystehr.transactionalSMS.send({ resource: practitionerRef, message })
       )
     );
+    // Best-effort env for Sentry gating; a missing secret must not crash the notification run.
+    const environment = getOptionalSecret(SecretsKeys.ENVIRONMENT, secrets) ?? '';
     smsResults.forEach((result, index) => {
       if (result.status === 'rejected') {
-        console.error(`Error sending SMS notification to ${smsToSend[index].practitionerRef}`, result.reason);
-        captureException(result.reason);
+        const { practitionerRef } = smsToSend[index];
+        console.error(`Error sending SMS notification to ${practitionerRef}`, result.reason);
+        // Classify so a provider's unreachable number (invalid/not routeable) is a warning, not an error.
+        reportSmsError(result.reason, environment, practitionerRef);
       }
     });
   }
@@ -769,27 +769,18 @@ async function getResourcePackagesAppointmentsMap(
   return resourcePackagesMap;
 }
 
-/**
- * One fetch for both audiences: `activeStaffMap` is all active staff with a Practitioner profile
- * regardless of role (so category notifications reach Billing/Coding/etc. — the subscription, not the
- * role, is the access control); `activeProvidersMap` is the Provider-role subset the telemed paths use.
- */
-const getActiveStaffAndProviders = async (
-  oystehr: Oystehr
-): Promise<{ activeStaffMap: ProvidersMap; activeProvidersMap: ProvidersMap }> => {
+const getActiveStaff = async (oystehr: Oystehr): Promise<ProvidersMap> => {
   const [employees, roles] = await Promise.all([getEmployees(oystehr), getRoles(oystehr)]);
 
   const inactiveRoleId = roles.find((role: any) => role.name === RoleType.Inactive)?.id;
-  const providerRoleId = roles.find((role: any) => role.name === RoleType.Provider)?.id;
-  if (!inactiveRoleId || !providerRoleId) {
-    throw new Error('Error searching for Inactive or Provider role.');
+  if (!inactiveRoleId) {
+    throw new Error('Error searching for Inactive role.');
   }
 
   const practitionerIds = employees.map((employee) => getIdFromReference(employee.profile));
 
-  const [inactiveRoleMembers, providerRoleMembers, practitionerResources] = await Promise.all([
+  const [inactiveRoleMembers, practitionerResources] = await Promise.all([
     getRoleMembers(inactiveRoleId, oystehr),
-    getRoleMembers(providerRoleId, oystehr),
     // Paginate: one capped page would silently drop practitioners (and their subscriptions) in a large org.
     getAllFhirSearchPages<Practitioner>(
       {
@@ -801,22 +792,17 @@ const getActiveStaffAndProviders = async (
   ]);
 
   const inactiveUsersMap = new Map(inactiveRoleMembers.map((user) => [user.id, user]));
-  const providerUsersMap = new Map(providerRoleMembers.map((user) => [user.id, user]));
   const practitionerById = new Map(practitionerResources.map((res) => [res.id, res]));
 
   const activeStaffMap: ProvidersMap = {};
-  const activeProvidersMap: ProvidersMap = {};
   employees.forEach((employee) => {
     if (inactiveUsersMap.has(employee.id)) return;
     const practitionerId = getIdFromReference(employee.profile, 'Practitioner');
     const practitioner = practitionerId ? practitionerById.get(practitionerId) : undefined;
     if (!practitioner) return;
     activeStaffMap[practitioner.id!] = practitioner;
-    if (providerUsersMap.has(employee.id)) {
-      activeProvidersMap[practitioner.id!] = practitioner;
-    }
   });
-  return { activeStaffMap, activeProvidersMap };
+  return activeStaffMap;
 };
 
 /**

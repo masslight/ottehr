@@ -1,0 +1,75 @@
+{
+  "id": "visits-a/DeleteProcedureDialog",
+  "status": "ok",
+  "title": "Delete procedure",
+  "source": "apps/ehr/src/features/visits/in-person/components/DeleteProcedureDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "In-person visit → Procedures → delete icon on a procedure row",
+  "notes": "Rendered through the real useDeleteProcedureDialog hook from a minimal host; procedure name is mock data.",
+  "shot": "visits-a__DeleteProcedureDialog.png",
+  "full": "visits-a__DeleteProcedureDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 248,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete procedure",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Procedure"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Procedure",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 271
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -1,0 +1,75 @@
+{
+  "id": "dialogs/PaymentDetailsDialog.externalRefund",
+  "status": "ok",
+  "title": "Record external refund (card)",
+  "source": "apps/ehr/src/components/dialogs/PaymentDetailsDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Payment Details dialog → \"Record External Refund\"",
+  "notes": "PaymentActionDialog (file-private) in its external-refund variant, stacked on top of Payment Details; initial state.",
+  "shot": "dialogs__PaymentDetailsDialog.externalRefund.png",
+  "full": "dialogs__PaymentDetailsDialog.externalRefund.full.png",
+  "measured": {
+    "surfaceCount": 2,
+    "paper": {
+      "width": 444,
+      "height": 539,
+      "padding": "8px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Record External Refund",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 16px",
+      "labels": [
+        "Cancel",
+        "Record Refund"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Record Refund",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "24px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 280
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -7,6 +7,13 @@ import { useChartData } from './shared/hooks/useChartData';
 import { useChartSection } from './shared/hooks/useChartSection';
 import { useSaveChartData } from './shared/stores/appointment/appointment.store';
 
+const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+export const isSuggestionInText = (fieldText: string | undefined, suggestion: string): boolean => {
+  const needle = normalizeWhitespace(suggestion);
+  return needle.length > 0 && normalizeWhitespace(fieldText ?? '').includes(needle);
+};
+
 export const AiHpiSuggestion: FC = () => {
   const { chartData } = useChartData();
   const { mutate: saveChartData } = useSaveChartData();
@@ -24,6 +31,10 @@ export const AiHpiSuggestion: FC = () => {
   const appendToHpi = useCallback(
     (text: string, resourceId?: string) => {
       const current = encounterNotes?.chiefComplaint?.text || '';
+      if (isSuggestionInText(current, text)) {
+        if (resourceId) setAppendedIds((prev) => new Set(prev).add(resourceId));
+        return;
+      }
       const newText = current ? `${current}\n\n${text}` : text;
       // Optimistic update — appears instantly in the text field
       setSectionData({ chiefComplaint: { ...encounterNotes?.chiefComplaint, text: newText } });
@@ -64,6 +75,10 @@ export const AiHpiSuggestion: FC = () => {
   const appendToMoi = useCallback(
     (text: string, resourceId?: string) => {
       const current = encounterNotes?.mechanismOfInjury?.text || '';
+      if (isSuggestionInText(current, text)) {
+        if (resourceId) setAppendedIds((prev) => new Set(prev).add(resourceId));
+        return;
+      }
       const newText = current ? `${current}\n\n${text}` : text;
       // Optimistic update — appears instantly in the text field
       setSectionData({ mechanismOfInjury: { ...encounterNotes?.mechanismOfInjury, text: newText } });
@@ -101,6 +116,16 @@ export const AiHpiSuggestion: FC = () => {
     [encounterNotes, saveChartData, setSectionData]
   );
 
+  const addedIds = new Set(appendedIds);
+  for (const [suggestions, fieldText] of [
+    [aiHistoryOfPresentIllness, encounterNotes?.chiefComplaint?.text],
+    [aiMechanismOfInjury, encounterNotes?.mechanismOfInjury?.text],
+  ] as const) {
+    for (const suggestion of suggestions ?? []) {
+      if (suggestion.resourceId && isSuggestionInText(fieldText, suggestion.value)) addedIds.add(suggestion.resourceId);
+    }
+  }
+
   if (
     (!aiHistoryOfPresentIllness || aiHistoryOfPresentIllness.length === 0) &&
     (!aiMechanismOfInjury || aiMechanismOfInjury.length === 0)
@@ -118,7 +143,7 @@ export const AiHpiSuggestion: FC = () => {
             chartData={chartData}
             content={aiHistoryOfPresentIllness}
             onAppendToNote={appendToHpi}
-            appendedNoteIds={appendedIds}
+            appendedNoteIds={addedIds}
           />
         </>
       )}
@@ -129,7 +154,7 @@ export const AiHpiSuggestion: FC = () => {
             chartData={chartData}
             content={aiMechanismOfInjury}
             onAppendToNote={appendToMoi}
-            appendedNoteIds={appendedIds}
+            appendedNoteIds={addedIds}
           />
         </>
       )}

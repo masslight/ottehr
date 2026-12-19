@@ -9,7 +9,8 @@ import {
   EXPORT_CLAIMS_MATCH_LIMIT,
 } from 'utils/lib/types/data/billing/billing.constants';
 import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
-import { CLAIM_EXPORT_HEADERS, claimExportRow } from '../../../billing/claim-export-csv';
+import { CLAIMS_LIST_COLUMN_IDS, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
+import { claimExportHeaders, claimExportRow } from '../../../billing/claim-export-csv';
 import {
   buildClaimFilterParams,
   CLAIM_LIST_PARAMS,
@@ -56,8 +57,8 @@ async function performEffect(
   oystehr: Oystehr,
   params: ExportBillingClaimsCsvParams
 ): Promise<{ taskStatus: Task['status']; statusReason: string }> {
-  const { taskId, secrets, ...filters } = params;
-  const { rows, incomplete } = await buildRows(oystehr, filters);
+  const { taskId, secrets, columns = CLAIMS_LIST_COLUMN_IDS, ...filters } = params;
+  const { rows, incomplete } = await buildRows(oystehr, filters, columns);
 
   const projectId = getSecret(SecretsKeys.PROJECT_ID, secrets);
   const projectApi = getSecret(SecretsKeys.PROJECT_API, secrets);
@@ -67,7 +68,7 @@ async function performEffect(
   await oystehr.z3.uploadFile({
     bucketName,
     'objectPath+': objectPath,
-    file: new Blob([toCsv(CLAIM_EXPORT_HEADERS, rows)], { type: 'text/csv' }),
+    file: new Blob([toCsv(claimExportHeaders(columns), rows)], { type: 'text/csv' }),
   });
 
   await oystehr.fhir.patch({
@@ -96,7 +97,11 @@ export interface ClaimExportRows {
   incomplete: boolean;
 }
 
-async function buildRows(oystehr: Oystehr, filters: ExportBillingClaimsInput): Promise<ClaimExportRows> {
+async function buildRows(
+  oystehr: Oystehr,
+  filters: Omit<ExportBillingClaimsInput, 'columns'>,
+  columns: readonly ClaimsListColumnId[]
+): Promise<ClaimExportRows> {
   const filterParams = await buildClaimFilterParams({
     oystehr,
     params: filters,
@@ -122,7 +127,7 @@ async function buildRows(oystehr: Oystehr, filters: ExportBillingClaimsInput): P
       claims: fresh,
       includedResources,
     });
-    rows.push(...items.map(claimExportRow));
+    rows.push(...items.map((item) => claimExportRow(item, columns)));
   };
 
   const truncated = (): ClaimExportRows => {

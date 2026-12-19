@@ -43,7 +43,7 @@ describe('update-billing-coverage', () => {
     const result = await performEffect(
       oystehr,
       { coverageId: 'cov-1', claimId: CLAIM_ID, memberId: 'NEW-456', secrets: {} },
-      { patientId: 'pat-1', coverage: structuredClone(coverage), agent }
+      { patientId: 'pat-1', coverage: structuredClone(coverage), agent, accounts: [] }
     );
 
     expect(result).toEqual({ id: 'cov-1' });
@@ -74,7 +74,7 @@ describe('update-billing-coverage', () => {
         policyHolder: { firstName: 'Pat', lastName: 'Holder', dob: '1980-01-01', gender: 'female' },
         secrets: {},
       },
-      { patientId: 'pat-1', coverage: structuredClone(coverage), agent }
+      { patientId: 'pat-1', coverage: structuredClone(coverage), agent, accounts: [] }
     );
 
     const requests = transaction.mock.calls[0][0].requests;
@@ -114,7 +114,7 @@ describe('update-billing-coverage', () => {
       ...structuredClone(coverage),
       subscriber: { reference: 'RelatedPerson/rp-1' },
     };
-    const { oystehr, transaction } = makeOystehr({ 'rp-1': currentSubscriber });
+    const { oystehr, transaction } = makeOystehr();
 
     await performEffect(
       oystehr,
@@ -125,7 +125,7 @@ describe('update-billing-coverage', () => {
         policyHolder: { firstName: 'Pat', lastName: 'Holder', dob: '1980-01-01', gender: 'female' },
         secrets: {},
       },
-      { patientId: 'pat-1', coverage: withSubscriber, agent }
+      { patientId: 'pat-1', coverage: withSubscriber, agent, accounts: [], currentSubscriber }
     );
 
     const requests = transaction.mock.calls[0][0].requests;
@@ -159,7 +159,7 @@ describe('update-billing-coverage', () => {
     await performEffect(
       oystehr,
       { coverageId: 'cov-1', relationship: 'Self', secrets: {} },
-      { patientId: 'pat-1', coverage: withMissingSubscriber }
+      { patientId: 'pat-1', coverage: withMissingSubscriber, accounts: [] }
     );
 
     const requests = transaction.mock.calls[0][0].requests;
@@ -174,14 +174,17 @@ describe('update-billing-coverage', () => {
       ...structuredClone(coverage),
       subscriber: { reference: 'RelatedPerson/rp-1' },
     };
-    const { oystehr, transaction } = makeOystehr({
-      'rp-1': { resourceType: 'RelatedPerson', id: 'rp-1', patient: { reference: 'Patient/pat-1' } },
-    });
+    const currentSubscriber: RelatedPerson = {
+      resourceType: 'RelatedPerson',
+      id: 'rp-1',
+      patient: { reference: 'Patient/pat-1' },
+    };
+    const { oystehr, transaction } = makeOystehr();
 
     await performEffect(
       oystehr,
       { coverageId: 'cov-1', relationship: 'Self', secrets: {} },
-      { patientId: 'pat-1', coverage: withSubscriber }
+      { patientId: 'pat-1', coverage: withSubscriber, accounts: [], currentSubscriber }
     );
 
     const requests = transaction.mock.calls[0][0].requests;
@@ -206,7 +209,7 @@ describe('update-billing-coverage', () => {
         policyHolder: { firstName: 'Pat', lastName: 'Holder', dob: '1980-01-01', gender: 'female' },
         secrets: {},
       },
-      { patientId: 'pat-1', coverage: withMissingSubscriber }
+      { patientId: 'pat-1', coverage: withMissingSubscriber, accounts: [] }
     );
 
     const requests = transaction.mock.calls[0][0].requests;
@@ -228,7 +231,7 @@ describe('update-billing-coverage', () => {
       performEffect(
         oystehr,
         { coverageId: 'cov-1', groupNumber: '', secrets: {} },
-        { patientId: 'pat-1', coverage: withGroup }
+        { patientId: 'pat-1', coverage: withGroup, accounts: [] }
       )
     ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
     expect(transaction).not.toHaveBeenCalled();
@@ -240,7 +243,7 @@ describe('update-billing-coverage', () => {
     await performEffect(
       oystehr,
       { coverageId: 'cov-1', memberId: 'NEW-456', secrets: {} },
-      { patientId: 'pat-1', coverage: structuredClone(coverage) }
+      { patientId: 'pat-1', coverage: structuredClone(coverage), accounts: [] }
     );
 
     expect(transaction).toHaveBeenCalledTimes(1);

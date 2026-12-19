@@ -6,8 +6,6 @@ import {
   Button,
   CircularProgress,
   Dialog,
-  DialogContent,
-  DialogTitle,
   Divider,
   GridLegacy as Grid,
   IconButton,
@@ -20,20 +18,25 @@ import {
   useTheme,
 } from '@mui/material';
 import Typography from '@mui/material/Typography';
+import { useQueryClient } from '@tanstack/react-query';
 import { Location, Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { ChangeEvent, memo, ReactElement, UIEvent, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, memo, ReactElement, UIEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { getPatientName } from 'src/shared/utils/getPatientName';
-import { initialsFromName, markAllMessagesRead } from 'utils/lib/fhir/chat';
+import { initialsFromName } from 'utils/lib/fhir/chat';
 import { AppointmentMessaging, ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { Timezone } from 'utils/lib/types/common';
+import { markChatMessagesRead } from '../../api/api';
 import { CompleteConfiguration } from '../../components/CompleteConfiguration';
 import { LANGUAGES } from '../../constants';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { useApiClients } from '../../hooks/useAppClients';
 import useEvolveUser, { EvolveUser } from '../../hooks/useEvolveUser';
 import {
+  CHAT_MESSAGES_POLL_MS,
   hasUnresolvedTokens,
+  markChatMessagesReadInCache,
   QuickTextsContext,
   resolveOfferedQuickTexts,
   useFetchChatMessagesQuery,
@@ -84,6 +87,7 @@ const ChatModal = memo(
     patient,
     onClose,
     onMarkAllRead,
+    onReadStateSettled,
     quickTextsContext,
     sendDisabled = false,
   }: {
@@ -92,13 +96,20 @@ const ChatModal = memo(
     currentLocation?: Location;
     onClose: () => void;
     onMarkAllRead: () => void;
+    onReadStateSettled?: () => void;
     quickTextsContext: QuickTextsContext;
     sendDisabled?: boolean;
   }): ReactElement => {
     const theme = useTheme();
-    const { oystehr } = useApiClients();
+    const { oystehrZambda } = useApiClients();
     const currentUser = useEvolveUser();
+    const queryClient = useQueryClient();
     const [_messages, _setMessages] = useState<MessageModel[]>([]);
+    // A conversation request started before mark-read finished still has these as unread.
+    const markedReadIds = useRef(new Set<string>());
+    const setMessagesKeepingReads = useCallback((next: MessageModel[]) => {
+      _setMessages(next.map((m) => (markedReadIds.current.has(m.id) ? { ...m, isRead: true } : m)));
+    }, []);
     const [messageText, setMessageText] = useState<string>('');
     const [quickTextsOpen, setQuickTextsOpen] = useState<boolean>(false);
     const [quickTextSearchTerm, setQuickTextSearchTerm] = useState<string>('');
@@ -128,7 +139,7 @@ const ChatModal = memo(
     }, [model?.recipients]);
 
     const sendMessagesMutation = useSendMessagesMutation(
-      model?.recipients || [],
+      patientFromAppointment.id,
       messageText,
       (sendResult) => {
         if (sendResult) {
@@ -136,13 +147,23 @@ const ChatModal = memo(
           setMessageText('');
           // The lock is released when this refetch settles, not when the selected ID shows up: get-conversation
           // dedupes identical multi-recipient sends and may drop the Communication this result points at.
+          const keepSendResult = (): void =>
+            _setMessages((previous) =>
+              previous.some((m) => m.id === sendResult.id) ? previous : [...previous, sendResult]
+            );
           void refetchMessages()
             .then((result) => {
-              if (result.data) {
-                _setMessages(result.data);
+              if (result.data && !result.isError) {
+                setMessagesKeepingReads(result.data);
+              } else {
+                console.error('failed to refresh messages after send: ', result.error);
+                keepSendResult();
               }
             })
-            .catch((e) => console.error('failed to refresh messages after send: ', e))
+            .catch((e) => {
+              console.error('failed to refresh messages after send: ', e);
+              keepSendResult();
+            })
             .finally(() => setPendingMessageSend(undefined));
         } else {
           throw new Error('send message failed - no id returned');
@@ -154,7 +175,7 @@ const ChatModal = memo(
       }
     );
 
-    const { isFetching: isMessagesFetching, refetch: refetchMessages } = useFetchChatMessagesQuery(
+    const { isLoading: isMessagesLoading, refetch: refetchMessages } = useFetchChatMessagesQuery(
       timezone,
       patientFromAppointment.id,
       numbersToSendTo,
@@ -163,8 +184,9 @@ const ChatModal = memo(
           return;
         }
         // Polling also lands here, so this must not clear pendingMessageSend; the post-send refetch does that.
-        _setMessages(messages);
-      }
+        setMessagesKeepingReads(messages);
+      },
+      CHAT_MESSAGES_POLL_MS
     );
 
     const [messages]: [MessageModel[]] = useMemo(() => {
@@ -179,27 +201,22 @@ const ChatModal = memo(
       })?.id;
     }, [messages]);
 
-    const hasUnreadMessages = model?.hasUnreadMessages;
-
     const markAllRead = async (): Promise<void> => {
-      if (currentUser && oystehr && hasUnreadMessages) {
+      const unreadPatientMessageIds = messages.filter((m) => !m.isRead && m.isFromPatient).map((m) => m.id);
+      if (currentUser && oystehrZambda && unreadPatientMessageIds.length > 0) {
+        onMarkAllRead();
         try {
-          await markAllMessagesRead({
-            chat: messages,
-            user: currentUser,
-            oystehr,
+          await markChatMessagesRead(oystehrZambda, {
+            patientId: patientFromAppointment.id,
+            messageIds: unreadPatientMessageIds,
           });
-          _setMessages(
-            messages.map((m) => {
-              return {
-                ...m,
-                isRead: true,
-              };
-            })
-          );
-          onMarkAllRead();
+          unreadPatientMessageIds.forEach((id) => markedReadIds.current.add(id));
+          _setMessages((current) => current.map((m) => (markedReadIds.current.has(m.id) ? { ...m, isRead: true } : m)));
+          markChatMessagesReadInCache(queryClient, patientFromAppointment.id, markedReadIds.current);
         } catch (e) {
           console.error('failed to mark messages as read: ', e);
+        } finally {
+          onReadStateSettled?.();
         }
       }
     };
@@ -252,7 +269,7 @@ const ChatModal = memo(
     }, [visibleQuickTexts, quickTextSearchTerm]);
 
     const MessageBodies: JSX.Element[] = useMemo(() => {
-      if (pendingMessageSend === undefined && isMessagesFetching) {
+      if (pendingMessageSend === undefined && isMessagesLoading) {
         return [];
       }
       return messages.map((message) => {
@@ -270,7 +287,7 @@ const ChatModal = memo(
           />
         );
       });
-    }, [isMessagesFetching, messages, newMessagesStartId, pendingMessageSend, timezone]);
+    }, [isMessagesLoading, messages, newMessagesStartId, pendingMessageSend, timezone]);
 
     useEffect(() => {
       if (MessageBodies.length) {
@@ -336,7 +353,7 @@ const ChatModal = memo(
             id="message-container"
             sx={{ height: '400px', overflowY: 'scroll', padding: '24px 32px 16px 24px' }}
           >
-            {(pendingMessageSend === undefined && isMessagesFetching) || isMessagingConfigLoading ? (
+            {(pendingMessageSend === undefined && isMessagesLoading) || isMessagingConfigLoading ? (
               <Grid
                 item
                 xs={12}
@@ -408,31 +425,14 @@ const ChatModal = memo(
               </Button>
             </Grid>
           </Grid>
-          <Dialog
+          <AppDialog
+            variant="form"
+            size="m"
             open={quickTextsOpen}
             onClose={() => setQuickTextsOpen(false)}
-            maxWidth="sm"
-            fullWidth
-            PaperProps={{ sx: { borderRadius: 2 } }}
+            title="Quick text"
           >
-            <DialogTitle
-              sx={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                px: 3,
-                pt: 3,
-                pb: 1,
-              }}
-            >
-              <Typography variant="h4" color="primary.dark" sx={{ fontWeight: 600 }}>
-                Quick Text
-              </Typography>
-              <IconButton onClick={() => setQuickTextsOpen(false)} size="small">
-                <Close />
-              </IconButton>
-            </DialogTitle>
-            <DialogContent sx={{ px: 3, pt: 1, pb: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
                 <Typography variant="body2" color="text.secondary">
                   Select a quick text to populate the message to the patient
@@ -538,8 +538,8 @@ const ChatModal = memo(
                   </List>
                 )}
               </Box>
-            </DialogContent>
-          </Dialog>
+            </Box>
+          </AppDialog>
         </form>
       </Dialog>
     );

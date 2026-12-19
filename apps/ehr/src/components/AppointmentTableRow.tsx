@@ -51,6 +51,7 @@ import { dataTestIds } from '../constants/data-test-ids';
 import { visitQuickTextsContext } from '../features/chat/chat.queries';
 import { ChatIconButton } from '../features/chat/ChatIconButton';
 import ChatModal from '../features/chat/ChatModal';
+import { useChatReadCallbacks, useChatUnreadStatus } from '../features/chat/chatUnreadStatus.queries';
 import { InfoIconsToolTip } from '../features/visits/shared/components/InfoIconsToolTip';
 import { useOystehrAPIClient } from '../features/visits/shared/hooks/useOystehrAPIClient';
 import { usePractitionerActions } from '../features/visits/shared/hooks/usePractitioner';
@@ -198,7 +199,15 @@ export default function AppointmentTableRow({
   const [room, setRoom] = useState<string>(appointment.room || '');
   const [roomSaving, setRoomSaving] = useState<boolean>(false);
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
-  const [hasUnread, setHasUnread] = useState<boolean>(appointment.smsModel?.hasUnreadMessages || false);
+  const hasUnread = useChatUnreadStatus(appointment.patient.id, appointment.smsModel?.hasUnreadMessages || false);
+  const { onMarkAllRead, onReadStateSettled } = useChatReadCallbacks(appointment.patient.id);
+  const chatAppointment = useMemo(
+    () =>
+      appointment.smsModel
+        ? { ...appointment, smsModel: { ...appointment.smsModel, hasUnreadMessages: hasUnread } }
+        : appointment,
+    [appointment, hasUnread]
+  );
   const user = useEvolveUser();
 
   const [primaryActionButtonLoading, setPrimaryActionButtonLoading] = useState(false);
@@ -238,10 +247,6 @@ export default function AppointmentTableRow({
   // console.log('sms model', appointment.smsModel);
 
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-
-  useEffect(() => {
-    setHasUnread(appointment.smsModel?.hasUnreadMessages || false);
-  }, [appointment.smsModel?.hasUnreadMessages]);
 
   const handleArrivedClick = async (_event: React.MouseEvent<HTMLElement>): Promise<void> => {
     if (!oystehr) {
@@ -480,10 +485,6 @@ export default function AppointmentTableRow({
   const onCloseChat = useCallback(() => {
     setChatModalOpen(false);
   }, [setChatModalOpen]);
-
-  const onMarkAllRead = useCallback(() => {
-    setHasUnread(false);
-  }, [setHasUnread]);
 
   if (isMobile) {
     return (
@@ -1056,10 +1057,11 @@ export default function AppointmentTableRow({
       </TableCell>
       {chatModalOpen && (
         <ChatModal
-          appointment={appointment}
+          appointment={chatAppointment}
           currentLocation={appointment.location}
           onClose={onCloseChat}
           onMarkAllRead={onMarkAllRead}
+          onReadStateSettled={onReadStateSettled}
           quickTextsContext={quickTextsContext}
         />
       )}

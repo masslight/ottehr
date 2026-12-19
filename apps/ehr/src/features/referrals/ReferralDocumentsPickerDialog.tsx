@@ -1,7 +1,6 @@
-import { Box, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import { FC, useCallback, useMemo, useState } from 'react';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
-import { RoundedButton } from 'src/components/RoundedButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { PatientDocumentsExplorer } from 'src/features/visits/shared/components/patient/docs/PatientDocumentsExplorer';
 import {
@@ -57,6 +56,8 @@ export const ReferralDocumentsPickerDialog: FC<ReferralDocumentsPickerDialogProp
   const tooMany = selectedIds.length > REFERRAL_MAX_EARLIER_DOCUMENTS;
 
   const handleAdd = (): void => {
+    // Over the limit the footer already says why; Add stays clickable and does nothing until it is fixed.
+    if (tooMany) return;
     const toChip = (id: string): ReferralEarlierDocument | undefined => {
       const document = documentsById.get(id);
       if (!document) return selected.find((chip) => chip.id === id);
@@ -69,35 +70,28 @@ export const ReferralDocumentsPickerDialog: FC<ReferralDocumentsPickerDialogProp
   };
 
   return (
-    <CustomDialog
+    <AppDialog
+      variant="form"
+      size="l"
       open
-      handleClose={onClose}
+      onClose={onClose}
       title="Add documents to referral"
-      maxWidth="lg"
-      fullWidth
-      dataTestId={dataTestIds.referrals.documentsPicker}
-      description={
-        <Box sx={{ pt: 1 }}>
-          <PatientDocumentsExplorer patientId={patientId} picker={picker} />
+      data-testid={dataTestIds.referrals.documentsPicker}
+      footerNote={
+        <Box component="span" sx={{ color: tooMany ? 'error.main' : undefined }}>
+          {selectedIds.length} {selectedIds.length === 1 ? 'document' : 'documents'} selected
+          {tooMany && `. A referral can include at most ${REFERRAL_MAX_EARLIER_DOCUMENTS} documents.`}
         </Box>
       }
-      actions={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
-          <Typography variant="body2" color={tooMany ? 'error' : 'text.secondary'} sx={{ flexGrow: 1 }}>
-            {selectedIds.length} {selectedIds.length === 1 ? 'document' : 'documents'} selected
-            {tooMany && `. A referral can include at most ${REFERRAL_MAX_EARLIER_DOCUMENTS} documents.`}
-          </Typography>
-          <RoundedButton onClick={onClose}>Cancel</RoundedButton>
-          <RoundedButton
-            variant="contained"
-            onClick={handleAdd}
-            disabled={tooMany}
-            data-testid={dataTestIds.referrals.documentsPickerAddButton}
-          >
-            Add
-          </RoundedButton>
-        </Box>
-      }
-    />
+      primary={{
+        label: 'Add Documents',
+        onClick: handleAdd,
+        'data-testid': dataTestIds.referrals.documentsPickerAddButton,
+      }}
+    >
+      <Box sx={{ pt: 1 }}>
+        <PatientDocumentsExplorer patientId={patientId} picker={picker} />
+      </Box>
+    </AppDialog>
   );
 };

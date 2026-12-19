@@ -1,20 +1,9 @@
-import CloseIcon from '@mui/icons-material/Close';
-import {
-  Alert,
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  Typography,
-  useTheme,
-} from '@mui/material';
+import { Alert, Box, Typography } from '@mui/material';
 import { DesktopDatePicker, LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
 import { DateTime } from 'luxon';
 import { FC, useEffect, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { MedicalRecordDateRange, MedicalRecordDateSpan } from 'utils/lib/types/data/get-patient-medical-record.types';
@@ -38,16 +27,18 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
   onClose,
   onConfirm,
 }) => {
-  const theme = useTheme();
   const [from, setFrom] = useState<DateTime | null>(null);
   const [to, setTo] = useState<DateTime | null>(null);
   const [message, setMessage] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [initialized, setInitialized] = useState(false);
+  // Date errors show only once the confirm button has been tried, and are forgotten when the dialog closes.
+  const [confirmAttempted, setConfirmAttempted] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setInitialized(false);
+      setConfirmAttempted(false);
       return;
     }
     if (initialized) return;
@@ -65,8 +56,17 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
   }, [open, initialized, loading, loadFailed, recordDates]);
 
   const isValid = !!from?.isValid && !!to?.isValid && from.startOf('day') <= to.startOf('day');
+  const fromError = !confirmAttempted
+    ? undefined
+    : !from?.isValid
+    ? 'Enter a valid from date'
+    : to?.isValid && !isValid
+    ? 'From date must be on or before the to date'
+    : undefined;
+  const toError = confirmAttempted && !to?.isValid ? 'Enter a valid to date' : undefined;
   const confirm = async (): Promise<void> => {
-    if (!from?.isValid || !to?.isValid) return;
+    setConfirmAttempted(true);
+    if (!from?.isValid || !to?.isValid || !isValid) return;
 
     setSubmitting(true);
     setMessage(undefined);
@@ -93,7 +93,8 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
     label: string,
     value: DateTime | null,
     onChange: (value: DateTime | null) => void,
-    testId: string
+    testId: string,
+    error: string | undefined
   ): JSX.Element => (
     <DesktopDatePicker
       label={label}
@@ -104,70 +105,53 @@ export const MedicalRecordDateRangeDialog: FC<MedicalRecordDateRangeDialogProps>
       }}
       format="MM/dd/yyyy"
       disabled={!initialized}
-      slotProps={{ textField: { fullWidth: true, inputProps: { 'data-testid': testId } } }}
+      slotProps={{
+        textField: {
+          fullWidth: true,
+          inputProps: { 'data-testid': testId },
+          // Only when there is an error, so the picker's own error state is otherwise left alone.
+          ...(error ? { error: true, helperText: error } : {}),
+        },
+      }}
     />
   );
 
   return (
-    <Dialog
+    <AppDialog
+      variant="form"
+      size="s"
       open={open}
-      onClose={() => !submitting && onClose()}
-      maxWidth="sm"
-      fullWidth
+      onClose={onClose}
+      title="Medical record"
       data-testid={dataTestIds.medicalRecordDateRangeDialog.root}
+      primary={{
+        label: confirmText,
+        onClick: () => void confirm(),
+        // Not loading while the record dates load: the shell would then also block closing.
+        loading: submitting,
+        // Disabled only until the record dates have loaded (or if they failed to): nothing to fix here then.
+        // An invalid range leaves it enabled; `confirm` shows what is wrong.
+        disabled: !initialized,
+        'data-testid': dataTestIds.medicalRecordDateRangeDialog.confirmButton,
+      }}
     >
-      <DialogTitle sx={{ color: theme.palette.primary.dark, fontWeight: 600, fontSize: '24px' }}>
-        Medical Record
-        <IconButton
-          aria-label="Close"
-          onClick={onClose}
-          disabled={submitting}
-          sx={{ position: 'absolute', right: 8, top: 8 }}
-        >
-          <CloseIcon />
-        </IconButton>
-      </DialogTitle>
-
-      <DialogContent>
-        <Typography variant="body1">Dates predefined to include all available records.</Typography>
-        <LocalizationProvider dateAdapter={AdapterLuxon}>
-          <Box sx={{ display: 'flex', gap: 2, mt: 2 }}>
-            {datePicker('From', from, setFrom, dataTestIds.medicalRecordDateRangeDialog.fromInput)}
-            {datePicker('To', to, setTo, dataTestIds.medicalRecordDateRangeDialog.toInput)}
-          </Box>
-        </LocalizationProvider>
-        {!initialized && loadFailed && !loading && (
-          <Alert severity="error" sx={{ mt: 2 }} data-testid={dataTestIds.medicalRecordDateRangeDialog.loadError}>
-            Couldn't load the record dates. Close the dialog and try again.
-          </Alert>
-        )}
-        {message && (
-          <Alert severity="warning" sx={{ mt: 2 }} data-testid={dataTestIds.medicalRecordDateRangeDialog.message}>
-            {message}
-          </Alert>
-        )}
-      </DialogContent>
-
-      <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
-        <Button
-          variant="outlined"
-          onClick={onClose}
-          disabled={submitting}
-          sx={{ borderRadius: '100px', textTransform: 'none', fontWeight: 500 }}
-        >
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          loading={submitting || (!initialized && !loadFailed)}
-          disabled={!initialized || !isValid}
-          onClick={() => void confirm()}
-          sx={{ borderRadius: '100px', textTransform: 'none', fontWeight: 500 }}
-          data-testid={dataTestIds.medicalRecordDateRangeDialog.confirmButton}
-        >
-          {confirmText}
-        </Button>
-      </DialogActions>
-    </Dialog>
+      <Typography variant="body1">Dates predefined to include all available records.</Typography>
+      <LocalizationProvider dateAdapter={AdapterLuxon}>
+        <Box sx={{ display: 'flex', gap: 2, mt: 2 }}>
+          {datePicker('From', from, setFrom, dataTestIds.medicalRecordDateRangeDialog.fromInput, fromError)}
+          {datePicker('To', to, setTo, dataTestIds.medicalRecordDateRangeDialog.toInput, toError)}
+        </Box>
+      </LocalizationProvider>
+      {!initialized && loadFailed && !loading && (
+        <Alert severity="error" sx={{ mt: 2 }} data-testid={dataTestIds.medicalRecordDateRangeDialog.loadError}>
+          Couldn't load the record dates. Close the dialog and try again.
+        </Alert>
+      )}
+      {message && (
+        <Alert severity="warning" sx={{ mt: 2 }} data-testid={dataTestIds.medicalRecordDateRangeDialog.message}>
+          {message}
+        </Alert>
+      )}
+    </AppDialog>
   );
 };

@@ -1,0 +1,75 @@
+{
+  "id": "components/CommandPalettePhraseDialog.new",
+  "status": "ok",
+  "title": "New phrase",
+  "source": "apps/ehr/src/components/CommandPalettePhraseDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Command palette → Phrases group → \"New phrase\" (+) icon",
+  "notes": "Phrases come from a mock Practitioner profile; the profile query is re-run once from the story because, mounted in isolation, it first runs before the mock user has loaded.",
+  "shot": "components__CommandPalettePhraseDialog.new.png",
+  "full": "components__CommandPalettePhraseDialog.new.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 516,
+      "height": 361,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "New phrase",
+      "isDialogTitle": true,
+      "fontSize": "20px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 24px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "start",
+      "padding": "8px 16px",
+      "labels": [
+        "Save",
+        "Cancel"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 32
+      },
+      {
+        "label": "Cancel",
+        "variant": "text",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 148
+      }
+    ]
+  },
+  "unmatched": []
+}

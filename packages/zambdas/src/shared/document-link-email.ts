@@ -41,6 +41,8 @@ export interface DocumentLinkEmailInput {
   requesterReference?: string;
   senderId?: string;
   parentAttemptId?: string;
+  basedOnReference?: string;
+  basedOnVersionId?: string;
 }
 
 export interface DocumentLinkEmailClient {
@@ -130,6 +132,8 @@ export async function sendDocumentLinkEmailAttempt(
     requesterReference: input.requesterReference,
     senderOrganizationReference: `Organization/${input.organizationId}`,
     parentAttemptId: input.parentAttemptId,
+    basedOnReference: input.basedOnReference,
+    basedOnVersionId: input.basedOnVersionId,
     senderId: input.senderId,
     senderDisplay: input.senderDisplay,
   };

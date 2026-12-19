@@ -1,0 +1,87 @@
+{
+  "id": "app-dialog/Form.l.viewer",
+  "status": "ok",
+  "title": "AppDialog · form, size L, used as a viewer",
+  "source": "apps/ehr/src/components/dialogs/AppDialog.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "New standard shell; content matches the Viewer mockup in the design proposal",
+  "notes": "The document area is a grey placeholder standing in for the caller’s own content.",
+  "shot": "app-dialog__Form.l.viewer.png",
+  "full": "app-dialog__Form.l.viewer.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 594,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Statement preview",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Close",
+        "Download PDF",
+        "Mail Statement"
+      ]
+    },
+    "variant": "form",
+    "size": "l",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Close",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Download PDF",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 878
+      },
+      {
+        "label": "Mail Statement",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 1042
+      }
+    ]
+  },
+  "unmatched": []
+}

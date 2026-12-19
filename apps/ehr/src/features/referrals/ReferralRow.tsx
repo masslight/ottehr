@@ -1,7 +1,7 @@
 import { Box, Button, Typography } from '@mui/material';
 import { FC } from 'react';
 import { dataTestIds } from 'src/constants/data-test-ids';
-import { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
+import { ReferralDiagnosis, ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { ReferralForm } from './ReferralForm';
 import { NO_RECIPIENT_TEXT } from './referralForm.helpers';
 import { referralElementId } from './referralPaths';
@@ -12,9 +12,18 @@ interface ReferralRowProps {
   expanded: boolean;
   onToggle: () => void;
   onSendFax: (referralId: string) => void;
+  diagnosisQuickPicks?: ReferralDiagnosis[];
+  onDiagnosesAdded?: (diagnoses: ReferralDiagnosis[]) => void;
 }
 
-export const ReferralRow: FC<ReferralRowProps> = ({ referral, expanded, onToggle, onSendFax }) => (
+export const ReferralRow: FC<ReferralRowProps> = ({
+  referral,
+  expanded,
+  onToggle,
+  onSendFax,
+  diagnosisQuickPicks,
+  onDiagnosesAdded,
+}) => (
   <Box
     id={referralElementId(referral.id)}
     sx={{ border: 1, borderColor: expanded ? 'primary.main' : 'divider', borderRadius: 1 }}
@@ -43,6 +52,8 @@ export const ReferralRow: FC<ReferralRowProps> = ({ referral, expanded, onToggle
         patientId={referral.patientId}
         encounterId={referral.encounterId}
         referral={referral}
+        diagnosisQuickPicks={diagnosisQuickPicks}
+        onDiagnosesAdded={onDiagnosesAdded}
         onSendFax={onSendFax}
       />
     )}

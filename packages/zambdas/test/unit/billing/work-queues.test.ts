@@ -51,6 +51,13 @@ describe('work queue serialization', () => {
     expect(listToWorkQueues(list)).toEqual([queue('q-1')]);
   });
 
+  it("keeps the queue's column choice, even for a column since removed from the claims list", () => {
+    const layout = { columnVisibility: { claimId: true, payerId: false, retiredColumn: true } };
+    const list = withWorkQueue(undefined, queue('q-1', { layout }));
+
+    expect(listToWorkQueues(list)[0].layout).toEqual(layout);
+  });
+
   it('replaces an existing queue in place and appends a new one, leaving the rest alone', () => {
     const list = withWorkQueue(withWorkQueue(undefined, queue('q-1')), queue('q-2'));
 

@@ -10,10 +10,6 @@ import {
   Button,
   Checkbox,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   IconButton,
   List,
   ListItemButton,
@@ -35,6 +31,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChargeItemDefinition, Organization } from 'fhir/r4b';
 import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useMemo } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { FEATURE_FLAGS } from 'src/constants/feature-flags';
 import {
   useCmAssociatePayerMutation,
@@ -99,6 +96,7 @@ export default function PayerAssociations({
   const [searchText, setSearchText] = React.useState('');
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selectedOrgs, setSelectedOrgs] = React.useState<Organization[]>([]);
+  const [associateSubmitted, setAssociateSubmitted] = React.useState(false);
   const [dialogSearch, setDialogSearch] = React.useState('');
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
 
@@ -196,6 +194,7 @@ export default function PayerAssociations({
   };
 
   const handleAssociate = async (): Promise<void> => {
+    setAssociateSubmitted(true);
     if (!feeSchedule?.id || selectedOrgs.length === 0) return;
     try {
       for (const org of selectedOrgs) {
@@ -262,7 +261,10 @@ export default function PayerAssociations({
             variant="contained"
             startIcon={<AddIcon />}
             sx={{ textTransform: 'none', whiteSpace: 'nowrap', borderRadius: 28 }}
-            onClick={() => setDialogOpen(true)}
+            onClick={() => {
+              setAssociateSubmitted(false);
+              setDialogOpen(true);
+            }}
           >
             Add payer
           </Button>
@@ -359,15 +361,27 @@ export default function PayerAssociations({
         </TableContainer>
       </Paper>
 
-      <Dialog
+      <AppDialog
+        variant="form"
+        size="m"
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{ sx: { height: '70vh' } }}
+        title="Associate payers"
+        primary={{
+          label: `Associate${selectedOrgs.length > 0 ? ` (${selectedOrgs.length})` : ''}`,
+          onClick: handleAssociate,
+          loading: associating,
+        }}
+        dismiss={{
+          onClick: () => {
+            setDialogOpen(false);
+            setSelectedOrgs([]);
+            setDialogSearch('');
+          },
+        }}
       >
-        <DialogTitle>Associate Payers</DialogTitle>
-        <DialogContent sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', pb: 0 }}>
+        {/* AppDialog has no fixed-height option; this keeps the old 70vh dialog with the list scrolling inside. */}
+        <Box sx={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', height: 'calc(70vh - 152px)' }}>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
             Select active insurance organizations or employers to associate with this fee schedule.
             {selectedOrgs.length > 0 && <strong> ({selectedOrgs.length} selected)</strong>}
@@ -417,28 +431,13 @@ export default function PayerAssociations({
               })}
             </List>
           )}
-        </DialogContent>
-        <DialogActions sx={{ px: 3, py: 2 }}>
-          <Button
-            onClick={() => {
-              setDialogOpen(false);
-              setSelectedOrgs([]);
-              setDialogSearch('');
-            }}
-            sx={{ textTransform: 'none' }}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={handleAssociate}
-            disabled={selectedOrgs.length === 0 || associating}
-            sx={{ textTransform: 'none' }}
-          >
-            {associating ? 'Associating...' : `Associate${selectedOrgs.length > 0 ? ` (${selectedOrgs.length})` : ''}`}
-          </Button>
-        </DialogActions>
-      </Dialog>
+          {associateSubmitted && selectedOrgs.length === 0 && (
+            <Typography variant="body2" color="error" sx={{ mt: 1 }}>
+              Select at least one payer
+            </Typography>
+          )}
+        </Box>
+      </AppDialog>
     </>
   );
 }

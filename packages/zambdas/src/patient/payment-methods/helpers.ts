@@ -9,6 +9,7 @@ import { getStripeCustomerIdFromAccount } from 'utils/lib/fhir/helpers';
 import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { FHIR_RESOURCE_NOT_FOUND, NOT_AUTHORIZED, STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getUser, userHasAccessToPatient } from '../../shared/auth';
 import { ZambdaInput } from '../../shared/types/common';
 
@@ -114,21 +115,27 @@ interface StripeAccountValidationInput {
   appointmentId: string;
   oystehrClient: Oystehr;
 }
-export async function getStripeCustomerId(input: StripeAccountValidationInput): Promise<{ stripeCustomerId: string }> {
+export async function getStripeCustomerId(
+  input: StripeAccountValidationInput
+): Promise<{ stripeCustomerId: string; stripeAccount: string | undefined }> {
   const { patientId, appointmentId, oystehrClient } = input;
 
-  const patientAccount = await getBillingAccountForPatient(patientId, oystehrClient);
+  const [patientAccountResult, stripeAccountResult] = await Promise.allSettled([
+    getBillingAccountForPatient(patientId, oystehrClient),
+    getStripeAccountForAppointmentOrEncounter({ appointmentId }, oystehrClient),
+  ]);
+  const patientAccount = settledValueOrThrow(patientAccountResult);
   if (!patientAccount) {
     throw FHIR_RESOURCE_NOT_FOUND('Account');
   }
 
-  const stripeAccount = await getStripeAccountForAppointmentOrEncounter({ appointmentId }, oystehrClient);
+  const stripeAccount = settledValueOrThrow(stripeAccountResult);
 
   const stripeCustomerId = getStripeCustomerIdFromAccount(patientAccount, stripeAccount);
   if (!stripeCustomerId) {
     throw STRIPE_CUSTOMER_ID_NOT_FOUND_ERROR;
   }
-  return { stripeCustomerId };
+  return { stripeCustomerId, stripeAccount };
 }
 
 interface PatientAccountCheckInput {

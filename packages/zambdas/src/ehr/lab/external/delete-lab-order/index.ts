@@ -13,6 +13,7 @@ import { DateTime } from 'luxon';
 import { PROVENANCE_ACTIVITY_CODING_ENTITY } from 'utils/lib/types/data/labs/labs.constants';
 import { DeleteLabOrderZambdaOutput } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
@@ -38,13 +39,13 @@ export const index = wrapHandler('delete-lab-order', async (input: ZambdaInput):
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
-  const practitionerIdFromCurrentUser = await getMyPractitionerId(
-    validatedParameters.userToken,
-    validatedParameters.secrets
-  );
-
+  const [practitionerIdResult, labOrderResourcesResult] = await Promise.allSettled([
+    getMyPractitionerId(validatedParameters.userToken, validatedParameters.secrets),
+    getLabOrderRelatedResources(oystehr, validatedParameters),
+  ]);
+  const practitionerIdFromCurrentUser = settledValueOrThrow(practitionerIdResult);
   const { serviceRequest, questionnaireResponse, tasks, communications, documentReferences, diagnosticReports } =
-    await getLabOrderRelatedResources(oystehr, validatedParameters);
+    settledValueOrThrow(labOrderResourcesResult);
 
   if (!serviceRequest) {
     return {

@@ -1,0 +1,83 @@
+{
+  "id": "visits-b/DischargeDialog",
+  "status": "ok",
+  "title": "Discharge patient (print + sign options)",
+  "source": "apps/ehr/src/features/visits/shared/components/review-tab/DischargeDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "In-person visit → \"Discharge\" button in the visit header / Review & Sign",
+  "route": "/in-person/appt-1/review-and-sign",
+  "routePath": "/in-person/:id/*",
+  "notes": "Mock visit with a school note, a work note and patient instructions so every checkbox is enabled; chart is complete, so \"Sign the Progress Note\" is available.",
+  "shot": "visits-b__DischargeDialog.png",
+  "full": "visits-b__DischargeDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 470,
+      "padding": "16px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Discharge",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "600",
+      "color": "rgb(15, 52, 124)",
+      "padding": "16px 8px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "0px 8px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "space-between",
+      "padding": "8px",
+      "labels": [
+        "Cancel",
+        "Discharge & Print"
+      ]
+    },
+    "variant": null,
+    "size": null,
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Discharge & Print",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "400px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 270
+      }
+    ]
+  },
+  "unmatched": [
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/List/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/fhir/DocumentReference/_search",
+    "POST https://mock.invalid/zambda/zambda/list-referrals/execute"
+  ]
+}

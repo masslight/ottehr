@@ -1,0 +1,77 @@
+{
+  "id": "visits-a/PatientFormResponses.delete",
+  "status": "ok",
+  "title": "Delete form?",
+  "source": "apps/ehr/src/features/visits/shared/components/patient-forms/PatientFormResponses.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit chart → Screening / Questionnaires → ⋮ menu on a form card → Delete",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "notes": "One mocked screening form response. The same component also opens EditFormResponseDialog and SendFormDialog, which live in src/components/dialogs and are covered there.",
+  "shot": "visits-a__PatientFormResponses.delete.png",
+  "full": "visits-a__PatientFormResponses.delete.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 192,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Delete form?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Delete Form"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Delete Form",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 306
+      }
+    ]
+  },
+  "unmatched": []
+}

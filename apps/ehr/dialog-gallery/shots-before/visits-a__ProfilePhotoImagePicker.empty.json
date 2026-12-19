@@ -1,0 +1,43 @@
+{
+  "id": "visits-a/ProfilePhotoImagePicker.empty",
+  "status": "ok",
+  "title": "Patient profile photo — no photo yet (upload prompt)",
+  "source": "apps/ehr/src/features/visits/shared/components/ProfilePhotoImagePicker.tsx",
+  "base": "AppDialog",
+  "kind": "picker",
+  "where": "Visit header → click the patient avatar",
+  "route": "/in-person/0b1f6a52-6f4e-4a55-9d0e-3a5d2c9b7a01/progress-note",
+  "routePath": "/in-person/:id/*",
+  "shot": "visits-a__ProfilePhotoImagePicker.empty.png",
+  "full": "visits-a__ProfilePhotoImagePicker.empty.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 480,
+      "height": 632,
+      "padding": "0px",
+      "radius": "8px",
+      "maxWidth": "600px",
+      "muiMaxWidth": "Sm",
+      "fullWidth": false,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "",
+      "isDialogTitle": true,
+      "fontSize": "16px",
+      "fontWeight": "600",
+      "color": "rgba(0, 0, 0, 0.87)",
+      "padding": "8px 24px 0px",
+      "align": "start"
+    },
+    "content": null,
+    "actions": null,
+    "variant": null,
+    "size": null,
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

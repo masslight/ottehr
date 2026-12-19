@@ -12,7 +12,7 @@ import {
   resolveAttachmentContentType,
 } from './attachments';
 import { claimEventProvenanceRequest } from './provenance';
-import { CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM } from './shared';
+import { CLAIM_ATTACHMENT_REPORT_TYPE_CODE_SYSTEM, nextSupportingInfoSequence } from './shared';
 
 const CLAIM_INFORMATION_CATEGORY_SYSTEM = 'http://terminology.hl7.org/CodeSystem/claiminformationcategory';
 const DOCUMENT_REFERENCE_PLACEHOLDER = 'urn:uuid:doc-ref';
@@ -45,7 +45,7 @@ export async function attachClaimDocument({
   const uploadUrl = await presignAttachment(oystehr, location, 'upload');
   const supportingInfo = claim.supportingInfo ?? [];
   const supportingInfoEntry: ClaimSupportingInfo = {
-    sequence: supportingInfo.length + 1,
+    sequence: nextSupportingInfoSequence(supportingInfo),
     category: {
       coding: [
         {

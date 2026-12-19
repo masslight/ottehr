@@ -1063,8 +1063,6 @@ export function fhirTaskToTask(task: FhirTask, encountersMap?: Map<string, Encou
   };
 }
 
-export { isTaskOverdue };
-
 function getInputString(code: string, task: FhirTask): string | undefined {
   return getInput(code, task)?.valueString;
 }

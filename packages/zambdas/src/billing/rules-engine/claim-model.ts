@@ -1128,7 +1128,6 @@ const setAccidentType = (claim: Claim, url: string, value: string | null): boole
 const setAccidentDate = (claim: Claim, value: string | null): boolean => {
   if (!value) {
     removeClaimSupportingInfo(claim, ...ACCIDENT_DATE_INFO);
-    if (!claim.supportingInfo?.length) claim.supportingInfo = undefined;
     return true;
   }
   if (!isoDateRegex.test(value)) return false;

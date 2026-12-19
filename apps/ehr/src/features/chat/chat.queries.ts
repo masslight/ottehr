@@ -1,21 +1,34 @@
-import { MessagingGetMessagingConfigResponse, TransactionalSMSSendResponse } from '@oystehr/sdk';
-import { useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
+import { MessagingGetMessagingConfigResponse } from '@oystehr/sdk';
+import { QueryClient, useMutation, UseMutationResult, useQuery, UseQueryResult } from '@tanstack/react-query';
 import { Location } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { enqueueSnackbar } from 'notistack';
 import { LOCATION_REVIEW_LINK_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { useErrorQuery } from 'utils/lib/frontend/hooks/useErrorQuery';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { replaceTemplateVariablesHandlebars } from 'utils/lib/helpers/helpers';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
-import { ConversationMessage, SMSRecipient } from 'utils/lib/types/api/messaging.types';
+import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 import { QuickTextQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { getSupportPhoneFor } from 'utils/lib/utils/support-dialog';
-import { getConversation, getQuickTextQuickPicks } from '../../api/api';
+import { getConversation, getQuickTextQuickPicks, sendChatMessage } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
 import { MessageModel } from './ChatModal';
 
 export const CHAT_MESSAGES_QUERY_KEY = 'chat-messages';
 export const PATIENT_CHAT_DATA_QUERY_KEY = 'patient-chat-data';
+export const CHAT_MESSAGES_POLL_MS = 10_000;
+
+export const markChatMessagesReadInCache = (
+  queryClient: QueryClient,
+  patientId: string,
+  messageIds: Set<string>
+): void => {
+  queryClient.setQueriesData<ConversationMessage[] | null>(
+    { queryKey: [CHAT_MESSAGES_QUERY_KEY, patientId] },
+    (current) => current?.map((message) => (messageIds.has(message.id) ? { ...message, isRead: true } : message))
+  );
+};
 
 export const useFetchChatMessagesQuery = (
   timezone: string,
@@ -45,51 +58,32 @@ export const useFetchChatMessagesQuery = (
 };
 
 export const useSendMessagesMutation = (
-  recipients: SMSRecipient[],
+  patientId: string,
   message: string,
   onSuccess: (data: MessageModel) => void,
   onError: (error: Error) => void
 ): UseMutationResult<MessageModel, Error, MessageModel> => {
-  const { oystehr } = useApiClients();
+  const { oystehrZambda } = useApiClients();
 
   return useMutation({
     mutationKey: ['chat-messages'],
 
     mutationFn: async (pendingMessage: MessageModel): Promise<MessageModel> => {
-      if (oystehr === undefined) {
+      if (oystehrZambda === undefined) {
         throw new Error(`Message send failed. OystehrUndefined`);
       }
-      const messageSends = recipients.map(
-        (recipient): Promise<TransactionalSMSSendResponse> =>
-          oystehr?.transactionalSMS.send({
-            message,
-            resource: recipient.recipientResourceUri,
-          })
-      );
-      const outputs = await Promise.allSettled(messageSends);
-      const firstSuccess = outputs.find((result) => {
-        if (result.status === 'fulfilled') {
-          return true;
-        }
-        return false;
-      });
-      if (firstSuccess) {
-        const result = (firstSuccess as PromiseFulfilledResult<TransactionalSMSSendResponse>).value;
-        return { ...pendingMessage, resolvedId: result.resourceId, id: result.resourceId! };
-      } else {
-        const firstFailure = outputs.find((result) => {
-          if (result.status === 'rejected') {
-            return true;
-          }
-          return false;
-        }) as PromiseRejectedResult | undefined;
-
-        if (firstFailure) {
-          throw new Error(`Message send failed: ${firstFailure.reason}`);
-        } else {
-          throw new Error(`Message send failed.`);
-        }
+      const { results } = await sendChatMessage(oystehrZambda, { patientId, message });
+      const failedCount = results.filter((result) => result.error).length;
+      if (failedCount > 0) {
+        enqueueSnackbar(`Message was sent to ${results.length - failedCount} of ${results.length} numbers`, {
+          variant: 'warning',
+        });
       }
+      const communicationId = results.find((result) => result.communicationId)?.communicationId;
+      if (!communicationId) {
+        return pendingMessage;
+      }
+      return { ...pendingMessage, resolvedId: communicationId, id: communicationId };
     },
 
     onSuccess,

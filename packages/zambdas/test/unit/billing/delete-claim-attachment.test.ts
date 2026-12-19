@@ -53,12 +53,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(() =>
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
         "code": 4340,
@@ -96,12 +99,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
         "code": 4340,
@@ -140,12 +146,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
         "code": 4340,
@@ -184,12 +193,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).rejects.toThrowErrorMatchingInlineSnapshot(`
       {
         "code": 4340,
@@ -237,12 +249,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).resolves.toBeUndefined();
     expect(oystehr.z3.deleteObject).toBeCalledTimes(1);
     expect(oystehr.z3.deleteObject).toBeCalledWith({
@@ -325,16 +340,19 @@ describe('delete-claim-attachment', () => {
     const oystehr = makeClient();
     (oystehr.fhir.transaction as Mock).mockRejectedValueOnce(new Error('precondition failed'));
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).rejects.toThrow('precondition failed');
     expect(oystehr.z3.deleteObject).not.toHaveBeenCalled();
   });
-  it('succeeds by patching claim and renumbering supporting info', async () => {
+  it('succeeds by patching claim and keeping the other supporting info sequences', async () => {
     (fetchById as Mock<typeof fetchById>)
       .mockResolvedValueOnce({
         resourceType: 'Claim',
@@ -395,12 +413,15 @@ describe('delete-claim-attachment', () => {
       });
     const oystehr = makeClient();
     await expect(
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id-2',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      })
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id-2',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      )
     ).resolves.toBeUndefined();
     expect(oystehr.z3.deleteObject).toBeCalledTimes(1);
     expect(oystehr.z3.deleteObject).toBeCalledWith({
@@ -441,7 +462,7 @@ describe('delete-claim-attachment', () => {
             },
           },
           {
-            sequence: 2,
+            sequence: 3,
             category: {
               coding: [],
             },
@@ -450,7 +471,7 @@ describe('delete-claim-attachment', () => {
             },
           },
           {
-            sequence: 3,
+            sequence: 4,
             category: {
               coding: [],
             },
@@ -525,12 +546,15 @@ describe('delete-claim-attachment', () => {
     });
 
     const deleteAttachment = (oystehr: Oystehr): Promise<void> =>
-      performEffect(oystehr, {
-        claimId: 'claim-id',
-        documentReferenceId: 'document-reference-id',
-        secrets: SECRETS,
-        agent: TEST_AGENT,
-      });
+      performEffect(
+        oystehr,
+        {
+          claimId: 'claim-id',
+          documentReferenceId: 'document-reference-id',
+          secrets: SECRETS,
+        },
+        { agent: TEST_AGENT }
+      );
 
     it('retires the document at the version its history was read at', async () => {
       (fetchById as Mock<typeof fetchById>).mockResolvedValueOnce(claim()).mockResolvedValueOnce(attachment());
@@ -637,12 +661,7 @@ describe('delete-claim-attachment', () => {
         {
           op: 'replace',
           path: '/supportingInfo',
-          value: [
-            {
-              ...added,
-              sequence: 1,
-            },
-          ],
+          value: [added],
         },
       ]);
     });

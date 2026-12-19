@@ -10,11 +10,11 @@ import {
   MEDICATION_TYPE_SYSTEM,
   VACCINE_ADMINISTRATION_CODES_EXTENSION_URL,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { findCvxVaccine } from 'utils/lib/types/data/immunization/cvx-vaccine-lookup';
 import {
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
+import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -128,7 +128,7 @@ const administer = async (
       },
     })
   );
-  await administerImmunizationOrder(oystehr, validated, practitioner);
+  await administerImmunizationOrder(oystehr, validated, { userPractitioner: practitioner, medicationAdministration });
   return transaction;
 };
 
@@ -277,7 +277,12 @@ describe('administer-immunization-order - CVX code', () => {
         })
       );
 
-      await expect(administerImmunizationOrder(oystehr, validated, practitioner)).rejects.toMatchObject({
+      await expect(
+        administerImmunizationOrder(oystehr, validated, {
+          userPractitioner: practitioner,
+          medicationAdministration: pending,
+        })
+      ).rejects.toMatchObject({
         code: APIErrorCode.INVALID_INPUT,
         message: expect.stringContaining('"Tdap (Adacel/Boostrix)" has no CVX code'),
       });

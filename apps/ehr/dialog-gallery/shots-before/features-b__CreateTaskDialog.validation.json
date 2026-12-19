@@ -1,0 +1,25 @@
+{
+  "id": "features-b/CreateTaskDialog.validation",
+  "status": "error",
+  "title": "New task (validation errors)",
+  "source": "apps/ehr/src/features/tasks/components/CreateTaskDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Tasks board → \"New Task\" (also from the chart header and patient page)",
+  "notes": "Validation state: primary clicked with required input missing.",
+  "route": "/tasks",
+  "error": "Unable to find role=\"button\" and name \"Create New Task\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  />\n  \n    \n  \n  \n\n\n  <div\n    class=\"MuiDialog-root MuiModal-root css-15j7ojo-MuiModal-root-MuiDialog-root\"\n    role=\"presentation\"\n  >\n    <div\n      aria-hidden=\"true\"\n      class=\"MuiBackdrop-root MuiModal-backdrop MuiDialog-backdrop css-1cennmq-MuiBackdrop-root-MuiDialog-backdrop\"\n      style=\"opacity: 1; transition: opacity 225ms cubic-bezier(0.4, 0, 0.2, 1);\"\n    />\n    <div\n      data-testid=\"sentinelStart\"\n      tabindex=\"0\"\n    />\n    <div\n      class=\"MuiDialog-container MuiDialog-scrollPaper css-19do60a-MuiDialog-container\"\n      role=\"presentation\"\n      style=\"opacity: 1; transition: opacity 225ms cubic-bezier(0.4, 0, 0.2, 1);\"\n      tabindex=\"-1\"\n    >\n      <div\n        aria-labelledby=\":r1:\"\n        aria-modal=\"true\"\n        class=\"MuiPaper-root MuiPaper-elevation MuiPaper-rounded MuiPaper-elevation24 MuiDialog-paper MuiDialog-paperScrollPaper MuiDialog-paperWidthSm css-15qw31-MuiPaper-root-MuiDialog-paper\"\n        data-mui-focusable=\"\"\n        role=\"dialog\"\n        style=\"--Paper-shadow: 0px 11px 15px -7px rgba(0,0,0,0.2),0px 24px 38px 3px rgba(0,0,0,0.14),0px 9px 46px 8px rgba(0,0,0,0.12);\"\n        tabindex=\"-1\"\n      >\n        <h2\n          class=\"MuiTypography-root MuiTypography-h5 MuiDialogTitle-root css-18g3rln-MuiTypography-root-MuiDialogTitle-root\"\n          data-testid=\"dialog-title\"\n          id=",
+  "logs": [
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 0, pageIndex: 0}",
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 0, pageIndex: 0}",
+    "Warning: `value` prop on `%s` should not be null. Consider using an empty string to clear the component or `undefined` for uncontrolled components.%s input \n    at input\n    at http://127.0.0.1:4556/node_modules/.vite/deps/useMediaQuery-CuBzv-GF.js?v=9965526d:1174:50\n    at div\n    at http://127.0.0.1:4556/node_modules/.vite/deps/useMediaQuery-CuBzv-GF.js?v=9965526d:1174:50\n    at InputBase (http:",
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 1796758921154, pageIndex: 0}",
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 1796758921154, pageIndex: 0}",
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 1796758921154, pageIndex: 0}",
+    "searchParams are not valid {itemsPerPage: 20, searchBy: Object, refreshKey: 1796758921154, pageIndex: 0}",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-employees/execute",
+    "[gallery] unmatched request POST https://mock.invalid/fhir/Location/_search",
+    "[gallery] unmatched request POST https://mock.invalid/zambda/zambda/get-immunization-orders/execute",
+    "[gallery] story failed TestingLibraryElementError: Unable to find role=\"button\" and name \"Create New Task\"\n\nIgnored nodes: comments, script, style\n<body>\n  \n    \n  <div\n    aria-hidden=\"true\"\n    id=\"root\"\n  />\n  \n    \n  \n  \n\n\n  <div\n    class=\"MuiDialog-root MuiModal-root css-15j7ojo-MuiModal-root-MuiDialog-root\"\n    role=\"presentation\"\n  >\n    <div\n      aria-hidden=\"true\"\n      class=\"MuiBackdr"
+  ]
+}

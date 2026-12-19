@@ -120,8 +120,19 @@ export const REFERRAL_TASK = {
 } as const;
 
 export const REFERRAL_MAX_EARLIER_DOCUMENTS = 50;
+export const REFERRAL_MAX_DIAGNOSES = 12;
 
 const trimmedRequired = z.string().trim().min(1);
+
+export const ReferralDiagnosisSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]\d[A-Z0-9](\.?[A-Z0-9]{1,4})?$/, 'Expected an ICD-10 code'),
+  display: z.string().trim().max(1000),
+});
+export type ReferralDiagnosis = z.infer<typeof ReferralDiagnosisSchema>;
 
 export const SaveReferralInputSchema = z.object({
   referralId: z.string().uuid().optional(),
@@ -131,9 +142,17 @@ export const SaveReferralInputSchema = z.object({
   recipientContactId: z.string().uuid().optional(),
   recipientFax: z.string().trim().optional(),
   reason: trimmedRequired,
+  diagnoses: z
+    .array(ReferralDiagnosisSchema)
+    .max(REFERRAL_MAX_DIAGNOSES)
+    .transform((diagnoses) =>
+      diagnoses.filter((diagnosis, index) => diagnoses.findIndex((other) => other.code === diagnosis.code) === index)
+    )
+    .optional(),
   urgency: ReferralUrgencySchema,
   whatIsAsked: ReferralAskSchema,
   whoSchedules: ReferralSchedulerSchema,
+  priorAuthorizationNeeded: z.boolean().optional(),
   responseRequested: z.boolean(),
   includeDocuments: z.array(PacketDocumentKindSchema),
   earlierDocumentIds: z
@@ -191,6 +210,13 @@ export interface ReferralEarlierDocument {
   visitDate?: string;
 }
 
+export interface ReferralDeliveryAttempt {
+  attemptId: string;
+  status: ActionLogStatus;
+  sentAt?: string;
+  sentBy?: ReferralActor;
+}
+
 export interface ReferralDTO {
   id: string;
   patientId: string;
@@ -199,9 +225,11 @@ export interface ReferralDTO {
   specialty: string;
   recipient?: ReferralRecipient;
   reason: string;
+  diagnoses: ReferralDiagnosis[];
   urgency: ReferralUrgency;
   whatIsAsked: ReferralAsk;
   whoSchedules: ReferralScheduler;
+  priorAuthorizationNeeded?: boolean;
   responseRequested: boolean;
   includeDocuments: PacketDocumentKind[];
   earlierDocuments: ReferralEarlierDocument[];
@@ -221,7 +249,8 @@ export interface ReferralDTO {
   overdueAt?: string;
   formDocumentReferenceId?: string;
   responseDocumentReferenceIds: string[];
-  lastFax?: { attemptId: string; status: ActionLogStatus; sentAt?: string };
+  lastFax?: ReferralDeliveryAttempt;
+  lastEmail?: ReferralDeliveryAttempt;
 }
 
 export interface ListReferralsOutput {

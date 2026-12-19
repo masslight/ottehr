@@ -104,7 +104,7 @@ describe('PatientDocumentsExplorerPage fax action', () => {
       documentReferenceId: DOCUMENT_ID,
     });
     expect(mockOpen).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('send-documents-dialog')).toHaveAttribute('data-title', 'Send Document');
+    expect(screen.getByTestId('send-documents-dialog')).toHaveAttribute('data-title', 'Send document');
   });
 
   it('names no source until a row is picked', () => {
