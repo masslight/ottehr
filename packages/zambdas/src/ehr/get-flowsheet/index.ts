@@ -7,8 +7,7 @@ import {
   GetFlowsheetInputSchema,
   GetFlowsheetOutput,
 } from 'utils/lib/types/api/flowsheets.types';
-import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../shared/auth';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -28,7 +27,6 @@ const FLOWSHEETS: Record<
 };
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
-  await requireUserWithRole(getUserToken(input), input.secrets, ALL_EHR_STAFF_ROLES);
   const { patientId, flowsheetId, secrets, ...columnOptions } = validateWithSchema(GetFlowsheetInputSchema, input);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);

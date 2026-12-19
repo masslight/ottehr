@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { ActionLogStatus } from '../action-logs.types';
 import { PacketDocumentKind, PacketDocumentKindSchema } from '../document-packet.types';
-import { RoleType } from '../user.types';
 
 export const REFERRAL_STATUSES = [
   'not-sent',
@@ -92,15 +91,6 @@ export const REFERRAL_DEFAULTS = {
 export const REFERRAL_OVERDUE_DAYS: Record<ReferralUrgency, number> = { routine: 14, urgent: 7, asap: 2 };
 export const REFERRAL_RESPONSE_REQUEST_TEXT =
   'Please confirm patient appointment and return results / consultation notes to the referring provider at the fax number above.';
-
-export const REFERRAL_ROLES: RoleType[] = [
-  RoleType.Administrator,
-  RoleType.Manager,
-  RoleType.Provider,
-  RoleType.Clinician,
-  RoleType.Staff,
-  RoleType.CustomerSupport,
-];
 
 export const REFERRAL_TASK = {
   category: 'referral',

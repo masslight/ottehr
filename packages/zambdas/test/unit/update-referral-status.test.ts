@@ -18,7 +18,7 @@ const { mockOystehr, mockCaptureException } = vi.hoisted(() => ({
 vi.mock('../../src/shared/auth', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
-  requireUserWithRole: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
+  getUser: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
 }));
 
 vi.mock('../../src/shared/helpers', async (importOriginal) => ({
@@ -37,7 +37,7 @@ vi.mock('@sentry/node-core/light', async (importOriginal) => ({
 }));
 
 import { index as rawIndex } from '../../src/ehr/referrals/update-referral-status';
-import { requireUserWithRole } from '../../src/shared/auth';
+import { getUser } from '../../src/shared/auth';
 
 const updateReferralStatus = rawIndex as unknown as ZambdaHandler;
 
@@ -252,11 +252,11 @@ describe('update-referral-status', () => {
   });
 
   it('records a user without a Practitioner profile by their user name', async () => {
-    vi.mocked(requireUserWithRole).mockResolvedValueOnce({
+    vi.mocked(getUser).mockResolvedValueOnce({
       id: 'user-2',
       name: 'front.desk@example.com',
       profile: 'Device/user-2',
-    } as Awaited<ReturnType<typeof requireUserWithRole>>);
+    } as Awaited<ReturnType<typeof getUser>>);
     mockOystehr.fhir.get.mockResolvedValue(referralIn('sent'));
 
     const result = await run({ action: 'cancel' });

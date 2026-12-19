@@ -20,15 +20,11 @@ import { isReferralServiceRequest } from 'utils/lib/fhir/referral';
 import { getPresignedURL } from 'utils/lib/helpers/presigned-file-url/helpers';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
-import {
-  PATIENT_ACTION_LOG_VIEWER_ROLES,
-  RetryActionLogInputValidated,
-  RetryActionLogOutput,
-} from 'utils/lib/types/api/action-logs.types';
+import { RetryActionLogInputValidated, RetryActionLogOutput } from 'utils/lib/types/api/action-logs.types';
 import { VISIT_NOTE_SUMMARY_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
-import { checkOrCreateM2MClientToken, requireUserWithRole } from '../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser } from '../../shared/auth';
 import { getEmailClient } from '../../shared/communication';
 import { assertReferralFaxable } from '../../shared/document-packet/resolve-packet-source';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -51,7 +47,7 @@ let m2mToken = '';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parameters = validateRequestParameters(input);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const user = await requireUserWithRole(userToken, parameters.secrets, PATIENT_ACTION_LOG_VIEWER_ROLES);
+  const user = await getUser(userToken, parameters.secrets);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parameters.secrets);
 

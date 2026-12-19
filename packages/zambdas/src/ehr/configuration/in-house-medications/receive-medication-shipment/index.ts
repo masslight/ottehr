@@ -18,14 +18,13 @@ import {
   ReceiveMedicationShipmentInputSchema,
   ReceiveMedicationShipmentResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
-import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { MvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-codes';
 import { VACCINE_FUNDING_SOURCE_LABELS } from 'utils/lib/types/data/immunization/vaccine-funding-source';
 import { getMvxManufacturer } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatDateForDisplay } from 'utils/lib/utils/dateUtils';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import {
   findFundingSourceConflict,
@@ -45,7 +44,7 @@ export const index = wrapHandler(
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
     const { secrets, ...params } = validateWithSchema(ReceiveMedicationShipmentInputSchema, input);
 
-    const user = await requireUserWithRole(getUserToken(input), secrets, INVENTORY_STAFF_ROLES);
+    const user = await getUser(getUserToken(input), secrets);
     const practitionerId = getIdFromReference(user.profile, 'Practitioner');
     if (!practitionerId) throw new Error("Can't receive practitioner resource id attached to current user");
 

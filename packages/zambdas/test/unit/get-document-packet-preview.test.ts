@@ -2,7 +2,6 @@ import { Appointment, Encounter, Organization, Patient, Practitioner, ServiceReq
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { REFERRAL_ORDER_TYPE_TAG, withReferralDetails } from 'utils/lib/fhir/referral';
 import { GetDocumentPacketPreviewOutput, PacketDocumentAvailability } from 'utils/lib/types/api/document-packet.types';
-import { REFERRAL_ROLES } from 'utils/lib/types/api/referrals/referrals.types';
 import { PRACTICE_NAME_URL } from 'utils/lib/types/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAddressBookOrganization } from '../../src/ehr/address-book/helpers';
@@ -11,15 +10,10 @@ import { createMockSecrets, createMockZambdaInput } from './validate-request-par
 const mockFhirSearch = vi.fn();
 const mockFhirGet = vi.fn();
 const mockOystehrClient = { fhir: { search: mockFhirSearch, get: mockFhirGet } };
-const { mockRequireUserWithRole } = vi.hoisted(() => ({
-  mockRequireUserWithRole: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
-}));
-
 vi.mock('../../src/shared/auth', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
   getUser: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
-  requireUserWithRole: mockRequireUserWithRole,
 }));
 
 vi.mock('../../src/shared/helpers', async (importOriginal) => ({
@@ -488,14 +482,6 @@ describe('get-document-packet-preview for a referral', () => {
       email: 'jane.doe@example.com',
       phoneNumber: '2125551234',
     });
-  });
-
-  it('SECURITY: gates a referral preview on a referral role rather than on any signed-in user', async () => {
-    mockReads(referral());
-
-    await runReferralPreview();
-
-    expect(mockRequireUserWithRole).toHaveBeenCalledWith('test-token', expect.anything(), REFERRAL_ROLES);
   });
 
   it('previews the form alone for a referral without a visit or a recipient', async () => {

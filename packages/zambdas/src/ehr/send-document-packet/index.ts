@@ -8,10 +8,9 @@ import {
   DocumentPacketTaskPayload,
   SendDocumentPacketOutput,
 } from 'utils/lib/types/api/document-packet.types';
-import { REFERRAL_ROLES } from 'utils/lib/types/api/referrals/referrals.types';
 import { TaskIndicator } from 'utils/lib/types/common';
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken, getUser, getUserToken, requireUserWithRole } from '../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../shared/auth';
 import { resolveReferralFaxContext } from '../../shared/document-packet/resolve-packet-source';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { getAppointmentAndRelatedResources } from '../../shared/pdf/visit-details-pdf/get-video-resources';
@@ -33,10 +32,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const { source, recipients, secrets } = validatedInput;
   console.log(`send-document-packet queue: source=${source.type} recipients=${recipients.length}`);
 
-  const user =
-    source.type === 'referral'
-      ? await requireUserWithRole(getUserToken(input), secrets, REFERRAL_ROLES)
-      : await getUser(input.headers.Authorization.replace('Bearer ', ''), secrets);
+  const user = await getUser(getUserToken(input), secrets);
   const senderPractitionerId = getIdFromReference(user.profile, 'Practitioner');
   if (!senderPractitionerId) throw new Error('User practitioner reference is invalid');
 

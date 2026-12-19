@@ -24,8 +24,7 @@ import {
   INVENTORY_MEDICATION_TYPE_CODE,
   INVENTORY_VACCINE_TYPE_CODE,
 } from 'utils/lib/types/api/medication-administration.constants';
-import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
+import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { getInventoryLotHistoryResources } from '../../../../shared/medication-inventory';
 import {
@@ -46,8 +45,6 @@ export const index = wrapHandler(
   'admin-list-medication-inventory',
   async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
     const { secrets, ...params } = validateWithSchema(ListMedicationInventoryInputSchema, input);
-
-    await requireUserWithRole(getUserToken(input), secrets, INVENTORY_STAFF_ROLES);
 
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
 

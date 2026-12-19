@@ -27,7 +27,7 @@ const { mockOystehr, mockGetOrCreateReferralForm, mockCaptureException, mockBuil
 vi.mock('../../src/shared/auth', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
-  requireUserWithRole: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
+  getUser: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
 }));
 
 vi.mock('../../src/shared/helpers', async (importOriginal) => ({

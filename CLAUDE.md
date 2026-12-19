@@ -157,6 +157,8 @@ Static Oystehr resource definitions live in `config/oystehr/` as JSON files vali
 
 Every `http_auth` zambda in a `zambdas.json` declares who may invoke it: `"access": { "minimumEhrRole": "staff" }` (the least-privileged of `staff`, `clinician`, `provider`, `administrator` that needs it; each role also gets what the roles before it get), `"patient": true` for the patient portal, `"billingAdmin": true` for the billing app, a combination, or `{ "m2mOnly": true }` when no user invokes it. Roles never list zambdas: each role's `zambdaAccess` in `roles.json` and the zambdas' `access` generate its `Zambda:InvokeFunction` grants (`packages/spec/src/zambda-access.ts`). `npm run lint:config` checks both (`ottehr/zambda-access`, `ottehr/role-zambda-grants`). The local zambda server does not enforce access policies, so pick the role from who calls the zambda, not from whether it works locally.
 
+A handler does not repeat the check its `access` already makes: no `requireUserWithRole` for a set that is exactly what the declared level admits (`staff` admits every EHR role; `administrator` admits Administrator, Manager and Customer Support). Keep a check in the handler only when it narrows further than a level can: one role alone (Administrator, Customer Support, Provider), a set that leaves a role out, the caller's own record, or a condition on the request.
+
 Canonical FHIR resources (referenced by URL + version) must be versioned using `npm run bump-canonical-version` before modification—never edit them in-place.
 
 ## EHR Feature Flags

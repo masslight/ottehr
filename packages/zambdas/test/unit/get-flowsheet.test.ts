@@ -14,10 +14,8 @@ import { PATIENT_VITALS_META_SYSTEM } from 'utils/lib/types/api/chart-data/chart
 import { FlowsheetVisit } from 'utils/lib/types/api/flowsheets.types';
 import { ServiceMode } from 'utils/lib/types/common';
 import { PRACTITIONER_CODINGS } from 'utils/lib/types/data/appointments/appointments.types';
-import { APIErrorCode } from 'utils/lib/types/errors';
 import { DEFAULT_VITALS_ALERT_CONFIG, vitalsAlertConfigToVitalsDef } from 'utils/lib/utils/vitals-alert-config';
 import { describe, expect, test, vi } from 'vitest';
-import { index } from '../../src/ehr/get-flowsheet/index';
 import { describeVisit, fetchVisits, VisitResources } from '../../src/ehr/get-flowsheet/visits';
 import { buildVitalsFlowsheet, VitalsFlowsheetResources } from '../../src/ehr/get-flowsheet/vitals';
 import { resolveVitalAlertCriticality } from '../../src/shared/vitals-alert-config';
@@ -607,15 +605,5 @@ describe('fetchVisits', () => {
       'Condition',
       'Encounter',
     ]);
-  });
-});
-
-describe('get-flowsheet handler', () => {
-  test('refuses an unauthenticated call before looking at the body', async () => {
-    const handler = index as unknown as (input: unknown) => Promise<unknown>;
-    await expect(handler({ headers: {}, body: '{}', secrets: null })).rejects.toMatchObject({
-      code: APIErrorCode.NOT_AUTHORIZED,
-      statusCode: 401,
-    });
   });
 });

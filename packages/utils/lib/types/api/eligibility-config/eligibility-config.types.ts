@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { isEligibilityServiceTypeCode } from '../../data/telemed/eligibility-service-types';
-import { ADMIN_TIER_ROLES, ALL_EHR_STAFF_ROLES, RoleType } from '../user.types';
 
 export const MAX_ELIGIBILITY_SHORT_LIST_CODES = 3;
 
@@ -33,6 +32,3 @@ export type GetEligibilityConfigOutput = EligibilityConfig;
 
 export const UpdateEligibilityConfigInputSchema = EligibilityConfigSchema;
 export type UpdateEligibilityConfigInput = EligibilityConfig;
-
-export const ELIGIBILITY_CONFIG_VIEW_ROLES: RoleType[] = ALL_EHR_STAFF_ROLES;
-export const ELIGIBILITY_CONFIG_EDIT_ROLES: RoleType[] = ADMIN_TIER_ROLES;

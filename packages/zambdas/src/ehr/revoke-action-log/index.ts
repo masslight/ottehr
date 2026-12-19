@@ -2,12 +2,8 @@ import Oystehr, { User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Task } from 'fhir/r4b';
 import { isDocumentLinkAttempt } from 'utils/lib/fhir/outbound-delivery';
-import {
-  PATIENT_ACTION_LOG_VIEWER_ROLES,
-  RevokeActionLogInputValidated,
-  RevokeActionLogOutput,
-} from 'utils/lib/types/api/action-logs.types';
-import { checkOrCreateM2MClientToken, requireUserWithRole } from '../../shared/auth';
+import { RevokeActionLogInputValidated, RevokeActionLogOutput } from 'utils/lib/types/api/action-logs.types';
+import { checkOrCreateM2MClientToken, getUser } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { collectResendChain, findResendChainRoot } from '../../shared/outbound-delivery';
 import { wrapHandler } from '../../shared/sentry';
@@ -24,7 +20,7 @@ let m2mToken = '';
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parameters = validateRequestParameters(input);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const user = await requireUserWithRole(userToken, parameters.secrets, PATIENT_ACTION_LOG_VIEWER_ROLES);
+  const user = await getUser(userToken, parameters.secrets);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, parameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, parameters.secrets);
 

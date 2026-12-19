@@ -6,9 +6,9 @@ import {
   SendBillingOutreachNotificationInputSchema,
   SendBillingOutreachNotificationResponse,
 } from 'utils/lib/types/api/invoicing.types';
-import { FHIR_RESOURCE_NOT_FOUND, MISCONFIGURED_ENVIRONMENT_ERROR, NOT_AUTHORIZED } from 'utils/lib/types/errors';
+import { FHIR_RESOURCE_NOT_FOUND, MISCONFIGURED_ENVIRONMENT_ERROR } from 'utils/lib/types/errors';
 import { deliverOutreachNotification } from '../../rcm/scheduled-outreach/executors/outreach-delivery';
-import { checkOrCreateM2MClientToken, getUserToken, isM2MClient } from '../../shared/auth';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { isOutreachInBillingApp } from '../../shared/invoice-tasks';
 import { wrapHandler } from '../../shared/sentry';
@@ -24,8 +24,6 @@ type SendBillingOutreachNotificationParams = ValidatedZambdaInput<typeof SendBil
 // Delivered from the clinical workspace, which holds the patient's contacts, chat and mail pipeline.
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const params = validateWithSchema(SendBillingOutreachNotificationInputSchema, input);
-  // The caller sets the message text, so only the billing outreach executor may call this.
-  if (!isM2MClient(getUserToken(input))) throw NOT_AUTHORIZED;
   if (!isOutreachInBillingApp(params.secrets)) {
     throw MISCONFIGURED_ENVIRONMENT_ERROR('Outreach is not enabled in the billing app');
   }

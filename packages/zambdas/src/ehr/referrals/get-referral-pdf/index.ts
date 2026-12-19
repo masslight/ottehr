@@ -1,11 +1,7 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
-import {
-  GetReferralPdfInputSchema,
-  GetReferralPdfOutput,
-  REFERRAL_ROLES,
-} from 'utils/lib/types/api/referrals/referrals.types';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../shared/auth';
+import { GetReferralPdfInputSchema, GetReferralPdfOutput } from 'utils/lib/types/api/referrals/referrals.types';
+import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { topLevelCatch } from '../../../shared/lambda';
 import { loadReferral } from '../../../shared/referrals/load-referral';
@@ -20,7 +16,6 @@ let m2mToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   try {
     const { referralId, secrets } = validateWithSchema(GetReferralPdfInputSchema, input);
-    await requireUserWithRole(getUserToken(input), secrets, REFERRAL_ROLES);
 
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);

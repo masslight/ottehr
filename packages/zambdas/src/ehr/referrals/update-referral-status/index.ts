@@ -8,7 +8,6 @@ import { getReferralDetails, getReferralStatus, ReferralDetails, withReferralDet
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import {
   isReferralOpen,
-  REFERRAL_ROLES,
   REFERRAL_STATUS_LABELS,
   ReferralActor,
   ReferralDTO,
@@ -17,7 +16,7 @@ import {
   UpdateReferralStatusOutput,
 } from 'utils/lib/types/api/referrals/referrals.types';
 import { INVALID_INPUT_ERROR, PRECONDITION_FAILED } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser, getUserToken } from '../../../shared/auth';
 import { isFhirVersionConflictError } from '../../../shared/errors';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { topLevelCatch } from '../../../shared/lambda';
@@ -39,7 +38,7 @@ let m2mToken: string;
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   try {
     const { secrets, ...params } = validateWithSchema(UpdateReferralStatusInputSchema, input);
-    const user = await requireUserWithRole(getUserToken(input), secrets, REFERRAL_ROLES);
+    const user = await getUser(getUserToken(input), secrets);
 
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);

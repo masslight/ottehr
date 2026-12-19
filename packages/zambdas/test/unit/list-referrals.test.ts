@@ -5,7 +5,7 @@ import {
   REFERRAL_ORDER_TYPE_TAG_TOKEN,
   withReferralDetails,
 } from 'utils/lib/fhir/referral';
-import { ListReferralsOutput, REFERRAL_ROLES, ReferralStatus } from 'utils/lib/types/api/referrals/referrals.types';
+import { ListReferralsOutput, ReferralStatus } from 'utils/lib/types/api/referrals/referrals.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZambdaInput } from '../../src/shared/types/common';
@@ -13,15 +13,13 @@ import { createMockSecrets, createMockZambdaInput } from './validate-request-par
 
 type ZambdaHandler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
 
-const { mockOystehr, mockRequireUserWithRole } = vi.hoisted(() => ({
+const { mockOystehr } = vi.hoisted(() => ({
   mockOystehr: { fhir: { get: vi.fn(), search: vi.fn() } },
-  mockRequireUserWithRole: vi.fn().mockResolvedValue({ id: 'user-1', profile: 'Practitioner/prac-1' }),
 }));
 
 vi.mock('../../src/shared/auth', async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   checkOrCreateM2MClientToken: vi.fn().mockResolvedValue('mock-token'),
-  requireUserWithRole: mockRequireUserWithRole,
 }));
 
 vi.mock('../../src/shared/helpers', async (importOriginal) => ({
@@ -101,29 +99,25 @@ describe('list-referrals', () => {
   it.each([
     ['patientId', PATIENT_ID, { name: 'subject', value: `Patient/${PATIENT_ID}` }],
     ['encounterId', ENCOUNTER_ID, { name: 'encounter', value: `Encounter/${ENCOUNTER_ID}` }],
-  ])(
-    'SECURITY: searches by the referral tag and the validated %s only, behind a referral role',
-    async (key, id, scope) => {
-      mockOystehr.fhir.search.mockResolvedValue({ unbundle: () => [], entry: [] });
+  ])('SECURITY: searches by the referral tag and the validated %s only', async (key, id, scope) => {
+    mockOystehr.fhir.search.mockResolvedValue({ unbundle: () => [], entry: [] });
 
-      // Anything else in the body is dropped by validation, not forwarded to the FHIR search.
-      const result = await run({ [key]: id, _tag: 'anything', subject: 'Patient/someone-else' });
+    // Anything else in the body is dropped by validation, not forwarded to the FHIR search.
+    const result = await run({ [key]: id, _tag: 'anything', subject: 'Patient/someone-else' });
 
-      expect(result.statusCode).toBe(200);
-      expect(mockRequireUserWithRole).toHaveBeenCalledWith('test-token', expect.anything(), REFERRAL_ROLES);
-      expect(mockOystehr.fhir.search).toHaveBeenCalledTimes(1);
-      expect(mockOystehr.fhir.search).toHaveBeenCalledWith({
-        resourceType: 'ServiceRequest',
-        params: [
-          { name: '_tag', value: REFERRAL_ORDER_TYPE_TAG_TOKEN },
-          scope,
-          { name: '_count', value: expect.any(String) },
-          { name: '_total', value: 'accurate' },
-          { name: '_offset', value: '0' },
-        ],
-      });
-    }
-  );
+    expect(result.statusCode).toBe(200);
+    expect(mockOystehr.fhir.search).toHaveBeenCalledTimes(1);
+    expect(mockOystehr.fhir.search).toHaveBeenCalledWith({
+      resourceType: 'ServiceRequest',
+      params: [
+        { name: '_tag', value: REFERRAL_ORDER_TYPE_TAG_TOKEN },
+        scope,
+        { name: '_count', value: expect.any(String) },
+        { name: '_total', value: 'accurate' },
+        { name: '_offset', value: '0' },
+      ],
+    });
+  });
 
   it('refuses a request that names neither a patient nor a visit before searching', async () => {
     const result = await run({});

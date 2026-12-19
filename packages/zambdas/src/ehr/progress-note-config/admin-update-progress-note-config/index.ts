@@ -2,8 +2,7 @@ import Oystehr, { User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import { UpdateProgressNoteConfigInputValidated } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
-import { RoleType } from 'utils/lib/types/api/user.types';
-import { checkOrCreateM2MClientToken, requireUserWithRole } from '../../../shared/auth';
+import { checkOrCreateM2MClientToken, getUser } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { topLevelCatch } from '../../../shared/lambda';
 import {
@@ -28,10 +27,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     console.debug('validateRequestParameters success');
     const { secrets } = validatedInput;
 
-    console.group('complexValidation');
-    const user = await complexValidation(validatedInput);
-    console.groupEnd();
-    console.debug('complexValidation success');
+    // Who is saving: Customer Support alone may change the sign review prompt (resolveSignReviewPrompt).
+    const user = await getUser(validatedInput.userToken, secrets);
 
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
     const oystehr = createClinicalOystehrClient(m2mToken, secrets);
@@ -47,11 +44,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     return topLevelCatch(ZAMBDA_NAME, error, ENVIRONMENT);
   }
 });
-
-const complexValidation = async (validatedInput: UpdateProgressNoteConfigInputValidated): Promise<User> => {
-  const { userToken, secrets } = validatedInput;
-  return requireUserWithRole(userToken, secrets, [RoleType.Administrator, RoleType.Manager, RoleType.CustomerSupport]);
-};
 
 const performEffect = async (
   validatedInput: UpdateProgressNoteConfigInputValidated,

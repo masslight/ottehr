@@ -15,10 +15,10 @@ import {
   REFERRAL_EARLIER_DOCUMENT_PACKET_DOCUMENT_KIND,
   REFERRAL_FORM_PACKET_DOCUMENT_KIND,
 } from 'utils/lib/types/api/document-packet.types';
-import { REFERRAL_ROLES, ReferralRecipient } from 'utils/lib/types/api/referrals/referrals.types';
+import { ReferralRecipient } from 'utils/lib/types/api/referrals/referrals.types';
 import { PRACTICE_NAME_URL } from 'utils/lib/types/constants';
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM } from 'utils/lib/types/errors';
-import { checkOrCreateM2MClientToken, getUser, getUserToken, requireUserWithRole } from '../../shared/auth';
+import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { collectMedicalRecordParts } from '../../shared/document-packet/collect-patient-documents';
 import { resolvePacketDocumentAvailability } from '../../shared/document-packet/collect-visit-documents';
 import { resolveReferralFaxContext } from '../../shared/document-packet/resolve-packet-source';
@@ -48,13 +48,6 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
       ? `referral ${validatedInput.referralId}`
       : `appointment ${validatedInput.appointmentId ?? '(none)'}`
   );
-
-  if (validatedInput.referralId) {
-    await requireUserWithRole(getUserToken(input), validatedInput.secrets, REFERRAL_ROLES);
-  } else {
-    const authorization = input.headers.Authorization;
-    await getUser(authorization.replace('Bearer ', ''), validatedInput.secrets);
-  }
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedInput.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedInput.secrets);

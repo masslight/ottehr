@@ -1,7 +1,6 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
 import { Encounter, Patient, Task } from 'fhir/r4b';
 import { TaskIndicator } from 'utils/lib/types/common';
-import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BILLING_APP_INVOICE_STATEMENT_INPUT,
@@ -118,15 +117,6 @@ describe('send-billing-outreach-notification', () => {
     ({ index: handler } = (await import('../../src/ehr/send-billing-outreach-notification/index')) as unknown as {
       index: typeof handler;
     });
-  });
-
-  it('rejects a caller that is not a machine client', async () => {
-    const body = JSON.stringify({ encounterId: ENC_1, mediums: ['sms'], smsTemplate: 'hi' });
-
-    await expect(handler({ headers: headersFor('auth0|staff-user'), body, secrets })).rejects.toMatchObject({
-      code: APIErrorCode.NOT_AUTHORIZED,
-    });
-    expect(mockSendSmsForPatient).not.toHaveBeenCalled();
   });
 
   it('fills an SMS with the billing invoice values without asking Stripe', async () => {
