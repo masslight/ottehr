@@ -2,15 +2,17 @@ import { JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.t
 import { describe, expect, it } from 'vitest';
 import { rowRef, sideColumnPhones } from '../../src/features/journal/helpers/journalHelpers';
 
-const visit = (bookingPhone?: string): JournalVisit => ({
-  appointmentId: 'appt-1',
-  encounterId: 'enc-1',
-  start: '2026-12-18T15:00:00.000Z',
-  isTelemed: false,
-  isFollowUp: false,
-  status: 'arrived',
-  bookingPhone,
-});
+// Cast: `hasProgressNote` joins the visit with the "Notes to sign" ticket.
+const visit = (bookingPhone?: string): JournalVisit =>
+  ({
+    appointmentId: 'appt-1',
+    encounterId: 'enc-1',
+    start: '2026-12-18T15:00:00.000Z',
+    isTelemed: false,
+    isFollowUp: false,
+    status: 'arrived',
+    bookingPhone,
+  }) as JournalVisit;
 
 // `items` joins the row with the "Notes to sign" ticket.
 const row = (rowVisit?: JournalVisit): JournalRow =>
