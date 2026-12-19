@@ -215,6 +215,7 @@ const toJournalVisit = (appointment: Appointment, encounter: Encounter, status: 
     reasonForVisit: getReasonForVisitAndAdditionalDetailsFromAppointment(appointment).reasonForVisit,
     hasProgressNote: !STATUSES_WITHOUT_PROGRESS_NOTE.includes(status),
     bookingPhone: bookingPhoneOf(appointment),
+    attenderId: getAttendingPractitionerId(encounter),
   };
 };
 

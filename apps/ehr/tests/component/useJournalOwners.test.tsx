@@ -51,4 +51,13 @@ describe('useJournalOwners', () => {
     expect(result.current).toMatchObject({ owners: [], isLoading: false, isError: true });
     state.failed = false;
   });
+
+  it('offers "Assign Chart to Me" by the rule of "Assign Current Chart to Me": an active Provider, not Customer Support', () => {
+    state.me = state.all[0];
+    expect(renderHook(() => useJournalOwners()).result.current.iAmProvider).toBe(true);
+    state.me = state.all[1];
+    expect(renderHook(() => useJournalOwners()).result.current.iAmProvider).toBe(false);
+    state.me = state.all[2];
+    expect(renderHook(() => useJournalOwners()).result.current.iAmProvider).toBe(false);
+  });
 });
