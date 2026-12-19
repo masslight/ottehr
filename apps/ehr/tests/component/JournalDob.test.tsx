@@ -78,7 +78,7 @@ describe('date of birth next to the name, as on the tracking board', () => {
         kind="provider"
         now={DateTime.now()}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
       />
     );
     expect(screen.getByText(DOB)).toBeTruthy();

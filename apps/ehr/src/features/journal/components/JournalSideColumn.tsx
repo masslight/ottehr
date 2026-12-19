@@ -5,7 +5,6 @@ import { ReactElement, ReactNode } from 'react';
 import { PatientDateOfBirth } from 'src/components/PatientDateOfBirth';
 import { DEFAULT_TOOLTIP_PROPS } from 'src/components/WithTooltip';
 import { JournalItem, JournalKind, JournalRow, JournalVisit } from 'utils/lib/types/api/provider-journal.types';
-import { FAX_TASK } from 'utils/lib/types/data/tasks/types';
 import { JournalAction, SIDE_BUTTON_ORDER } from '../helpers/journalActions';
 import {
   countTodayVisits,
@@ -17,7 +16,6 @@ import {
   isInProgress,
   isReadyInToday,
   JOURNAL_COLORS,
-  journalItemLink,
   JournalRowRef,
   lookaheadLabel,
   rowRole,
@@ -32,7 +30,7 @@ interface Props {
   kind: JournalKind;
   now: DateTime;
   actions: JournalAction[];
-  onOpenChat: (row: JournalRow, item: JournalItem) => void;
+  onOpenTask: (row: JournalRow, item: JournalItem, anchor: HTMLElement) => void;
 }
 
 const PANEL_SX = {
@@ -137,7 +135,7 @@ const Phones = ({ numbers }: { numbers: string[] }): ReactElement => (
   </>
 );
 
-export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat }: Props): ReactElement => {
+export const JournalSideColumn = ({ selected, kind, now, actions, onOpenTask }: Props): ReactElement => {
   if (!selected) {
     return (
       <Panel>
@@ -161,39 +159,6 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat }: 
     </Box>
   );
 
-  // An item with no patient (an unmatched fax, eRx notifications): the to-do and an Open button
-  // (Match for an unmatched fax, as on the Tasks page).
-  if (!patient) {
-    const item = row.items[0];
-    if (!item) return <Panel>Select a row</Panel>;
-    const buttonLabel =
-      item.kind === 'fax' && item.code === FAX_TASK.code.matchInboundFax && item.communicationId ? 'Match' : 'Open';
-    return (
-      <Panel>
-        <Typography component="h3" sx={{ fontSize: 18, fontWeight: 600, color: 'primary.dark' }}>
-          {item.label}
-        </Typography>
-        <Box sx={{ ...LINE_SX, color: JOURNAL_COLORS.text2, fontVariantNumeric: 'tabular-nums' }}>
-          {item.when} {formatAge(item.since, now)} ago
-        </Box>
-        <Box
-          sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, borderTop: `1px solid ${JOURNAL_COLORS.divider}`, pt: 1.5 }}
-        >
-          <SideButton
-            primary
-            action={{
-              key: 'record',
-              label: buttonLabel,
-              tooltip: buttonLabel,
-              icon: null,
-              href: journalItemLink(item),
-            }}
-          />
-        </Box>
-      </Panel>
-    );
-  }
-
   // A flagged reason reads as the tracking board shows it, in every section.
   const reasonText = (reason: string): ReactNode =>
     isFlaggedReason(reason) ? <FlaggedReason reason={reason} /> : reason;
@@ -207,12 +172,17 @@ export const JournalSideColumn = ({ selected, kind, now, actions, onOpenChat }: 
       key={item.id}
       sx={item.assignedTo ? { ...TODO_SX, border: `1px dashed ${JOURNAL_COLORS.rowLineDash}` } : TODO_SX}
     >
-      <JournalItemLink item={item} now={now} onOpenChat={(item) => onOpenChat(row, item)} inPanel />
+      <JournalItemLink item={item} now={now} onOpenTask={(item, anchor) => onOpenTask(row, item, anchor)} inPanel />
     </Box>
   );
   // Tasks on this provider's visits that someone else holds sit apart, under their own heading.
   const ownItems = row.items.filter((item) => !item.assignedTo);
   const othersItems = row.items.filter((item) => item.assignedTo);
+
+  // A to-do with no patient (a Fax task, eRX notifications): just the to-do, whose menu does the rest.
+  if (!patient) {
+    return <Panel>{row.items.map(todo)}</Panel>;
+  }
 
   // Every Today row (in room, ready, with to-dos, nothing to do) names a second visit today.
   const todayVisits = section === 'td' || section === 'tdd' ? countTodayVisits(row, now) : 0;

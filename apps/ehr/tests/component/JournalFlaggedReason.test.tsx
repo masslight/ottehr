@@ -36,7 +36,7 @@ const renderRow = (r: JournalRowData): void => {
       now={NOW}
       selected={false}
       onSelect={() => {}}
-      onOpenChat={() => {}}
+      onOpenTask={() => {}}
     />
   );
 };
@@ -63,7 +63,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');
@@ -76,7 +76,7 @@ describe('flagged reason for visit, with the tracking board’s icon', () => {
         kind="provider"
         now={NOW}
         actions={[]}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
       />
     );
     const reason = screen.getByText('Breathing problem');

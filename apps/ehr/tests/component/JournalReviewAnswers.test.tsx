@@ -38,7 +38,7 @@ const row = (overrides: Partial<JournalRowData> = {}): JournalRowData => ({
 });
 const side = (r: JournalRowData, actions: JournalAction[] = [], kind: 'provider' | 'clinician' = 'provider'): void => {
   render(
-    <JournalSideColumn selected={rowRef('cu', r)} kind={kind} now={NOW} actions={actions} onOpenChat={() => {}} />
+    <JournalSideColumn selected={rowRef('cu', r)} kind={kind} now={NOW} actions={actions} onOpenTask={() => {}} />
   );
 };
 
@@ -51,7 +51,7 @@ describe('OTR-3941 review answers', () => {
         now={NOW}
         selected={false}
         onSelect={() => {}}
-        onOpenChat={() => {}}
+        onOpenTask={() => {}}
       />
     );
     expect(screen.getByText(/Waiting/)).toBeInTheDocument();

@@ -1,12 +1,22 @@
 import type { APIGatewayProxyResult } from 'aws-lambda';
 import { Task } from 'fhir/r4b';
 import { DateTime } from 'luxon';
+import { TASK_ASSIGNED_DATE_TIME_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalRow } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { ALL_EHR_STAFF_ROLES, RoleType } from 'utils/lib/types/api/user.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
-import { MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+} from 'utils/lib/types/data/tasks/types';
 import { APIErrorCode, NOT_AUTHORIZED } from 'utils/lib/types/errors';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClinicalOystehrClient } from '../../src/shared/helpers';
 import { createTask } from '../../src/shared/tasks';
 import type { ZambdaInput } from '../../src/shared/types/common';
 
@@ -34,6 +44,7 @@ vi.mock('../../src/shared/helpers', async (importOriginal) => {
 
 type Handler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
 const PRACTITIONER_ID = '6f1c1c2e-1111-4a5a-9c2b-000000000001';
+const TASK_ID = '6f1c1c2e-2222-4a5a-9c2b-000000000002';
 const STAFF_USER = { id: 'user-1', profile: `Practitioner/${PRACTITIONER_ID}`, roles: [{ name: RoleType.Staff }] };
 
 const call = (handler: Handler, body: unknown): Promise<APIGatewayProxyResult> =>
@@ -284,5 +295,150 @@ describe('get-provider-journal access', () => {
     mockPractitionerRoles.mockResolvedValue([RoleType.Clinician]);
     const result = await call(handler, { practitionerId: PRACTITIONER_ID, timezone: 'America/New_York' });
     expect(JSON.parse(result.body).kind).toBe('clinician');
+  });
+});
+
+describe('complete-journal-task', () => {
+  let handler!: Handler;
+  const openTask = (overrides: Partial<Task> = {}): Task => ({
+    ...createTask({ category: 'manual-patient-follow-up', title: 'Call about culture results' }),
+    id: TASK_ID,
+    meta: { tag: [{ code: 'task' }], versionId: '2' },
+    owner: { reference: `Practitioner/${PRACTITIONER_ID}` },
+    ...overrides,
+  });
+
+  beforeAll(async () => {
+    handler = (await import('../../src/ehr/provider-journal/complete-journal-task/index')).index as Handler;
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequireRole.mockResolvedValue(STAFF_USER);
+    mockFhir.get.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Task'
+        ? openTask()
+        : { resourceType: 'Practitioner', id: PRACTITIONER_ID, name: [{ given: ['Sam'], family: 'Staff' }] }
+    );
+    mockFhir.patch.mockResolvedValue({});
+  });
+
+  it('requires an EHR staff role (the same access as the Tasks page)', async () => {
+    mockRequireRole.mockRejectedValue(NOT_AUTHORIZED);
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.NOT_AUTHORIZED });
+    expect(mockRequireRole).toHaveBeenCalledWith('user-token', expect.anything(), ALL_EHR_STAFF_ROLES);
+    expect(mockFhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('completes exactly like the Tasks page: the caller’s own token, status only, version-checked', async () => {
+    const result = await call(handler, { taskId: TASK_ID });
+    expect(JSON.parse(result.body)).toEqual({ taskId: TASK_ID, status: 'completed' });
+    // Written as the signed-in user, so FHIR records who completed it and their access policy applies.
+    expect(vi.mocked(createClinicalOystehrClient).mock.calls.map(([token]) => token)).toEqual(['user-token']);
+    const [patch, options] = mockFhir.patch.mock.calls[0];
+    expect(patch).toEqual({
+      resourceType: 'Task',
+      id: TASK_ID,
+      operations: [{ op: 'replace', path: '/status', value: 'completed' }],
+    });
+    expect(options).toEqual({ optimisticLockingVersionId: '2' });
+  });
+
+  it('assigns an unassigned task to the caller and completes it in one update, like Assign me then Complete', async () => {
+    mockFhir.get.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Task'
+        ? openTask({ owner: undefined })
+        : { resourceType: 'Practitioner', id: PRACTITIONER_ID, name: [{ given: ['Sam'], family: 'Staff' }] }
+    );
+    const result = await call(handler, { taskId: TASK_ID });
+    expect(JSON.parse(result.body)).toEqual({ taskId: TASK_ID, status: 'completed' });
+    expect(mockFhir.get).toHaveBeenCalledWith({ resourceType: 'Practitioner', id: PRACTITIONER_ID });
+    const [patch, options] = mockFhir.patch.mock.calls[0];
+    expect(patch.operations).toEqual([
+      {
+        op: 'add',
+        path: '/owner',
+        value: {
+          reference: `Practitioner/${PRACTITIONER_ID}`,
+          display: 'Sam Staff',
+          extension: [{ url: TASK_ASSIGNED_DATE_TIME_EXTENSION_URL, valueDateTime: expect.any(String) }],
+        },
+      },
+      { op: 'replace', path: '/status', value: 'completed' },
+    ]);
+    expect(options).toEqual({ optimisticLockingVersionId: '2' });
+  });
+
+  it('refuses a task assigned to someone else, like the Tasks page’s Complete', async () => {
+    mockFhir.get.mockResolvedValue(openTask({ owner: { reference: 'Practitioner/someone-else' } }));
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    mockRequireRole.mockResolvedValue({ ...STAFF_USER, profile: undefined });
+    mockFhir.get.mockResolvedValue(openTask({ owner: undefined }));
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    expect(mockFhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('passes on the caller’s own access policy refusing the task', async () => {
+    mockFhir.patch.mockRejectedValue({ code: 403 });
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.NOT_AUTHORIZED });
+  });
+
+  it('refuses tasks that are not open board tasks', async () => {
+    mockFhir.get.mockResolvedValue(openTask({ status: 'completed' }));
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    mockFhir.get.mockResolvedValue(openTask({ meta: { tag: [] } }));
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    expect(mockFhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('refuses results, DME "Dispense" and referral tasks (the Tasks page cannot complete them either)', async () => {
+    for (const category of [
+      LAB_ORDER_TASK.category,
+      RADIOLOGY_TASK.category,
+      DME_TASK.category,
+      REFERRAL_TASK.category,
+    ]) {
+      mockFhir.get.mockResolvedValue({ ...openTask(), ...createTask({ category, title: 'Review CBC' }), id: TASK_ID });
+      await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    }
+    expect(mockFhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('completes every kind the Tasks page completes: manual tasks, patient requests, faxes and eRX', async () => {
+    const kinds: Partial<Task>[] = [
+      createTask({ category: MANUAL_TASK.category.other, title: 'Call pharmacy' }),
+      createTask({ category: PATIENT_REQUEST_TASK.category, title: 'Prescription Refill' }),
+      {
+        ...createTask({ category: FAX_TASK.category, title: 'Inbound fax' }),
+        code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.matchInboundFax }] },
+      },
+      createTask({ category: ERX_TASK.category, title: 'DoseSpot notifications' }),
+    ];
+    for (const kind of kinds) mockFhir.get.mockResolvedValueOnce({ ...openTask(), ...kind, id: TASK_ID });
+    for (let i = 0; i < kinds.length; i++) await call(handler, { taskId: TASK_ID });
+    expect(mockFhir.patch).toHaveBeenCalledTimes(kinds.length);
+  });
+
+  it('refuses a fax a delete has reserved, as the Tasks page does', async () => {
+    mockFhir.get.mockResolvedValue({
+      ...openTask(),
+      ...createTask({ category: FAX_TASK.category, title: 'Inbound fax' }),
+      code: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.code.matchInboundFax }] },
+      businessStatus: { coding: [{ system: FAX_TASK.system, code: FAX_TASK.businessStatus.deleting }] },
+      id: TASK_ID,
+    });
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    expect(mockFhir.patch).not.toHaveBeenCalled();
+  });
+
+  it('reports a concurrent change instead of overwriting it', async () => {
+    mockFhir.patch.mockRejectedValue({ code: 412, message: 'Precondition Failed' });
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({ code: APIErrorCode.CONCURRENT_UPDATE });
+  });
+
+  it('maps a missing task to a not-found error', async () => {
+    mockFhir.get.mockRejectedValue({ code: 404 });
+    await expect(call(handler, { taskId: TASK_ID })).rejects.toMatchObject({
+      code: APIErrorCode.FHIR_RESOURCE_NOT_FOUND,
+    });
   });
 });

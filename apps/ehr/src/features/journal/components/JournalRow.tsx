@@ -32,7 +32,7 @@ interface Props {
   now: DateTime;
   selected: boolean;
   onSelect: (key: string) => void;
-  onOpenChat: (row: JournalRowData, item: JournalItem) => void;
+  onOpenTask: (row: JournalRowData, item: JournalItem, anchor: HTMLElement) => void;
 }
 
 /*
@@ -85,13 +85,13 @@ export const JournalRow = memo(function JournalRow({
   now,
   selected,
   onSelect,
-  onOpenChat,
+  onOpenTask,
 }: Props): ReactElement {
   const { row, section } = rowRef;
   const actions = useMemo(() => buildJournalActions(rowRef), [rowRef]);
   const items = row.items.map((item, index) => (
     <Box component="span" key={item.id}>
-      <JournalItemLink item={item} now={now} onOpenChat={(item) => onOpenChat(row, item)} />
+      <JournalItemLink item={item} now={now} onOpenTask={(item, anchor) => onOpenTask(row, item, anchor)} />
       {index < row.items.length - 1 && <ItemSeparator />}
     </Box>
   ));

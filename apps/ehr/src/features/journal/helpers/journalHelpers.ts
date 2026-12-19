@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon';
 import { FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
 import { inboundFaxMatchPath } from 'src/features/inbound-fax/routes';
-import { getManualTaskLink } from 'src/features/visits/in-person/hooks/useTasks';
+import { getManualTaskLink, VIEW_FAX } from 'src/features/visits/in-person/hooks/useTasks';
 import {
   getDmeOrderDetailsUrl,
   getInPersonVisitDetailsUrl,
@@ -166,18 +166,40 @@ export const visitDetailsUrl = (visit: JournalVisit): string => getInPersonVisit
 
 export const patientRecordUrl = (patientId: string): string => `/patient/${patientId}`;
 
-/** Where an item's link goes; text-message items open the chat instead. */
-/**
- * A general task (no order, Progress Note section or form) opens its Task notes, as on the Tasks page, because staff
- * follow a task through its notes. Result reviews and order tasks keep opening their page.
- */
-export const opensTaskNotes = (item: JournalItem): boolean =>
-  item.kind === 'task' &&
-  !!item.taskId &&
-  !item.orderId &&
-  !item.progressNoteSection &&
-  !item.documentReferenceId &&
-  item.category !== DME_TASK.category;
+/** The task's button on the Tasks page (useTasks fhirTaskToTask `action`), first in the journal's task menu. */
+export interface TaskMenuAction {
+  label: string;
+  href?: string;
+}
+
+export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined => {
+  const link = journalItemLink(item);
+  const href = link === TASKS_URL ? undefined : link;
+  const button = (label: string): TaskMenuAction | undefined => (href ? { label, href } : undefined);
+  switch (item.kind) {
+    case 'unsigned-note':
+      return undefined;
+    case 'fax':
+      return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
+    case 'task': {
+      if (item.category === DME_TASK.category) return button('Go to Order');
+      // A manual task has "Go to task" only when the Tasks page builds it a link.
+      const taskLink = getManualTaskLink({
+        category: item.category ?? '',
+        appointmentId: item.appointmentId,
+        encounterId: item.encounterId,
+        isFollowUp: !!item.isFollowUpVisit,
+        orderId: item.orderId,
+        progressNoteSection: item.progressNoteSection,
+        documentReferenceId: item.documentReferenceId,
+        patientId: item.patientId,
+      });
+      return taskLink ? { label: 'Go to task', href: taskLink } : undefined;
+    }
+  }
+};
+
+/** Where an item's page is: Review & Sign for an unsigned note, the Tasks page button's page for a task. */
 
 export const journalItemLink = (item: JournalItem): string => {
   const { appointmentId, patientId } = item;

@@ -2,20 +2,20 @@ import { Box, Link } from '@mui/material';
 import { DateTime } from 'luxon';
 import { KeyboardEvent, MouseEvent, ReactElement } from 'react';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
-import { formatAge, JOURNAL_COLORS, journalItemLink, opensTaskNotes } from '../helpers/journalHelpers';
+import { formatAge, JOURNAL_COLORS, journalItemLink } from '../helpers/journalHelpers';
 
 interface Props {
   item: JournalItem;
   now: DateTime;
-  /** Text-message items and unread Support Chat requests open the chat, and general tasks their Task notes, instead of a page. */
-  onOpenChat: (item: JournalItem) => void;
+  /** A task opens its task menu next to the to-do; Review & Sign opens its page. */
+  onOpenTask: (item: JournalItem, anchor: HTMLElement) => void;
   /** Side column: the action wraps and is bolder. */
   inPanel?: boolean;
 }
 
-/** "Review CBC, resulted 2d 5h ago" — the action is the link, opening in a new tab. */
-export const JournalItemLink = ({ item, now, onOpenChat, inPanel }: Props): ReactElement => {
-  const isChat = opensTaskNotes(item);
+/** "Review CBC, resulted 2d 5h ago" — a task's name opens its menu; Review & Sign's opens the page in a new tab. */
+export const JournalItemLink = ({ item, now, onOpenTask, inPanel }: Props): ReactElement => {
+  const isTask = !!item.taskId;
   const stop = (e: MouseEvent): void => e.stopPropagation();
   const linkSx = {
     color: 'primary.main',
@@ -30,22 +30,23 @@ export const JournalItemLink = ({ item, now, onOpenChat, inPanel }: Props): Reac
   return (
     // The name wraps so a long lab name stays in its column instead of running under the row's icons.
     <Box component="span">
-      {isChat ? (
+      {isTask ? (
         // An inline span, not a <button>, so a long name wraps with the text after it in the side column.
         <Link
           component="span"
           role="button"
           tabIndex={0}
           sx={linkSx}
-          onClick={(e: MouseEvent) => {
+          aria-haspopup="menu"
+          onClick={(e: MouseEvent<HTMLElement>) => {
             stop(e);
-            onOpenChat(item);
+            onOpenTask(item, e.currentTarget);
           }}
-          onKeyDown={(e: KeyboardEvent) => {
+          onKeyDown={(e: KeyboardEvent<HTMLElement>) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             e.preventDefault();
             e.stopPropagation();
-            onOpenChat(item);
+            onOpenTask(item, e.currentTarget);
           }}
         >
           {item.label}

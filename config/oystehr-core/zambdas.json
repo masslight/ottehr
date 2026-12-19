@@ -2774,6 +2774,13 @@
       "src": "src/ehr/provider-journal/get-provider-journal/index",
       "zip": ".dist/zips/get-provider-journal.zip"
     },
+    "COMPLETE-JOURNAL-TASK": {
+      "name": "complete-journal-task",
+      "type": "http_auth",
+      "runtime": "nodejs22.x",
+      "src": "src/ehr/provider-journal/complete-journal-task/index",
+      "zip": ".dist/zips/complete-journal-task.zip"
+    },
     "GET-LABEL-PRINTING-CONFIG": {
       "name": "get-label-printing-config",
       "type": "http_auth",

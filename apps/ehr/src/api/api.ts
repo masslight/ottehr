@@ -203,7 +203,12 @@ import {
   GetProgressNoteConfigOutput,
   UpdateProgressNoteConfigInput,
 } from 'utils/lib/types/api/progress-note-config/progress-note-config.types';
-import { GetProviderJournalInput, GetProviderJournalResponse } from 'utils/lib/types/api/provider-journal.types';
+import {
+  CompleteJournalTaskInput,
+  CompleteJournalTaskOutput,
+  GetProviderJournalInput,
+  GetProviderJournalResponse,
+} from 'utils/lib/types/api/provider-journal.types';
 import {
   GetProviderNotificationsOutput,
   MarkProviderNotificationsReadInput,
@@ -1130,6 +1135,21 @@ export const getProviderJournal = async (
   }
 };
 
+export const completeJournalTask = async (
+  oystehr: Oystehr,
+  parameters: CompleteJournalTaskInput
+): Promise<CompleteJournalTaskOutput> => {
+  try {
+    const response = await oystehr.zambda.execute({
+      id: 'complete-journal-task',
+      ...parameters,
+    });
+    return chooseJson(response);
+  } catch (error: unknown) {
+    console.log(error);
+    throw error;
+  }
+};
 export const deleteFreeFormEncounter = async (
   oystehr: Oystehr,
   parameters: DeleteFreeFormEncounterInput

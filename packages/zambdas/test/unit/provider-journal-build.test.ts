@@ -9,17 +9,26 @@ import {
 import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { OTTEHR_MODULE } from 'utils/lib/fhir/moduleIdentification';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
+import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { GetProviderJournalResponse, JournalItem, JournalRow } from 'utils/lib/types/api/provider-journal.types';
+import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
-import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+} from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { makeDmeDispenseTask } from '../../src/ehr/dme/shared/order-helpers';
 import {
   bookingPhoneOf,
   buildJournal,
   isOpenBoardTask,
+  isTaskCompletable,
   JournalSources,
   taskToJournalItem,
 } from '../../src/ehr/provider-journal/get-provider-journal/helpers';
@@ -807,6 +816,27 @@ describe('bookingPhoneOf', () => {
 });
 
 describe('taskToJournalItem wording', () => {
+  it('marks as completable the kinds the Tasks page completes, and not results, DME "Dispense" or referral tasks', () => {
+    const fax = (code: string, businessStatus?: string): Task =>
+      boardTask({
+        id: code,
+        category: FAX_TASK.category,
+        code: { coding: [{ system: FAX_TASK.system, code }] },
+        ...(businessStatus ? { businessStatus: { coding: [{ system: FAX_TASK.system, code: businessStatus }] } } : {}),
+      });
+    expect(isTaskCompletable(boardTask({ id: 'm', category: MANUAL_TASK.category.patientFollowUp }))).toBe(true);
+    expect(isTaskCompletable(boardTask({ id: 'm2', category: MANUAL_TASK.category.dme }))).toBe(true);
+    expect(isTaskCompletable(boardTask({ id: 'pr', category: PATIENT_REQUEST_TASK.category }))).toBe(true);
+    expect(isTaskCompletable(boardTask({ id: 'erx', category: ERX_TASK.category }))).toBe(true);
+    expect(isTaskCompletable(fax(FAX_TASK.code.matchInboundFax))).toBe(true);
+    expect(isTaskCompletable(fax(FAX_TASK.code.reviewInboundFax))).toBe(true);
+    // Not while a delete has reserved the fax, as on the Tasks page.
+    expect(isTaskCompletable(fax(FAX_TASK.code.matchInboundFax, FAX_TASK.businessStatus.deleting))).toBe(false);
+    expect(isTaskCompletable(boardTask({ id: 'lab', category: LAB_ORDER_TASK.category }))).toBe(false);
+    expect(isTaskCompletable(boardTask({ id: 'rad', category: RADIOLOGY_TASK.category }))).toBe(false);
+    expect(isTaskCompletable(boardTask({ id: 'dme', category: DME_TASK.category }))).toBe(false);
+    expect(isTaskCompletable(boardTask({ id: 'ref', category: REFERRAL_TASK.category }))).toBe(false);
+  });
   it("keeps a fax's Communication id (for the Tasks page's Match link)", () => {
     const fax = boardTask({
       id: 'fax',

@@ -26,7 +26,15 @@ import {
 import { CREATED_BY_SYSTEM } from 'utils/lib/types/common';
 import { IN_HOUSE_LAB_TASK } from 'utils/lib/types/data/in-house/in-house.constants';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
-import { FAX_TASK, getTaskInputValue, MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  getTaskInputValue,
+  isInboundFaxDeleting,
+  isInboundFaxFiled,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+} from 'utils/lib/types/data/tasks/types';
 import { compareDates } from 'utils/lib/utils/dateUtils';
 import { getVisitStatusHistory } from 'utils/lib/utils/visitUtils';
 import { getTrackingBoardVisitStatus } from '../../../shared/queueingUtils';
@@ -131,6 +139,21 @@ export const isOpenBoardTask = (task: Task): boolean =>
 export const taskOwnerId = (task: Task): string | undefined =>
   getIdFromReference(task.owner?.reference, 'Practitioner');
 
+/**
+ * Whether the Tasks page offers Complete on this task (useTasks fhirTaskToTask `completable`): manual tasks, patient
+ * requests, faxes (unless a delete has reserved the fax) and the eRX notifications task. Results, DME "Dispense" and
+ * referral tasks close when their work is done.
+ */
+export const isTaskCompletable = (task: Task): boolean => {
+  const category = task.groupIdentifier?.value ?? '';
+  if (category === FAX_TASK.category) {
+    const code = getCoding(task.code, FAX_TASK.system)?.code;
+    if (code === FAX_TASK.code.matchInboundFax) return !isInboundFaxDeleting(task);
+    return code === FAX_TASK.code.reviewInboundFax;
+  }
+  return category.startsWith('manual') || category === PATIENT_REQUEST_TASK.category || category === ERX_TASK.category;
+};
+
 const taskAssignedAt = (task: Task): string | undefined =>
   task.owner?.extension?.find((extension) => extension.url === TASK_ASSIGNED_DATE_TIME_EXTENSION_URL)?.valueDateTime;
 
@@ -205,6 +228,9 @@ export function taskToJournalItem(
     appointmentId: context.appointmentId,
     encounterId: context.encounterId,
     isFollowUpVisit: context.isFollowUpVisit || undefined,
+    assigneeId: taskOwnerId(task),
+    assigneeName: (taskOwnerId(task) && task.owner?.display) || undefined,
+    completable: isTaskCompletable(task) || undefined,
   };
   const assignedOrCreated = (): { when: JournalItemWhen; since: string } => ({
     when: owned ? 'assigned' : 'created',
@@ -223,6 +249,7 @@ export function taskToJournalItem(
       code: faxCode,
       folderId: getTaskInputValue(task, FAX_TASK.input.folderId),
       communicationId: getTaskInputValue(task, FAX_TASK.input.communicationId),
+      faxFiled: isInboundFaxFiled(task) || undefined,
     };
   }
   // submit-paperwork files a completed practice form as a Patient Follow-up task with the form's PDF: not a call.
