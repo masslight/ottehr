@@ -40,6 +40,10 @@ vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.f
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
+// These tests cover legacy Candid-only routing paths; pin the flag off so shouldUseCandid doesn't throw.
+vi.mock('utils/lib/ottehr-config/feature-flags', () => ({
+  FEATURE_FLAGS_CONFIG: { customOrganizationsEnabled: false },
+}));
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 
