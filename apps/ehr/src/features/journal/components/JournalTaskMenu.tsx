@@ -42,7 +42,7 @@ interface Props {
 }
 
 /**
- * The menu a task's to-do opens: what the Tasks page offers for that task, in one place. Its button, Internal notes,
+ * The menu a task's to-do opens: what the Tasks page offers for that task, in one place. Its button, Task notes,
  * Complete (assignee or unassigned, as Assign me + Complete) and the ⋮ menu's assign items.
  */
 export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged }: Props): ReactElement => {
@@ -130,7 +130,7 @@ export const JournalTaskMenu = ({ target, onDone, onNotes, onComplete, onChanged
             onNotes(item.taskId!);
           }}
         >
-          <ListItemText primary="Internal notes" />
+          <ListItemText primary="Task notes" />
         </MenuItem>
         {item.completable &&
           (heldByOther ? (
