@@ -6,6 +6,8 @@ import {
   Claim,
   Condition,
   Coverage,
+  CoverageEligibilityRequest,
+  CoverageEligibilityResponse,
   Encounter,
   Location,
   Organization,
@@ -113,6 +115,8 @@ const clinicalResources: {
   conditions: Condition[];
   procedure: Procedure;
   billingProvider: Organization;
+  eligibilityRequest: CoverageEligibilityRequest;
+  eligibilityResponse: CoverageEligibilityResponse;
 } = {
   encounter: {
     resourceType: 'Encounter',
@@ -310,6 +314,36 @@ const clinicalResources: {
     id: 'organization-123',
     identifier: [{ system: FHIR_IDENTIFIER_NPI, value: '2222222222' }],
   },
+  eligibilityRequest: {
+    resourceType: 'CoverageEligibilityRequest',
+    id: 'eligibility-request-1',
+    created: '2026-01-01',
+    insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+    patient: { reference: 'Patient/patient-123' },
+    purpose: ['benefits'],
+    status: 'active',
+    insurance: [
+      {
+        coverage: { reference: 'Coverage/coverage-123' },
+      },
+    ],
+  },
+  eligibilityResponse: {
+    resourceType: 'CoverageEligibilityResponse',
+    id: 'eligibility-response-1',
+    created: '2026-01-01',
+    outcome: 'complete',
+    request: { reference: 'CoverageEligibilityRequest/eligibility-request-1' },
+    insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+    patient: { reference: 'Patient/patient-123' },
+    purpose: ['benefits'],
+    status: 'active',
+    insurance: [
+      {
+        coverage: { reference: 'Coverage/coverage-123' },
+      },
+    ],
+  },
 };
 
 const billingResources: {
@@ -322,6 +356,8 @@ const billingResources: {
   practitioner: Practitioner;
   billingProvider: Organization;
   billingService: Basic;
+  eligibilityRequest: CoverageEligibilityRequest;
+  eligibilityResponse: CoverageEligibilityResponse;
 } = {
   person: {
     resourceType: 'Person',
@@ -412,6 +448,36 @@ const billingResources: {
   billingService: {
     resourceType: 'Basic',
     code: { text: 'urgent-care', coding: [{ system: CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM, code: 'urgent-care' }] },
+  },
+  eligibilityRequest: {
+    resourceType: 'CoverageEligibilityRequest',
+    id: 'billing-eligibility-request-1',
+    created: '2026-01-01',
+    insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+    patient: { reference: 'Patient/billing-patient-123' },
+    purpose: ['benefits'],
+    status: 'active',
+    insurance: [
+      {
+        coverage: { reference: 'Coverage/coverage-123' },
+      },
+    ],
+  },
+  eligibilityResponse: {
+    resourceType: 'CoverageEligibilityResponse',
+    id: 'billing-eligibility-response-1',
+    created: '2026-01-01',
+    outcome: 'complete',
+    request: { reference: 'CoverageEligibilityRequest/billing-eligibility-request-1' },
+    insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+    patient: { reference: 'Patient/billing-patient-123' },
+    purpose: ['benefits'],
+    status: 'active',
+    insurance: [
+      {
+        coverage: { reference: 'Coverage/billing-coverage-123' },
+      },
+    ],
   },
 };
 
@@ -758,12 +824,12 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi
           .fn()
-          .mockResolvedValueOnce({
-            unbundle: () => [],
-          })
           .mockResolvedValueOnce({
             unbundle: () => [],
           })
@@ -828,12 +894,12 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi
           .fn()
-          .mockResolvedValueOnce({
-            unbundle: () => [],
-          })
           .mockResolvedValueOnce({
             unbundle: () => [],
           })
@@ -870,6 +936,7 @@ describe('create-billing-claim-from-encounter', () => {
             payors: [oystehrResources.payor],
             practitioners: [clinicalResources.practitioner],
             procedures: [clinicalResources.procedure],
+            eligibility: undefined,
           },
           billingResources: {
             accounts: [],
@@ -882,6 +949,7 @@ describe('create-billing-claim-from-encounter', () => {
             serviceFacility: billingResources.location,
             subscribers: [],
             billingService: undefined,
+            eligibility: undefined,
           },
         },
       },
@@ -911,12 +979,12 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi
           .fn()
-          .mockResolvedValueOnce({
-            unbundle: () => [],
-          })
           .mockResolvedValueOnce({
             unbundle: () => [],
           })
@@ -953,6 +1021,7 @@ describe('create-billing-claim-from-encounter', () => {
             payors: [],
             practitioners: [clinicalResources.practitioner],
             procedures: [clinicalResources.procedure],
+            eligibility: undefined,
           },
           billingResources: {
             accounts: [],
@@ -965,6 +1034,7 @@ describe('create-billing-claim-from-encounter', () => {
             serviceFacility: billingResources.location,
             subscribers: [],
             billingService: undefined,
+            eligibility: undefined,
           },
         },
       },
@@ -986,12 +1056,12 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi
           .fn()
-          .mockResolvedValueOnce({
-            unbundle: () => [],
-          })
           .mockResolvedValueOnce({
             unbundle: () => [],
           })
@@ -1038,6 +1108,9 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [{ ...clinicalResources.billingProvider, identifier: undefined }],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi.fn().mockResolvedValueOnce({
           unbundle: () => [],
@@ -1092,6 +1165,9 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [], // eligibility info
           }),
         billingOystehrSearch: vi
           .fn()
@@ -1104,6 +1180,10 @@ describe('create-billing-claim-from-encounter', () => {
           })
           .mockResolvedValueOnce({
             unbundle: () => [billingResources.person, billingResources.patient, billingResources.account],
+          })
+          .mockResolvedValueOnce({
+            // eligibility
+            unbundle: () => [],
           })
           .mockResolvedValueOnce({
             unbundle: () => [billingResources.coverage, billingResources.relatedPerson],
@@ -1137,6 +1217,7 @@ describe('create-billing-claim-from-encounter', () => {
             payors: [oystehrResources.payor],
             practitioners: [clinicalResources.practitioner],
             procedures: [clinicalResources.procedure],
+            eligibility: undefined,
           },
           billingResources: {
             accounts: [billingResources.account],
@@ -1149,6 +1230,200 @@ describe('create-billing-claim-from-encounter', () => {
             serviceFacility: billingResources.location,
             subscribers: [billingResources.relatedPerson],
             billingService: billingResources.billingService,
+            eligibility: undefined,
+          },
+        },
+      },
+      {
+        name: 'finds billing and clinical eligibility',
+        clinicalOystehrSearch: vi
+          .fn()
+          .mockResolvedValueOnce({
+            unbundle: () => [
+              clinicalResources.encounter,
+              clinicalResources.patient,
+              clinicalResources.appointment,
+              clinicalResources.location,
+              clinicalResources.practitioner,
+              clinicalResources.account,
+              clinicalResources.coverage,
+              ...clinicalResources.conditions.concat(clinicalResources.conditions),
+              createAccidentCondition(autoAccident, 'encounter-123', 'patient-123').resource,
+              clinicalResources.procedure,
+            ],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.coverage],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.eligibilityResponse, clinicalResources.eligibilityRequest], // eligibility info, intentionally misordered
+          }),
+        billingOystehrSearch: vi
+          .fn()
+          .mockResolvedValueOnce({
+            // Existing claim
+            unbundle: () => [],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.patient],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.person, billingResources.patient, billingResources.account],
+          })
+          .mockResolvedValueOnce({
+            // eligibility
+            unbundle: () => [billingResources.eligibilityRequest, billingResources.eligibilityResponse],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.coverage, billingResources.relatedPerson],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.location],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.practitioner],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            // Billing service
+            unbundle: () => [billingResources.billingService],
+          }),
+        secrets: { DEFAULT_BILLING_RESOURCE: 'Organization/organization-123' },
+        expectedError: null,
+        expectedResult: {
+          clinicalResources: {
+            accident: autoAccident,
+            accounts: [clinicalResources.account],
+            appointment: clinicalResources.appointment,
+            billingProvider: clinicalResources.billingProvider,
+            coverages: [clinicalResources.coverage],
+            diagnoses: [clinicalResources.conditions[1], clinicalResources.conditions[0]],
+            encounter: clinicalResources.encounter,
+            location: clinicalResources.location,
+            patient: clinicalResources.patient,
+            payors: [oystehrResources.payor],
+            practitioners: [clinicalResources.practitioner],
+            procedures: [clinicalResources.procedure],
+            eligibility: {
+              request: clinicalResources.eligibilityRequest,
+              response: clinicalResources.eligibilityResponse,
+            },
+          },
+          billingResources: {
+            accounts: [billingResources.account],
+            billingProvider: billingResources.billingProvider,
+            coverages: [billingResources.coverage],
+            mainPatient: billingResources.patient,
+            person: billingResources.person,
+            practitioners: [billingResources.practitioner],
+            renderingProvider: billingResources.practitioner,
+            serviceFacility: billingResources.location,
+            subscribers: [billingResources.relatedPerson],
+            billingService: billingResources.billingService,
+            eligibility: {
+              request: billingResources.eligibilityRequest,
+              response: billingResources.eligibilityResponse,
+            },
+          },
+        },
+      },
+      {
+        name: 'eligibility request without response is skipped',
+        clinicalOystehrSearch: vi
+          .fn()
+          .mockResolvedValueOnce({
+            unbundle: () => [
+              clinicalResources.encounter,
+              clinicalResources.patient,
+              clinicalResources.appointment,
+              clinicalResources.location,
+              clinicalResources.practitioner,
+              clinicalResources.account,
+              clinicalResources.coverage,
+              ...clinicalResources.conditions.concat(clinicalResources.conditions),
+              createAccidentCondition(autoAccident, 'encounter-123', 'patient-123').resource,
+              clinicalResources.procedure,
+            ],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.coverage],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [clinicalResources.eligibilityResponse, clinicalResources.eligibilityRequest], // eligibility info, intentionally misordered
+          }),
+        billingOystehrSearch: vi
+          .fn()
+          .mockResolvedValueOnce({
+            // Existing claim
+            unbundle: () => [],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.patient],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.person, billingResources.patient, billingResources.account],
+          })
+          .mockResolvedValueOnce({
+            // eligibility
+            unbundle: () => [billingResources.eligibilityRequest], // only request
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.coverage, billingResources.relatedPerson],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.location],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.practitioner],
+          })
+          .mockResolvedValueOnce({
+            unbundle: () => [billingResources.billingProvider],
+          })
+          .mockResolvedValueOnce({
+            // Billing service
+            unbundle: () => [billingResources.billingService],
+          }),
+        secrets: { DEFAULT_BILLING_RESOURCE: 'Organization/organization-123' },
+        expectedError: null,
+        expectedResult: {
+          clinicalResources: {
+            accident: autoAccident,
+            accounts: [clinicalResources.account],
+            appointment: clinicalResources.appointment,
+            billingProvider: clinicalResources.billingProvider,
+            coverages: [clinicalResources.coverage],
+            diagnoses: [clinicalResources.conditions[1], clinicalResources.conditions[0]],
+            encounter: clinicalResources.encounter,
+            location: clinicalResources.location,
+            patient: clinicalResources.patient,
+            payors: [oystehrResources.payor],
+            practitioners: [clinicalResources.practitioner],
+            procedures: [clinicalResources.procedure],
+            eligibility: {
+              request: clinicalResources.eligibilityRequest,
+              response: clinicalResources.eligibilityResponse,
+            },
+          },
+          billingResources: {
+            accounts: [billingResources.account],
+            billingProvider: billingResources.billingProvider,
+            coverages: [billingResources.coverage],
+            mainPatient: billingResources.patient,
+            person: billingResources.person,
+            practitioners: [billingResources.practitioner],
+            renderingProvider: billingResources.practitioner,
+            serviceFacility: billingResources.location,
+            subscribers: [billingResources.relatedPerson],
+            billingService: billingResources.billingService,
+            eligibility: undefined,
           },
         },
       },
@@ -4008,6 +4283,340 @@ describe('create-billing-claim-from-encounter', () => {
         ]),
       });
     });
+    it('copies eligibility check info when missing in billing', async () => {
+      const txFn = vi.fn().mockResolvedValueOnce({
+        entry: [
+          { resource: { resourceType: 'Patient', id: 'billing-patient' } },
+          { resource: { resourceType: 'Patient', id: 'claim-patient' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'billing-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'billing-coverage' } },
+          { resource: { resourceType: 'Account', id: 'billing-account' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'claim-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'claim-coverage' } },
+          { resource: { resourceType: 'Person', id: 'billing-person' } },
+          { resource: { resourceType: 'Basic', id: 'billing-service-basic' } },
+          { resource: { resourceType: 'CoverageEligibilityRequest', id: 'billing-eligibility-request' } },
+          { resource: { resourceType: 'CoverageEligibilityResponse', id: 'billing-eligibility-response' } },
+          { resource: { resourceType: 'Claim', id: 'claim' } },
+          { resource: { resourceType: 'Provenance', id: 'provenance' } },
+        ],
+      });
+      const billingOystehr = {
+        fhir: { transaction: txFn },
+        rcm: { constructPayerUrl: vi.fn().mockReturnValue('https://rcm-api.zapehr.com/v1/payer/payer-123') },
+      } as unknown as Oystehr;
+      const cvo: ComplexValidationOutput = {
+        clinicalResources: {
+          accounts: [clinicalResources.account],
+          appointment: clinicalResources.appointment,
+          billingProvider: clinicalResources.billingProvider,
+          coverages: [clinicalResources.coverage],
+          diagnoses: [...clinicalResources.conditions],
+          encounter: clinicalResources.encounter,
+          location: clinicalResources.location,
+          patient: clinicalResources.patient,
+          payors: [oystehrResources.payor],
+          practitioners: [clinicalResources.practitioner],
+          procedures: [clinicalResources.procedure],
+          eligibility: {
+            request: clinicalResources.eligibilityRequest,
+            response: clinicalResources.eligibilityResponse,
+          },
+        },
+        billingResources: {
+          accounts: [],
+          billingProvider: undefined,
+          coverages: [],
+          mainPatient: undefined,
+          person: undefined,
+          practitioners: [],
+          renderingProvider: undefined,
+          serviceFacility: undefined,
+          subscribers: [],
+          eligibility: undefined,
+        },
+      };
+      const result = await performEffect(billingOystehr, cvo, TEST_PROVENANCE_AGENT);
+      expect(result.claimId).toEqual('claim');
+      expect(txFn).toHaveBeenCalledWith({
+        requests: expect.arrayContaining([
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityRequest',
+            fullUrl: 'urn:uuid:patient-eligibility-request',
+            resource: {
+              resourceType: 'CoverageEligibilityRequest',
+              created: '2026-01-01',
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityRequest/eligibility-request-1' },
+                },
+              ],
+            },
+          },
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityResponse',
+            fullUrl: 'urn:uuid:patient-eligibility-response',
+            resource: {
+              resourceType: 'CoverageEligibilityResponse',
+              created: '2026-01-01',
+              outcome: 'complete',
+              request: { reference: 'urn:uuid:patient-eligibility-request' },
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityResponse/eligibility-response-1' },
+                },
+              ],
+            },
+          },
+        ]),
+      });
+    });
+    it('copies eligibility check info when newer than the info in billing', async () => {
+      const txFn = vi.fn().mockResolvedValueOnce({
+        entry: [
+          { resource: { resourceType: 'Patient', id: 'billing-patient' } },
+          { resource: { resourceType: 'Patient', id: 'claim-patient' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'billing-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'billing-coverage' } },
+          { resource: { resourceType: 'Account', id: 'billing-account' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'claim-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'claim-coverage' } },
+          { resource: { resourceType: 'Person', id: 'billing-person' } },
+          { resource: { resourceType: 'Basic', id: 'billing-service-basic' } },
+          { resource: { resourceType: 'CoverageEligibilityRequest', id: 'billing-eligibility-request' } },
+          { resource: { resourceType: 'CoverageEligibilityResponse', id: 'billing-eligibility-response' } },
+          { resource: { resourceType: 'Claim', id: 'claim' } },
+          { resource: { resourceType: 'Provenance', id: 'provenance' } },
+        ],
+      });
+      const billingOystehr = {
+        fhir: { transaction: txFn },
+        rcm: { constructPayerUrl: vi.fn().mockReturnValue('https://rcm-api.zapehr.com/v1/payer/payer-123') },
+      } as unknown as Oystehr;
+      const cvo: ComplexValidationOutput = {
+        clinicalResources: {
+          accounts: [clinicalResources.account],
+          appointment: clinicalResources.appointment,
+          billingProvider: clinicalResources.billingProvider,
+          coverages: [clinicalResources.coverage],
+          diagnoses: [...clinicalResources.conditions],
+          encounter: clinicalResources.encounter,
+          location: clinicalResources.location,
+          patient: clinicalResources.patient,
+          payors: [oystehrResources.payor],
+          practitioners: [clinicalResources.practitioner],
+          procedures: [clinicalResources.procedure],
+          eligibility: {
+            request: { ...clinicalResources.eligibilityRequest, created: '2027-01-01' },
+            response: { ...clinicalResources.eligibilityResponse, created: '2027-01-01' },
+          },
+        },
+        billingResources: {
+          accounts: [],
+          billingProvider: undefined,
+          coverages: [],
+          mainPatient: undefined,
+          person: undefined,
+          practitioners: [],
+          renderingProvider: undefined,
+          serviceFacility: undefined,
+          subscribers: [],
+          eligibility: {
+            request: billingResources.eligibilityRequest,
+            response: billingResources.eligibilityResponse,
+          },
+        },
+      };
+      const result = await performEffect(billingOystehr, cvo, TEST_PROVENANCE_AGENT);
+      expect(result.claimId).toEqual('claim');
+      expect(txFn).toHaveBeenCalledWith({
+        requests: expect.arrayContaining([
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityRequest',
+            fullUrl: 'urn:uuid:patient-eligibility-request',
+            resource: {
+              resourceType: 'CoverageEligibilityRequest',
+              created: '2027-01-01',
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityRequest/eligibility-request-1' },
+                },
+              ],
+            },
+          },
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityResponse',
+            fullUrl: 'urn:uuid:patient-eligibility-response',
+            resource: {
+              resourceType: 'CoverageEligibilityResponse',
+              created: '2027-01-01',
+              outcome: 'complete',
+              request: { reference: 'urn:uuid:patient-eligibility-request' },
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityResponse/eligibility-response-1' },
+                },
+              ],
+            },
+          },
+        ]),
+      });
+    });
+    it('does not copy eligibility check info when older than the info in billing', async () => {
+      const txFn = vi.fn().mockResolvedValueOnce({
+        entry: [
+          { resource: { resourceType: 'Patient', id: 'billing-patient' } },
+          { resource: { resourceType: 'Patient', id: 'claim-patient' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'billing-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'billing-coverage' } },
+          { resource: { resourceType: 'Account', id: 'billing-account' } },
+          { resource: { resourceType: 'RelatedPerson', id: 'claim-subscriber' } },
+          { resource: { resourceType: 'Coverage', id: 'claim-coverage' } },
+          { resource: { resourceType: 'Person', id: 'billing-person' } },
+          { resource: { resourceType: 'Basic', id: 'billing-service-basic' } },
+          { resource: { resourceType: 'Claim', id: 'claim' } },
+          { resource: { resourceType: 'Provenance', id: 'provenance' } },
+        ],
+      });
+      const billingOystehr = {
+        fhir: { transaction: txFn },
+        rcm: { constructPayerUrl: vi.fn().mockReturnValue('https://rcm-api.zapehr.com/v1/payer/payer-123') },
+      } as unknown as Oystehr;
+      const cvo: ComplexValidationOutput = {
+        clinicalResources: {
+          accounts: [clinicalResources.account],
+          appointment: clinicalResources.appointment,
+          billingProvider: clinicalResources.billingProvider,
+          coverages: [clinicalResources.coverage],
+          diagnoses: [...clinicalResources.conditions],
+          encounter: clinicalResources.encounter,
+          location: clinicalResources.location,
+          patient: clinicalResources.patient,
+          payors: [oystehrResources.payor],
+          practitioners: [clinicalResources.practitioner],
+          procedures: [clinicalResources.procedure],
+          eligibility: {
+            request: clinicalResources.eligibilityRequest,
+            response: clinicalResources.eligibilityResponse,
+          },
+        },
+        billingResources: {
+          accounts: [],
+          billingProvider: undefined,
+          coverages: [],
+          mainPatient: undefined,
+          person: undefined,
+          practitioners: [],
+          renderingProvider: undefined,
+          serviceFacility: undefined,
+          subscribers: [],
+          eligibility: {
+            request: { ...billingResources.eligibilityRequest, created: '2027-01-01' },
+            response: { ...billingResources.eligibilityResponse, created: '2027-01-01' },
+          },
+        },
+      };
+      const result = await performEffect(billingOystehr, cvo, TEST_PROVENANCE_AGENT);
+      expect(result.claimId).toEqual('claim');
+      expect(txFn).not.toHaveBeenCalledWith({
+        requests: expect.arrayContaining([
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityRequest',
+            fullUrl: 'urn:uuid:patient-eligibility-request',
+            resource: {
+              resourceType: 'CoverageEligibilityRequest',
+              created: '2026-01-01',
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityRequest/eligibility-request-1' },
+                },
+              ],
+            },
+          },
+          {
+            method: 'POST',
+            url: '/CoverageEligibilityResponse',
+            fullUrl: 'urn:uuid:patient-eligibility-response',
+            resource: {
+              resourceType: 'CoverageEligibilityResponse',
+              created: '2026-01-01',
+              outcome: 'complete',
+              request: { reference: 'urn:uuid:patient-eligibility-request' },
+              insurer: { reference: 'https://rcm-api.zapehr.com/v1/payer/payer-123' },
+              patient: { reference: 'urn:uuid:main-patient' },
+              purpose: ['benefits'],
+              status: 'active',
+              insurance: [
+                {
+                  coverage: { reference: 'urn:uuid:billing-coverage-coverage-123' },
+                },
+              ],
+              extension: [
+                {
+                  url: SOURCE_IDENTIFIER_SYSTEM,
+                  valueReference: { reference: 'CoverageEligibilityResponse/eligibility-response-1' },
+                },
+              ],
+            },
+          },
+        ]),
+      });
+    });
   });
 
   describe('performEffect, transaction entries without a resource', () => {
@@ -4234,11 +4843,8 @@ describe('create-billing-claim-from-encounter', () => {
       );
     });
 
-    it('falls back to the extension scan when nothing carries the identifier', async () => {
-      const search = vi
-        .fn()
-        .mockResolvedValueOnce({ unbundle: () => [] })
-        .mockResolvedValueOnce({ unbundle: () => [billingResources.patient] });
+    it('finds no patient and does not scan when nothing carries the identifier', async () => {
+      const search = vi.fn().mockResolvedValueOnce({ unbundle: () => [] });
       const oystehr = {
         fhir: {
           search,
@@ -4247,15 +4853,13 @@ describe('create-billing-claim-from-encounter', () => {
 
       const result = await findMainBillingPatient(oystehr, 'patient-123');
 
-      expect(result.patient?.id).toEqual('billing-patient-123');
-      expect(search).toHaveBeenCalledTimes(2);
+      expect(result.patient).toBeUndefined();
+      expect(result.total).toEqual(0);
+      expect(search).toHaveBeenCalledTimes(1);
     });
 
-    it('reports the duplicate count the guard keys off when the scan finds several', async () => {
-      const search = vi
-        .fn()
-        .mockResolvedValueOnce({ unbundle: () => [] })
-        .mockResolvedValueOnce({ unbundle: () => [billingResources.patient, billingResources.patient] });
+    it('reports the duplicate count the guard keys off when the indexed search finds several', async () => {
+      const search = vi.fn().mockResolvedValueOnce({ unbundle: () => [billingResources.patient], total: 2 });
       const oystehr = {
         fhir: {
           search,

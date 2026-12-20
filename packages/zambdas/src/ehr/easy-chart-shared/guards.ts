@@ -28,7 +28,13 @@ import {
   requiredFields,
 } from 'utils/lib/easy-chart/registry';
 import { detectDispositionLanguage, detectSpeakerLabels, sniffIcdCodeScoped } from 'utils/lib/easy-chart/sniffers';
-import { parseVitalDisplay, recoverVitalReading, sniffVitalsFromNarrative } from 'utils/lib/easy-chart/vitals';
+import {
+  parseVitalDisplay,
+  recoverVitalReading,
+  sniffVitalsFromNarrative,
+  unitNotSaid,
+} from 'utils/lib/easy-chart/vitals';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { createTerminologyIcdSearch } from './icd-search';
 import { ModelActionSchema } from './model-output';
 
@@ -65,6 +71,8 @@ export interface GuardResult {
   triggers: TriggerReport[];
 }
 
+const GUARD_CONCURRENCY = 5;
+
 const isVitalField = (value: unknown): value is PlannableVitalField =>
   typeof value === 'string' && (PLANNABLE_VITAL_FIELDS as readonly string[]).includes(value);
 
@@ -81,8 +89,8 @@ export async function applyGuards(raw: unknown[], context: GuardContext): Promis
   // The model repeats identical readings; each would chart as another observation. A genuine recheck
   // has a different value and is kept.
   const seenVitals = new Set<string>();
-  for (const item of raw) {
-    const outcome = await guardOne(item, resolved);
+  const outcomes = await mapWithConcurrency(raw, GUARD_CONCURRENCY, (item) => guardOne(item, resolved));
+  for (const outcome of outcomes) {
     if ('rejected' in outcome) {
       rejected.push(outcome.rejected);
       continue;
@@ -244,13 +252,16 @@ function guardVital(action: PlannedAction, context: ResolvedGuardContext): Guard
     return {
       rejected: {
         kind: 'set-vital',
-        display: field,
+        field,
         reason: `no reading for ${field} was given, and none could be found in the dictation`,
       },
     };
   }
 
-  const parsed = parseVitalDisplay(field, display);
+  const parsedDisplay = parseVitalDisplay(field, display);
+  const parsed =
+    (parsedDisplay.status === 'ok' && unitNotSaid(field, display, [context.narrative, context.editedNarrative])) ||
+    parsedDisplay;
   switch (parsed.status) {
     case 'ok':
       action.value = parsed.value;
@@ -266,7 +277,7 @@ function guardVital(action: PlannedAction, context: ResolvedGuardContext): Guard
     case 'unrecognized-unit':
     case 'missing-unit':
     case 'no-value':
-      return { rejected: { kind: 'set-vital', display, reason: parsed.reason } };
+      return { rejected: { kind: 'set-vital', field, display, reason: parsed.reason } };
   }
 }
 

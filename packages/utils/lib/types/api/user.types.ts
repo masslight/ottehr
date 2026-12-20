@@ -61,6 +61,15 @@ export const CHART_DOCUMENT_ROLES: RoleType[] = [
   RoleType.Staff,
 ];
 
+export const INVENTORY_STAFF_ROLES: RoleType[] = [
+  RoleType.Administrator,
+  RoleType.CustomerSupport,
+  RoleType.Manager,
+  RoleType.Provider,
+  RoleType.Clinician,
+  RoleType.Staff,
+];
+
 /**
  * Roles allowed into the administration area.
  *
@@ -135,3 +144,8 @@ export const AVAILABLE_EMPLOYEE_ROLES: {
     hint: `A customer support representative`,
   },
 ];
+
+export const getRoleLabel = (role: RoleType): string =>
+  AVAILABLE_EMPLOYEE_ROLES.find((entry) => entry.value === role)?.label ?? role;
+
+export const getRoleLabels = (roles: RoleType[]): string => roles.map(getRoleLabel).join(', ');

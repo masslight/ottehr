@@ -175,8 +175,8 @@ export interface GetChartSectionResponse<S extends ChartSection = ChartSection> 
 
 /**
  * Note types are scoped per type on the server: the visit-specific lists (intake, internal, addendum) are
- * read for this encounter only; the history-style types are read across all of the patient's encounters,
- * which is how the progress note has always shown them.
+ * read for this encounter only; the history-style types are read across all of the patient's encounters, so
+ * the screens that edit them can list earlier visits' notes. The visit note shows this visit's (thisVisitNotes).
  */
 export const ENCOUNTER_SCOPED_NOTE_TYPES: readonly NOTE_TYPE[] = [
   NOTE_TYPE.INTAKE,

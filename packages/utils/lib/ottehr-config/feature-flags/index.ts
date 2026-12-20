@@ -23,6 +23,7 @@ const FEATURE_FLAGS_DATA: FeatureFlagsConfig = {
   // opt in explicitly by setting `dynamicServiceCategoriesEnabled: true`.
   dynamicServiceCategoriesEnabled: true,
   employeeChatEnabled: true,
+  supportChatEnabled: true,
   // OFF until an environment puts Ottehr billing in its claims path. Flag-on requires
   // BILLING_INTEGRATION 'ottehr' or 'all' — with 'all', Candid runs alongside for claim
   // comparison, but employers come only from the billing app (Candid claims go out without a
@@ -31,6 +32,7 @@ const FEATURE_FLAGS_DATA: FeatureFlagsConfig = {
   // legacy Employers mode with Candid sync; unit/component tests pin the flag themselves, so
   // both paths stay covered either way. See the schema comment in config-types for details.
   customOrganizationsEnabled: false,
+  unsolicitedResultsInboxEnabled: false,
 };
 
 export const FEATURE_FLAGS_CONFIG = Object.freeze(FeatureFlagsConfigSchema.parse(FEATURE_FLAGS_DATA));

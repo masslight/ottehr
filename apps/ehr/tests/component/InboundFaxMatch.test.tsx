@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { enqueueSnackbar } from 'notistack';
 import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InboundFaxMatch } from '../../src/features/inbound-fax/pages/InboundFaxMatch';
@@ -122,6 +123,27 @@ vi.mock('../../src/hooks/useGetPatientDocs', () => ({
   parsePatientDocsFolders: (...args: unknown[]) => mockParsePatientDocsFolders(...args),
 }));
 
+const mockUseReferralsQuery = vi.fn();
+
+vi.mock('../../src/features/referrals/referrals.queries', () => ({
+  REFERRALS_QUERY_KEY: 'referrals',
+  useReferralsQuery: (input: { patientId: string } | undefined) => mockUseReferralsQuery(input),
+}));
+
+const mockUseGetPatientVisitHistory = vi.fn();
+
+vi.mock('../../src/hooks/useGetPatientVisitHistory', () => ({
+  useGetPatientVisitHistory: (patientId: string | undefined) => mockUseGetPatientVisitHistory(patientId),
+}));
+
+vi.mock('../../src/features/visits/shared/hooks/useGetEmployees', () => ({
+  useGetEmployeesWithDetails: () => ({
+    isLoading: false,
+    data: { providers: [], nonProviders: [{ id: 'prac-1', name: 'Samwise Gamgee' }] },
+  }),
+  toProviderDetails: (e: { id: string; name: string }) => ({ practitionerId: e.id, name: e.name }),
+}));
+
 vi.mock('notistack', () => ({
   enqueueSnackbar: vi.fn(),
 }));
@@ -148,6 +170,38 @@ const MOCK_FOLDERS = [
     isCustom: false,
   },
 ];
+
+const MOCK_VISITS = {
+  visits: [
+    {
+      appointmentId: 'appt-1',
+      encounterId: 'enc-1',
+      type: 'walk-in',
+      serviceMode: 'in-person',
+      dateTime: '2026-03-01T15:00:00Z',
+      // Scheduled follow-ups are only listed here, never as top-level visits.
+      followUps: [
+        {
+          encounterId: 'enc-fu',
+          originalEncounterId: 'enc-1',
+          originalAppointmentId: 'appt-1',
+          appointmentId: 'appt-fu',
+          followupSubtype: 'scheduled',
+          type: 'Follow-up Encounter',
+          dateTime: '2026-03-08T15:00:00Z',
+        },
+      ],
+    },
+    // No encounter: nothing a document could be attached to.
+    {
+      appointmentId: 'appt-2',
+      encounterId: undefined,
+      type: 'pre-booked',
+      serviceMode: 'in-person',
+      dateTime: '2026-02-01T15:00:00Z',
+    },
+  ],
+};
 
 const createWrapper = () => {
   const queryClient = new QueryClient({
@@ -230,6 +284,11 @@ describe('InboundFaxMatch page', () => {
       data: patientId ? { lists: [], catalogDefs: [] } : undefined,
     }));
     mockParsePatientDocsFolders.mockReturnValue(MOCK_FOLDERS);
+    mockUseGetPatientVisitHistory.mockImplementation((patientId: string | undefined) => ({
+      isLoading: false,
+      data: patientId ? MOCK_VISITS : undefined,
+    }));
+    mockUseReferralsQuery.mockReturnValue({ isLoading: false, data: undefined });
   });
 
   it('renders the page title', async () => {
@@ -583,6 +642,236 @@ describe('InboundFaxMatch page', () => {
     // Navigates back to the tasks board
     await waitFor(() => {
       expect(screen.getByTestId('tasks-page')).toBeDefined();
+    });
+  });
+
+  describe('visit link and review task', () => {
+    const renderPage = (): void => {
+      const Wrapper = createWrapper();
+      render(
+        <Wrapper>
+          <InboundFaxMatch />
+        </Wrapper>
+      );
+    };
+
+    const chooseOption = async (
+      user: ReturnType<typeof userEvent.setup>,
+      testId: string,
+      option: RegExp
+    ): Promise<void> => {
+      await user.click(within(screen.getByTestId(testId)).getByRole('combobox'));
+      await user.click(await screen.findByRole('option', { name: option }));
+    };
+
+    const save = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+      const saveButton = screen.getByText('Save').closest('button');
+      await waitFor(() => {
+        expect(saveButton?.disabled).toBe(false);
+      });
+      await user.click(saveButton!);
+    };
+
+    it('offers visits that have an encounter, and attaches the document to the chosen one', async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      expect(mockUseGetPatientVisitHistory).toHaveBeenCalledWith('patient-123');
+      await user.click(within(screen.getByTestId('inbound-fax-visit-select')).getByRole('combobox'));
+      expect(await screen.findAllByRole('option')).toHaveLength(2);
+      await user.click(screen.getByRole('option', { name: /Walk-in In Person Visit/ }));
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ encounterId: 'enc-1' })
+        );
+      });
+      expect(mockFileInboundFax.mock.calls[0][1]).not.toHaveProperty('reviewTaskAssignee');
+    });
+
+    it("offers a visit's follow-ups too", async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      await chooseOption(user, 'inbound-fax-visit-select', /Follow-up Encounter/);
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ encounterId: 'enc-fu' })
+        );
+      });
+    });
+
+    it('drops the chosen visit when the patient changes, since it belongs to the previous patient', async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      await chooseOption(user, 'inbound-fax-visit-select', /Walk-in In Person Visit/);
+      const clearButton = screen
+        .getByDisplayValue(/Frodo Baggins/)
+        .closest('.MuiInputBase-root')
+        ?.querySelector('button');
+      await user.click(clearButton!);
+      await selectPatientAndFolder(user);
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalled();
+      });
+      expect(mockFileInboundFax.mock.calls[0][1]).not.toHaveProperty('encounterId');
+    });
+
+    const openReferral = (overrides: Partial<ReferralDTO>): ReferralDTO =>
+      ({
+        id: 'referral-1',
+        patientId: 'patient-123',
+        specialty: 'Orthopedics',
+        recipient: { name: 'Riverside Orthopedic Associates' },
+        referringProvider: { name: 'J. Rivera, MD' },
+        status: 'sent',
+        createdAt: '2026-03-02T15:00:00Z',
+        ...overrides,
+      }) as ReferralDTO;
+
+    it("offers the patient's open referrals and files the fax as the chosen one's response", async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      mockUseReferralsQuery.mockReturnValue({
+        isLoading: false,
+        data: {
+          referrals: [
+            openReferral({}),
+            openReferral({ id: 'referral-2', specialty: 'Cardiology', recipient: undefined }),
+            openReferral({ id: 'referral-closed', specialty: 'Dermatology', status: 'closed' }),
+          ],
+        },
+      });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      expect(mockUseReferralsQuery).toHaveBeenCalledWith({ patientId: 'patient-123' });
+      await user.click(within(screen.getByTestId('inbound-fax-referral-select')).getByRole('combobox'));
+      expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
+        'Orthopedics, Riverside Orthopedic Associates, Sent, created 03/02/2026',
+        'Cardiology, No recipient, Sent, created 03/02/2026',
+      ]);
+      await user.click(screen.getByRole('option', { name: /Orthopedics/ }));
+      expect(
+        screen.getByText(/Sets the referral to Response received and routes a review task to J. Rivera, MD/)
+      ).toBeInTheDocument();
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ referralId: 'referral-1' })
+        );
+      });
+    });
+
+    it('drops the chosen referral when the patient changes, through the same form reset as the visit', async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      mockUseReferralsQuery.mockReturnValue({ isLoading: false, data: { referrals: [openReferral({})] } });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      await chooseOption(user, 'inbound-fax-referral-select', /Orthopedics/);
+      const clearButton = screen
+        .getByDisplayValue(/Frodo Baggins/)
+        .closest('.MuiInputBase-root')
+        ?.querySelector('button');
+      await user.click(clearButton!);
+      await selectPatientAndFolder(user);
+      expect(screen.queryByText(/routes a review task to/)).toBeNull();
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalled();
+      });
+      expect(mockFileInboundFax.mock.calls[0][1]).not.toHaveProperty('referralId');
+    });
+
+    it('keeps a chosen referral that was closed meanwhile on screen, holding filing until it is cleared', async () => {
+      mockUseReferralsQuery.mockReturnValue({ isLoading: false, data: { referrals: [openReferral({})] } });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      await chooseOption(user, 'inbound-fax-referral-select', /Orthopedics/);
+      // Someone else closes it: filing is refused, and the refetched list has no open referral left.
+      mockUseReferralsQuery.mockReturnValue({
+        isLoading: false,
+        data: { referrals: [openReferral({ status: 'closed' })] },
+      });
+      mockFileInboundFax.mockRejectedValueOnce(
+        new Error('Referral referral-1 is not an open referral of this patient')
+      );
+      await save(user);
+
+      expect(await screen.findByText('This referral is no longer open. Clear it to file the fax.')).toBeInTheDocument();
+      expect(screen.getByDisplayValue(/^Orthopedics, Riverside Orthopedic Associates, Closed/)).toBeInTheDocument();
+      expect(screen.getByText('Save').closest('button')?.disabled).toBe(true);
+
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      await user.click(within(screen.getByTestId('inbound-fax-referral-select')).getByTitle('Clear'));
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalledTimes(2);
+      });
+      expect(mockFileInboundFax.mock.calls[1][1]).not.toHaveProperty('referralId');
+    });
+
+    it('requires an assignee before filing with a review task, then sends it along', async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      expect(screen.queryByTestId('inbound-fax-review-assignee')).toBeNull();
+      await user.click(screen.getByLabelText('Create task to review this fax'));
+
+      expect(screen.getByText('Save').closest('button')?.disabled).toBe(true);
+      await chooseOption(user, 'inbound-fax-review-assignee', /Samwise Gamgee/);
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ reviewTaskAssignee: { id: 'prac-1', name: 'Samwise Gamgee' } })
+        );
+      });
+      expect(mockFileInboundFax.mock.calls[0][1]).not.toHaveProperty('encounterId');
+      expect(enqueueSnackbar).toHaveBeenCalledWith('Fax filed and review task created', { variant: 'success' });
+    });
+
+    it('does not create a review task once the checkbox is unticked again', async () => {
+      mockFileInboundFax.mockResolvedValue({ documentRefId: 'doc-1', folderId: 'folder-1' });
+      const user = userEvent.setup();
+      renderPage();
+
+      await selectPatientAndFolder(user);
+      await user.click(screen.getByLabelText('Create task to review this fax'));
+      await chooseOption(user, 'inbound-fax-review-assignee', /Samwise Gamgee/);
+      await user.click(screen.getByLabelText('Create task to review this fax'));
+      await save(user);
+
+      await waitFor(() => {
+        expect(mockFileInboundFax).toHaveBeenCalled();
+      });
+      expect(mockFileInboundFax.mock.calls[0][1]).not.toHaveProperty('reviewTaskAssignee');
+      expect(enqueueSnackbar).toHaveBeenCalledWith('Fax filed successfully', { variant: 'success' });
     });
   });
 

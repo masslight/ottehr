@@ -1,6 +1,10 @@
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Organization } from 'fhir/r4b';
-import { FHIR_IDENTIFIER_NPI, OYSTEHR_RCM_PAYER_ID_SYSTEM } from 'utils/lib/fhir/constants';
+import {
+  FHIR_IDENTIFIER_NPI,
+  OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL,
+  OYSTEHR_RCM_PAYER_ID_SYSTEM,
+} from 'utils/lib/fhir/constants';
 import { SearchBillingPayersInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { SearchBillingPayersResponse } from 'utils/lib/types/data/billing/billing.types';
 import { APIErrorCode } from 'utils/lib/types/errors';
@@ -112,6 +116,41 @@ describe('search-billing-payers', () => {
 
       expect(response.payers).toEqual([]);
       expect(response.nextCursor).toBeNull();
+    });
+  });
+
+  describe('attachments capability', () => {
+    const withExtensions = (extension: Organization['extension']): Organization => ({
+      ...payerOrg('org-1', 'Aetna', 'AET01'),
+      extension,
+    });
+
+    it.each(['yes', 'enrollment', 'no'] as const)('passes through the recognized value "%s"', async (value) => {
+      mockOystehrClient.rcm.listPayers.mockResolvedValue({
+        data: [withExtensions([{ url: OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL, valueString: value }])],
+        metadata: { nextCursor: null },
+      });
+
+      const response = await search({});
+
+      expect(response.payers[0].attachments).toBe(value);
+    });
+
+    it.each([
+      ['no extensions at all', undefined],
+      ['only unrelated extensions', [{ url: 'https://extensions.fhir.oystehr.com/other', valueString: 'yes' }]],
+      ['an unrecognized value', [{ url: OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL, valueString: 'maybe' }]],
+      ['a value of the wrong type', [{ url: OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL, valueBoolean: true }]],
+    ])('omits attachments from the response for %s', async (_case, extension) => {
+      mockOystehrClient.rcm.listPayers.mockResolvedValue({
+        data: [withExtensions(extension)],
+        metadata: { nextCursor: null },
+      });
+
+      const response = await search({});
+
+      expect(response.payers).toHaveLength(1);
+      expect(response.payers[0]).not.toHaveProperty('attachments');
     });
   });
 

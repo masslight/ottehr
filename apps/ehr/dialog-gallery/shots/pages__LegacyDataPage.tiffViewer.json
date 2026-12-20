@@ -1,0 +1,46 @@
+{
+  "id": "pages/LegacyDataPage.tiffViewer",
+  "status": "ok",
+  "title": "Legacy record TIFF viewer",
+  "source": "apps/ehr/src/pages/LegacyDataPage.tsx",
+  "base": "AppDialog",
+  "kind": "viewer",
+  "where": "Legacy Data → search → click a .tif/.tiff file name in a patient record",
+  "route": "/legacy-data",
+  "notes": "The viewed document is a synthetic one-page TIFF generated in the story (blob: URL) and decoded by the real TiffViewer; real records are scanned pages of varying size, so dialog height will differ.",
+  "shot": "pages__LegacyDataPage.tiffViewer.png",
+  "full": "pages__LegacyDataPage.tiffViewer.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 1200,
+      "height": 836,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "1200px",
+      "muiMaxWidth": "Lg",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "progress_note_2019-03-08.tif",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": null,
+    "variant": "form",
+    "size": "l",
+    "hasDialogActions": false,
+    "hasCloseIcon": true,
+    "buttons": []
+  },
+  "unmatched": []
+}

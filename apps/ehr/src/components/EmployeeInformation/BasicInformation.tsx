@@ -1,11 +1,13 @@
-import { Autocomplete, Box, Grid, TextField, Typography, useTheme } from '@mui/material';
+import { Autocomplete, Box, GridLegacy as Grid, TextField, Typography, useTheme } from '@mui/material';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { DateTime } from 'luxon';
 import { Controller } from 'react-hook-form';
 import { InputMask } from 'ui-components/lib/components/InputMask';
+import { isValidNANPNumber } from 'utils/lib/helpers/helpers';
 import { AllStates } from 'utils/lib/types/common';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { phoneRegex, zipRegex } from 'utils/lib/validation/regex';
 import { dataTestIds } from '../../constants/data-test-ids';
 import { BasicInformationProps } from './types';
@@ -99,6 +101,7 @@ export function BasicInformation({ control, existingUser, isActive }: BasicInfor
                 value: phoneRegex,
                 message: 'Phone number must be 10 digits in the format (xxx) xxx-xxxx',
               },
+              validate: (value) => !value || isValidNANPNumber(value) || 'Phone number is not valid',
             }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <TextField
@@ -131,6 +134,7 @@ export function BasicInformation({ control, existingUser, isActive }: BasicInfor
                 value: phoneRegex,
                 message: 'Fax number must be 10 digits in the format (xxx) xxx-xxxx and a valid number',
               },
+              validate: (value) => !value || isValidNANPNumber(value) || 'Fax number is not valid',
             }}
             render={({ field: { onChange, value }, fieldState: { error } }) => (
               <TextField
@@ -201,13 +205,23 @@ export function BasicInformation({ control, existingUser, isActive }: BasicInfor
           <Controller
             name="addressLine1"
             control={control}
-            render={({ field: { onChange, value } }) => (
+            rules={{
+              validate: (value) =>
+                !value || value.trim().length <= ADDRESS_LINE_1_MAX_LENGTH || ADDRESS_LINE_1_TOO_LONG_MESSAGE,
+            }}
+            render={({ field: { onChange, value, ref }, fieldState: { error } }) => (
               <TextField
+                inputRef={ref}
                 label="Address line 1"
                 data-testid={dataTestIds.employeesPage.addressLine1}
                 value={value || ''}
                 disabled={fieldsDisabled}
                 onChange={onChange}
+                error={error?.message !== undefined}
+                helperText={error?.message ?? ''}
+                FormHelperTextProps={{
+                  sx: { ml: 0, mt: 1 },
+                }}
                 sx={{ width: '100%' }}
                 margin="dense"
               />

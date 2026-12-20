@@ -53,6 +53,7 @@ import { CanonicalUrl, CREATED_BY_SYSTEM, ServiceMode, TaskIndicator } from 'uti
 import { E2E_TEST_RESOURCE_PROCESS_ID_SYSTEM, RETURNING_PATIENT_META_TAG } from 'utils/lib/types/constants';
 import { PatientInfo, VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
 import { FHIR_RESOURCE_VALIDATION_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getAppointmentDurationFromSlot, getSlotBookedViaGroupId } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import {
@@ -60,6 +61,7 @@ import {
   linkNewPatientToAccountHolder,
   makePatientBillingAccountRequest,
 } from '../../../shared/appointment/helpers';
+import { SKIP_APPOINTMENT_PREPROCESSING_ENV } from '../../../shared/appointment/preprocessing';
 import { getCaller, isTestUser, M2MCaller } from '../../../shared/auth';
 import { fhirValidationErrorToApiError } from '../../../shared/errors';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
@@ -245,8 +247,18 @@ export async function createAppointment(
     attendingPractitioner,
   } = input;
 
+  console.log('getting questionnaire ID to create blank questionnaire response');
+
+  const [patientRelatedRequestsResult, currentQuestionnaireResult] = await Promise.allSettled([
+    generatePatientRelatedRequests(user, patient, oystehr),
+    // If the resolved questionnaire is a paperwork flow, assemble its constituent forms into a concrete
+    // item[] so pre-fill runs against the flattened pages; a non-flow questionnaire is returned as-is.
+    getCanonicalQuestionnaire(questionnaireUrl, oystehr).then((canonicalQuestionnaire) =>
+      resolveEffectiveQuestionnaire(canonicalQuestionnaire, oystehr)
+    ),
+  ]);
   const { verifiedPhoneNumber, listRequests, createPatientRequest, updatePatientRequest, isEHRUser, maybeFhirPatient } =
-    await generatePatientRelatedRequests(user, patient, oystehr);
+    settledValueOrThrow(patientRelatedRequestsResult);
 
   let startTime: string | null; // iso string in UTC
 
@@ -281,14 +293,7 @@ export async function createAppointment(
     ? `Staff ${user?.email}`
     : `${visitType === VisitType.WalkIn ? 'QR - ' : ''}Patient${formattedUserNumber ? ` ${formattedUserNumber}` : ''}`;
 
-  console.log('getting questionnaire ID to create blank questionnaire response');
-
-  // If the resolved questionnaire is a paperwork flow, assemble its constituent forms into a concrete
-  // item[] so pre-fill runs against the flattened pages; a non-flow questionnaire is returned as-is.
-  const currentQuestionnaire = await resolveEffectiveQuestionnaire(
-    await getCanonicalQuestionnaire(questionnaireUrl, oystehr),
-    oystehr
-  );
+  const currentQuestionnaire = settledValueOrThrow(currentQuestionnaireResult);
   let verifiedFormattedPhoneNumber = verifiedPhoneNumber;
 
   if (!patient.id && !verifiedPhoneNumber) {
@@ -333,10 +338,13 @@ export async function createAppointment(
     oystehr: oystehr,
     updatePatientRequest,
     createPatientRequest,
-    performPreProcessing: Boolean(user) && !isTestUser(user!),
+    performPreProcessing:
+      process.env[SKIP_APPOINTMENT_PREPROCESSING_ENV] !== 'true' &&
+      (Boolean(m2m) || (Boolean(user) && !isTestUser(user!))),
     listRequests,
     newPatientDob: (createPatientRequest?.resource as Patient | undefined)?.birthDate,
     createdBy,
+    createdByCode: !m2m && isEHRUser ? user?.id : undefined,
     slot,
     appointmentMetadata,
     followUpOptions: input.followUpOptions,
@@ -418,6 +426,8 @@ interface TransactionInput {
   oystehr: Oystehr;
   secrets: Secrets | null;
   createdBy: string;
+  /** Stable user id of the staff creator (EHR users only); lets the activity log show their current name. */
+  createdByCode?: string;
   verifiedPhoneNumber: string | undefined;
   contactInfo: { phone: string; email: string; noEmail?: boolean };
   additionalInfo?: string;
@@ -463,6 +473,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
     updatePatientRequest,
     newPatientDob,
     createdBy,
+    createdByCode,
     serviceMode,
     slot,
     appointmentMetadata,
@@ -470,48 +481,61 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
   } = input;
 
   const parentEncounterId = followUpOptions?.parentEncounterId;
+  const bookedViaGroupId = slot ? getSlotBookedViaGroupId(slot) : undefined;
 
-  let carriedOverDiagnoses: { condition: Condition; rank?: number }[] = [];
+  const [carriedOverDiagnosesResult, bookedViaGroupResult, relatedResourcesResult] = await Promise.allSettled([
+    (async (): Promise<{ condition: Condition; rank?: number }[]> => {
+      if (!parentEncounterId) return [];
+      // Validation (not part of copy flow): parent must exist and not itself be a follow-up.
+      const parentEncounter = await oystehr.fhir.get<Encounter>({
+        resourceType: 'Encounter',
+        id: parentEncounterId,
+      });
 
-  if (parentEncounterId) {
-    // Validation (not part of copy flow): parent must exist and not itself be a follow-up.
-    const parentEncounter = await oystehr.fhir.get<Encounter>({
-      resourceType: 'Encounter',
-      id: parentEncounterId,
-    });
+      if (parentEncounter.partOf) {
+        throw new Error('Cannot create a follow-up of a follow-up. Please select a top-level encounter as the parent.');
+      }
 
-    if (parentEncounter.partOf) {
-      throw new Error('Cannot create a follow-up of a follow-up. Please select a top-level encounter as the parent.');
-    }
-
-    // Best-effort diagnosis carry-over: isolated so a failure here does not roll back the visit.
-    if (!followUpOptions?.skipPatientDiagnosis) {
+      // Best-effort diagnosis carry-over: isolated so a failure here does not roll back the visit.
+      if (followUpOptions?.skipPatientDiagnosis) return [];
       try {
         const parentDiagnosisEntries = (parentEncounter.diagnosis ?? []).filter((entry) => {
           const ref = entry.condition?.reference;
           return typeof ref === 'string' && ref.startsWith('Condition/');
         });
-        if (parentDiagnosisEntries.length > 0) {
-          const fetchedConditions = await Promise.all(
-            parentDiagnosisEntries.map((entry) =>
-              oystehr.fhir.get<Condition>({
-                resourceType: 'Condition',
-                id: entry.condition!.reference!.split('/')[1],
-              })
-            )
-          );
-          carriedOverDiagnoses = parentDiagnosisEntries.map((entry, idx) => ({
-            condition: fetchedConditions[idx],
-            rank: entry.rank,
-          }));
-        }
+        if (parentDiagnosisEntries.length === 0) return [];
+        const fetchedConditions = await Promise.all(
+          parentDiagnosisEntries.map((entry) =>
+            oystehr.fhir.get<Condition>({
+              resourceType: 'Condition',
+              id: entry.condition!.reference!.split('/')[1],
+            })
+          )
+        );
+        return parentDiagnosisEntries.map((entry, idx) => ({
+          condition: fetchedConditions[idx],
+          rank: entry.rank,
+        }));
       } catch (e) {
         console.error(`Failed to carry over diagnoses from parent encounter ${parentEncounterId}:`, e);
         captureException(e);
-        carriedOverDiagnoses = [];
+        return [];
       }
-    }
-  }
+    })(),
+    bookedViaGroupId
+      ? oystehr.fhir
+          .get<HealthcareService>({
+            resourceType: 'HealthcareService',
+            id: bookedViaGroupId,
+          })
+          .then((group): HealthcareService | undefined => group)
+          // Group resource missing — treat as "unknown group, don't pre-stamp"
+          // (conservative; mirrors anonymous-mode behavior).
+          .catch(() => undefined)
+      : Promise.resolve(undefined),
+    getRelatedResources(oystehr, patient?.id),
+  ]);
+  const carriedOverDiagnoses = settledValueOrThrow(carriedOverDiagnosesResult);
 
   if (!patient && !createPatientRequest?.fullUrl) {
     throw new Error('Unexpectedly have no patient and no request to make one');
@@ -554,7 +578,6 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
   }
 
   const apptUrl = `urn:uuid:${uuid()}`;
-  const bookedViaGroupId = slot ? getSlotBookedViaGroupId(slot) : undefined;
   const participants: AppointmentParticipant[] = [];
 
   participants.push({
@@ -658,6 +681,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
         { code: serviceMode === ServiceMode.virtual ? OTTEHR_MODULE.TM : OTTEHR_MODULE.IP },
         {
           system: CREATED_BY_SYSTEM,
+          ...(createdByCode ? { code: createdByCode } : {}),
           display: createdBy,
         },
         ...otherMetaTags,
@@ -701,19 +725,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
   // groups, the Slot's Schedule.actor is the member PR itself, so
   // scheduleOwner alone can't distinguish "direct PR" from "group via
   // pools-providers" — the extension is the disambiguator.
-  let bookedViaGroup: HealthcareService | undefined;
-
-  if (bookedViaGroupId) {
-    try {
-      bookedViaGroup = await oystehr.fhir.get<HealthcareService>({
-        resourceType: 'HealthcareService',
-        id: bookedViaGroupId,
-      });
-    } catch {
-      // Group resource missing — treat as "unknown group, don't pre-stamp"
-      // (conservative; mirrors anonymous-mode behavior).
-    }
-  }
+  const bookedViaGroup = settledValueOrThrow(bookedViaGroupResult);
 
   let encounterParticipants: Encounter['participant'] | undefined;
 
@@ -804,7 +816,7 @@ export const performTransactionalFhirRequests = async (input: TransactionInput):
     }),
   };
 
-  const { documents, accountInfo } = await getRelatedResources(oystehr, patient?.id);
+  const { documents, accountInfo } = settledValueOrThrow(relatedResourcesResult);
 
   const patientToUse = patient ?? (createPatientRequest?.resource as Patient);
 

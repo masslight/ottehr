@@ -1,7 +1,7 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { User } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { randomUUID } from 'crypto';
-import { PaymentNotice } from 'fhir/r4b';
+import { PaymentNotice, Reference } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import Stripe from 'stripe';
 import {
@@ -14,7 +14,6 @@ import {
   settledRefundTotalInCents,
   staleReservationIds,
 } from 'utils/lib/fhir/paymentRefunds';
-import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { getOrCreateCandidApiClient } from 'utils/lib/helpers/candidApi';
 import { Secrets } from 'utils/lib/secrets';
 import {
@@ -24,6 +23,7 @@ import {
 } from 'utils/lib/types/api/patient-payment-types';
 import { RefundBillingPatientPaymentInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { INVALID_INPUT_ERROR, parseStripeError } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../shared/auth';
 import { shouldUseCandid, syncCandidPatientRefunds } from '../../shared/candid';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -36,6 +36,7 @@ import {
 } from '../../shared/stripeIntegration';
 import { ZambdaInput } from '../../shared/types/common';
 import { validateWithSchema } from '../../shared/validation';
+import { getEncounterScheduleStripeAccount } from '../clinical-payment-notices';
 import { practitionerRefForBillingUser } from '../clinical-practitioners';
 import {
   createStripeAccountResolver,
@@ -62,6 +63,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const user = await requireUserWithRole(getUserToken(input), secrets, PAYMENT_MANAGEMENT_ROLES);
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
+  // eslint-disable-next-line ottehr/billing-fhir-client-only -- reads the Candid client and syncs refunds to Candid
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, secrets);
   const billingOystehr = createBillingClient(m2mToken, secrets);
   const stripeClient = getStripeClient(secrets);
@@ -74,27 +76,18 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     secrets,
   });
 
-  // the account the payment was taken on, which is not the schedule's for an outreach invoice; a
-  // payment outside Stripe has none, and its encounter need not have a schedule to fall back on
-  const stripeAccount = stripePaymentIntentIdForNotice(notice)
-    ? await createStripeAccountResolver({
-        billingOystehr,
-        lookUpScheduleAccount: () =>
-          getStripeAccountForAppointmentOrEncounter({ encounterId: validatedParameters.encounterId }, clinicalOystehr),
-      })(notice)
-    : undefined;
-  const effectInput = await complexValidation(validatedParameters, notice, stripeAccount, stripeClient);
-
-  const refundedBy = await practitionerRefForBillingUser(user, billingOystehr);
+  const { effectInput, refundedBy } = await complexValidation(
+    validatedParameters,
+    notice,
+    user,
+    billingOystehr,
+    stripeClient
+  );
   // changes no refund entry attributes, such as a pending reservation, are credited to the issuer too
   const recordChange = recordPaymentNoticeChange(humanClaimActor(refundedBy));
 
   const response = await performEffect(
-    {
-      ...effectInput,
-      refundedBy: refundedBy.display,
-      refundedByReference: refundedBy.reference,
-    },
+    effectInput,
     { clinicalOystehr, billingOystehr, secrets, recordChange },
     stripeClient
   );
@@ -137,7 +130,41 @@ interface RefundEffectInput {
   expiredReservationIds?: string[];
 }
 
+interface RefundValidationOutput {
+  effectInput: RefundEffectInput;
+  refundedBy: Reference;
+}
+
 const complexValidation = async (
+  params: RefundPatientPaymentInput,
+  notice: PaymentNotice,
+  user: User,
+  billingOystehr: Oystehr,
+  stripeClient: Stripe
+): Promise<RefundValidationOutput> => {
+  const [refundResult, refundedByResult] = await Promise.allSettled([
+    (async () => {
+      // the account the payment was taken on, which is not the schedule's for an outreach invoice; a
+      // payment outside Stripe has none, and its encounter need not have a schedule to fall back on
+      const stripeAccount = stripePaymentIntentIdForNotice(notice)
+        ? await createStripeAccountResolver({
+            billingOystehr,
+            lookUpScheduleAccount: () => getEncounterScheduleStripeAccount(billingOystehr, params.encounterId),
+          })(notice)
+        : undefined;
+      return validateRefund(params, notice, stripeAccount, stripeClient);
+    })(),
+    practitionerRefForBillingUser(user, billingOystehr),
+  ]);
+  const refund = settledValueOrThrow(refundResult);
+  const refundedBy = settledValueOrThrow(refundedByResult);
+  return {
+    effectInput: { ...refund, refundedBy: refundedBy.display, refundedByReference: refundedBy.reference },
+    refundedBy,
+  };
+};
+
+const validateRefund = async (
   params: RefundPatientPaymentInput,
   notice: PaymentNotice,
   stripeAccount: string | undefined,

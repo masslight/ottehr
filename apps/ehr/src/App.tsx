@@ -1,6 +1,5 @@
 import { TabContext } from '@mui/lab';
 import { CssBaseline } from '@mui/material';
-import { LicenseInfo } from '@mui/x-data-grid-pro';
 import { SnackbarProvider } from 'notistack';
 import { lazy, ReactElement, Suspense, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
@@ -18,7 +17,6 @@ import RecentPatients from 'src/pages/reports/RecentPatients';
 import VisitsOverview from 'src/pages/reports/VisitsOverview';
 import { setupSentry } from 'utils/lib/frontend/configurations/sentry';
 import { parseCommaSeparatedTags } from 'utils/lib/helpers/parseCommaSeparatedTags';
-import { GLOBAL_ACTION_LOG_VIEWER_ROLES } from 'utils/lib/types/api/action-logs.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import Banner from './components/Banner';
 import { CommandPalette } from './components/CommandPalette';
@@ -26,6 +24,7 @@ import { CommandPaletteCreateTask } from './components/CommandPaletteCreateTask'
 import { CommandPalettePhraseDialog } from './components/CommandPalettePhraseDialog';
 import { CommandPaletteRegistrations } from './components/CommandPaletteRegistrations';
 import { CommandPaletteUploadDocument } from './components/CommandPaletteUploadDocument';
+import { ConfirmDialogHost } from './components/dialogs/ConfirmDialogHost';
 import LogoutWarning from './components/dialogs/LogoutWarning';
 import { LoadingScreen } from './components/LoadingScreen';
 import Navbar from './components/navigation/Navbar';
@@ -33,7 +32,7 @@ import { ProtectedRoute } from './components/routing/ProtectedRoute';
 import { TestErrorPage } from './components/TestErrorPage';
 import { FEATURE_FLAGS } from './constants/feature-flags';
 import { CustomThemeProvider } from './CustomThemeProvider';
-import { DEFAULT_BILLING_PATH } from './features/admin/adminNav';
+import { DEFAULT_BILLING_PATH, resolveAccessibleAdminNavGroups } from './features/admin/adminNav';
 import {
   BILLING_URL,
   CHARGE_MASTERS_URL,
@@ -109,11 +108,6 @@ setupSentry({
 
 const InPersonRoutingLazy = lazy(() => import('./features/visits/in-person/routing/InPersonRouting'));
 
-const MUI_X_LICENSE_KEY = import.meta.env.VITE_APP_MUI_X_LICENSE_KEY;
-if (MUI_X_LICENSE_KEY != null) {
-  LicenseInfo.setLicenseKey(MUI_X_LICENSE_KEY);
-}
-
 export const showEnvironmentBanner = import.meta.env.VITE_APP_ENV !== 'production';
 
 function App(): ReactElement {
@@ -162,6 +156,7 @@ function App(): ReactElement {
         onContinue={handleContinue}
         timeoutInSeconds={timeLeft}
       />
+      <ConfirmDialogHost />
       {showEnvironmentBanner && (
         <>
           <Banner
@@ -210,6 +205,7 @@ function App(): ReactElement {
             {currentUser?.hasRole(PRIMARY_EHR_STAFF_ROLES) && (
               <>
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/incomplete-encounters" element={<IncompleteEncounters />} />
                 <Route path="/reports/complete-encounters" element={<CompleteEncounters />} />
                 <Route path="/reports/daily-payments" element={<DailyPayments />} />
@@ -222,7 +218,6 @@ function App(): ReactElement {
             )}
             {currentUser?.hasRole([RoleType.Administrator]) && (
               <>
-                <Route path="/reports/ad-hoc" element={<AdHocReport />} />
                 <Route path="/reports/ai-assisted-encounters" element={<AiAssistedEncounters />} />
                 <Route path="/reports/practice-kpis" element={<PracticeKpis />} />
                 <Route path="/reports/data-exports" element={<DataExports />} />
@@ -333,16 +328,19 @@ function App(): ReactElement {
                 <Route path="/patients" element={<PatientsPage />} />
                 <Route path="/patients/add" element={<AddPatient key="patient-only" patientOnly />} />
 
-                {currentUser.hasRole(GLOBAL_ACTION_LOG_VIEWER_ROLES) && (
+                {resolveAccessibleAdminNavGroups(currentUser.hasRole, ottehrBillingInvoicingInEhr).length > 0 && (
                   <Route element={<AdminLayout />}>
                     <Route path="/admin" element={<AdminPage />} />
                     <Route path="/admin/:adminTab" element={<AdminPage />} />
+                    <Route path="/admin/medication/:medication-id" element={<UpdateMedicationPage />} />
                   </Route>
                 )}
 
                 <Route path="/inbound-fax/:communicationId/match" element={<InboundFaxMatch />} />
 
-                <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
+                {FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED && (
+                  <Route path="/unsolicited-results" element={<UnsolicitedResultsInbox />} />
+                )}
                 <Route path="/unsolicited-results/:diagnosticReportId/match" element={<UnsolicitedResultsMatch />} />
                 <Route path="/unsolicited-results/:diagnosticReportId/review" element={<UnsolicitedResultsReview />} />
 

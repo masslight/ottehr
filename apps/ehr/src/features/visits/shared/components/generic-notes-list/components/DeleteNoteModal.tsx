@@ -1,4 +1,8 @@
-import { InPersonModal } from 'src/features/visits/in-person/components/InPersonModal';
+import { Box } from '@mui/material';
+import { enqueueSnackbar } from 'notistack';
+import { useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { EditableNote, NoteLocales } from '../types';
 
 export const DeleteNoteModal: React.FC<{
@@ -8,18 +12,40 @@ export const DeleteNoteModal: React.FC<{
   onDelete: (entity: EditableNote) => Promise<void>;
   locales: NoteLocales;
 }> = ({ open, onClose, entity, onDelete, locales }) => {
+  const [error, setError] = useState<string>();
+
+  const handleDelete = async (): Promise<void> => {
+    const errorMessage = locales.getErrorMessage('deletion', locales.entityLabel);
+    setError(undefined);
+    try {
+      await onDelete(entity);
+      onClose();
+    } catch {
+      setError(errorMessage);
+      enqueueSnackbar(errorMessage, { variant: 'error' });
+    }
+  };
+
   return (
-    <InPersonModal
+    <AppDialog
+      variant="destructive"
       open={open}
-      handleClose={onClose}
-      entity={entity}
-      handleConfirm={onDelete}
+      onClose={onClose}
       title={locales.getDeleteModalTitle(locales.entityLabel)}
-      description={locales.getDeleteModalContent(locales.entityLabel)}
-      closeButtonText={locales.getKeepButtonText()}
-      confirmText={locales.getDeleteButtonText(false)}
-      errorMessage={locales.getErrorMessage('deletion', locales.entityLabel)}
-      getEntityPreviewText={(note: EditableNote) => note.text}
-    />
+      dismiss={{ label: locales.getKeepButtonText() }}
+      primary={{ label: locales.getDeleteButtonText(false), onClick: handleDelete }}
+    >
+      <Box data-testid={dataTestIds.dialog.inPersonModalContent}>
+        <Box>{locales.getDeleteModalContent(locales.entityLabel)}</Box>
+        <Box mt={2} p={2} bgcolor="grey.100" borderRadius={1} whiteSpace="pre-wrap">
+          {entity.text}
+        </Box>
+        {error && (
+          <Box mt={2} color="error.main">
+            {error}
+          </Box>
+        )}
+      </Box>
+    </AppDialog>
   );
 };

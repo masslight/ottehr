@@ -18,11 +18,17 @@ import {
   getMediSpanIdForInteraction,
   searchRouteByCode,
 } from 'utils/lib/fhir/medication-administration';
+import {
+  getMedicationInventoryConfig,
+  getOrderCatalogMedicationId,
+  getOrderInventoryLotId,
+} from 'utils/lib/fhir/medication-inventory';
 import { CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
 import { Secrets } from 'utils/lib/secrets';
 import {
   MEDICATION_ADMINISTRATION_OTHER_REASON_CODE,
   MEDICATION_ADMINISTRATION_REASON_CODE,
+  MEDICATION_ORDER_INVENTORY_LOT_IDENTIFIER_SYSTEM,
 } from 'utils/lib/types/api/medication-administration.constants';
 import {
   inHouseMedicationsMedicationApplianceRoutes,
@@ -34,7 +40,9 @@ import {
   TemplateSectionAction,
   TemplateWarning,
 } from 'utils/lib/types/data/apply-template.types';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { makeDiagnosisDTO } from '../../shared/chart-data';
+import { findOrderCatalogMedication } from '../../shared/medication-inventory';
 import { getMyPractitionerId } from '../../shared/practitioners';
 import {
   createMedicationAdministrationResource,
@@ -47,6 +55,8 @@ import { diagnosesFromReasonCode } from './helpers';
 // Local const so that DEPRECATED system doesn't get imported from utils
 const ICD_10_CODE_SYSTEM = 'http://hl7.org/fhir/sid/icd-10';
 const IN_HOUSE_MEDICATION_PLAN_TAG_SYSTEM = chartDataTagSystem('in-house-medication-administration-template');
+
+const MEDICATION_LOOKUP_CONCURRENCY = 5;
 
 export const isInHouseMedicationTemplatePlan = (resource: FhirResource): resource is MedicationAdministration => {
   if (resource.resourceType !== 'MedicationAdministration') return false;
@@ -117,9 +127,20 @@ export async function applyInHouseMedicationPlans(
     }[] = [];
 
     // product said to use the person applying the template for the ordering provider
-    const currentUserProviderId = await getMyPractitionerId(userToken, secrets);
+    const [currentUserProviderId, medicationResources] = await Promise.all([
+      getMyPractitionerId(userToken, secrets),
+      mapWithConcurrency(templateMedAdministrations, MEDICATION_LOOKUP_CONCURRENCY, async (templateMA) => {
+        const medicationForMa = medicationsByIdMap.get(
+          templateMA.medicationReference?.reference?.replace('#', '') ?? ''
+        );
+        const { route, dose } = getDosageUnitsAndRouteOfMedication(templateMA);
+        const routeAppliance = searchRouteByCode(route, inHouseMedicationsMedicationApplianceRoutes);
+        if (!medicationForMa || dose === undefined || !routeAppliance?.display) return undefined;
+        return withoutSourceVisitLot(oystehr, medicationForMa);
+      }),
+    ]);
 
-    for (const templateMA of templateMedAdministrations) {
+    for (const [templateMaIndex, templateMA] of templateMedAdministrations.entries()) {
       const containedMedId = templateMA.medicationReference?.reference?.replace('#', '');
       const medicationForMa = medicationsByIdMap.get(containedMedId ?? '');
       const medName = deriveMedicationName(containedMedId, medicationsByIdMap);
@@ -183,12 +204,14 @@ export async function applyInHouseMedicationPlans(
         ...(associatedDx ? { associatedDx } : {}),
       };
 
+      const medicationResource = medicationResources[templateMaIndex]!;
+
       const medicationAdministrationData: MedicationAdministrationData = {
         orderData,
         status: 'in-progress',
         route: routeAppliance,
         location,
-        medicationResource: medicationForMa,
+        medicationResource,
         createdProviderId: currentUserProviderId,
         orderedByProviderId: currentUserProviderId,
         dateTimeCreated: DateTime.now().toISO(), // the dateTimeCreated on the templateMA is not valid and needs to be replaced
@@ -201,7 +224,7 @@ export async function applyInHouseMedicationPlans(
       const liveMR = createMedicationRequest(
         orderData,
         { allergyInteractions: [], drugInteractions: [] },
-        medicationForMa
+        medicationResource
       );
 
       const erxInteractionPromise = async (): Promise<erxInteractionPromiseResponse> => {
@@ -286,6 +309,36 @@ export async function applyInHouseMedicationPlans(
 
   return { warnings, requests };
 }
+
+const isInventoryTracked = async (oystehr: Oystehr, medication: Medication): Promise<boolean> => {
+  const name = getMedicationName(medication);
+  if (!getOrderCatalogMedicationId(medication) && !name) return false;
+  try {
+    const catalog = await findOrderCatalogMedication(oystehr, medication, name ?? '');
+    return Boolean(catalog?.id && getMedicationInventoryConfig(catalog));
+  } catch (error) {
+    console.error('Could not read the catalog drug of a template medication; keeping its copied lot', error, {
+      medicationId: medication.id,
+    });
+    return false;
+  }
+};
+
+const withoutSourceVisitLot = async (oystehr: Oystehr, medication: Medication): Promise<Medication> => {
+  const copy: Medication = { ...medication };
+  if (getOrderInventoryLotId(copy)) {
+    const remaining = copy.identifier?.filter(
+      (identifier) => identifier.system !== MEDICATION_ORDER_INVENTORY_LOT_IDENTIFIER_SYSTEM
+    );
+    if (remaining?.length) copy.identifier = remaining;
+    else delete copy.identifier;
+  }
+  if ((copy.batch || copy.manufacturer) && (await isInventoryTracked(oystehr, copy))) {
+    delete copy.batch;
+    delete copy.manufacturer;
+  }
+  return copy;
+};
 
 export const makeMedicationsByIdMap = (resources: FhirResource[]): Map<string, Medication> => {
   return new Map<string, Medication>(

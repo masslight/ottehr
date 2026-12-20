@@ -1,18 +1,14 @@
 import { progressNoteIcon } from '@ehrTheme/icons';
 import CallSplitIcon from '@mui/icons-material/CallSplit';
-import ChatOutlineIcon from '@mui/icons-material/ChatOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import MedicalInformationIcon from '@mui/icons-material/MedicalInformationOutlined';
-import { LoadingButton } from '@mui/lab';
 import {
-  Badge,
   Box,
   Button,
   capitalize,
   darken,
-  Grid,
-  IconButton,
+  GridLegacy as Grid,
   MenuItem,
   Stack,
   TableCell,
@@ -53,7 +49,9 @@ import { getSupportPhoneFor } from 'utils/lib/utils/support-dialog';
 import { formatMinutes, getDurationOfStatus, getVisitTotalTime, NON_LOS_STATUSES } from 'utils/lib/utils/visitUtils';
 import { NOTES_WIDTH_MIN } from '../constants';
 import { dataTestIds } from '../constants/data-test-ids';
+import { ChatIconButton } from '../features/chat/ChatIconButton';
 import ChatModal from '../features/chat/ChatModal';
+import { useChatReadCallbacks, useChatUnreadStatus } from '../features/chat/chatUnreadStatus.queries';
 import { InfoIconsToolTip } from '../features/visits/shared/components/InfoIconsToolTip';
 import { useOystehrAPIClient } from '../features/visits/shared/hooks/useOystehrAPIClient';
 import { usePractitionerActions } from '../features/visits/shared/hooks/usePractitioner';
@@ -203,7 +201,15 @@ export default function AppointmentTableRow({
   const [room, setRoom] = useState<string>(appointment.room || '');
   const [roomSaving, setRoomSaving] = useState<boolean>(false);
   const [chatModalOpen, setChatModalOpen] = useState<boolean>(false);
-  const [hasUnread, setHasUnread] = useState<boolean>(appointment.smsModel?.hasUnreadMessages || false);
+  const hasUnread = useChatUnreadStatus(appointment.patient.id, appointment.smsModel?.hasUnreadMessages || false);
+  const { onMarkAllRead, onReadStateSettled } = useChatReadCallbacks(appointment.patient.id);
+  const chatAppointment = useMemo(
+    () =>
+      appointment.smsModel
+        ? { ...appointment, smsModel: { ...appointment.smsModel, hasUnreadMessages: hasUnread } }
+        : appointment,
+    [appointment, hasUnread]
+  );
   const user = useEvolveUser();
 
   const [primaryActionButtonLoading, setPrimaryActionButtonLoading] = useState(false);
@@ -243,10 +249,6 @@ export default function AppointmentTableRow({
   // console.log('sms model', appointment.smsModel);
 
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-
-  useEffect(() => {
-    setHasUnread(appointment.smsModel?.hasUnreadMessages || false);
-  }, [appointment.smsModel?.hasUnreadMessages]);
 
   const handleArrivedClick = async (_event: React.MouseEvent<HTMLElement>): Promise<void> => {
     if (!oystehr) {
@@ -489,10 +491,6 @@ export default function AppointmentTableRow({
     setChatModalOpen(false);
   }, [setChatModalOpen]);
 
-  const onMarkAllRead = useCallback(() => {
-    setHasUnread(false);
-  }, [setHasUnread]);
-
   if (isMobile) {
     return (
       <AppointmentTableRowMobile
@@ -589,7 +587,7 @@ export default function AppointmentTableRow({
     loading = primaryActionButtonLoading
   ): ReactElement => {
     return (
-      <LoadingButton
+      <Button
         data-testid={dataTestId}
         onClick={() => void onClick()}
         loading={loading}
@@ -604,7 +602,7 @@ export default function AppointmentTableRow({
         }}
       >
         {text}
-      </LoadingButton>
+      </Button>
     );
   };
 
@@ -775,7 +773,7 @@ export default function AppointmentTableRow({
   const renderArrivedButton = (): ReactElement | undefined => {
     if (tab === 'prebooked' && !isVirtual(appointment)) {
       return (
-        <LoadingButton
+        <Button
           data-testid={dataTestIds.dashboard.arrivedButton}
           onClick={handleArrivedClick}
           loading={arrivedStatusSaving}
@@ -788,7 +786,7 @@ export default function AppointmentTableRow({
           }}
         >
           Arrived
-        </LoadingButton>
+        </Button>
       );
     }
     return undefined;
@@ -1040,60 +1038,7 @@ export default function AppointmentTableRow({
         ></AppointmentNote>
       </TableCell>
       <TableCell sx={{ verticalAlign: 'center' }}>
-        {showChatIcon && (
-          <IconButton
-            sx={{
-              backgroundColor: theme.palette.primary.main,
-              width: '36px',
-              height: '36px',
-              borderRadius: '100%',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              '&:hover': {
-                backgroundColor: theme.palette.primary.main,
-              },
-            }}
-            onClick={(_event) => {
-              setChatModalOpen(true);
-            }}
-            aria-label={hasUnread ? 'unread messages chat icon' : 'chat icon, no unread messages'}
-          >
-            {/* todo reduce code duplication */}
-            {hasUnread ? (
-              <Badge
-                variant="dot"
-                color="warning"
-                sx={{
-                  '& .MuiBadge-badge': {
-                    width: '14px',
-                    height: '14px',
-                    borderRadius: '10px',
-                    border: '2px solid white',
-                    top: '-4px',
-                    right: '-4px',
-                  },
-                }}
-              >
-                <ChatOutlineIcon
-                  sx={{
-                    color: theme.palette.primary.contrastText,
-                    height: '20px',
-                    width: '20px',
-                  }}
-                />
-              </Badge>
-            ) : (
-              <ChatOutlineIcon
-                sx={{
-                  color: theme.palette.primary.contrastText,
-                  height: '20px',
-                  width: '20px',
-                }}
-              />
-            )}
-          </IconButton>
-        )}
+        {showChatIcon && <ChatIconButton hasUnread={hasUnread} onClick={() => setChatModalOpen(true)} />}
       </TableCell>
       <TableCell sx={{ verticalAlign: 'center' }}>
         <Stack direction={'row'} spacing={1} alignItems="center" justifyContent="center" sx={{ width: '100%' }}>
@@ -1117,10 +1062,11 @@ export default function AppointmentTableRow({
       </TableCell>
       {chatModalOpen && (
         <ChatModal
-          appointment={appointment}
+          appointment={chatAppointment}
           currentLocation={appointment.location}
           onClose={onCloseChat}
           onMarkAllRead={onMarkAllRead}
+          onReadStateSettled={onReadStateSettled}
           quickTextsContext={quickTextsContext}
         />
       )}

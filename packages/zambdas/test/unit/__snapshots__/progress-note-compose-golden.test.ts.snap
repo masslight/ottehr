@@ -335,6 +335,9 @@ exports[`composeProgressNoteData — golden chart data > matches the golden snap
       },
     ],
   },
+  "referrals": {
+    "referrals": [],
+  },
   "reviewOfSystems": {
     "reviewOfSystems": "Negative except as noted",
   },

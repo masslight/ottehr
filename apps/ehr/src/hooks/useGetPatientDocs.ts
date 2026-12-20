@@ -13,6 +13,7 @@ import {
   PATIENT_FOLDERS_CODE,
 } from 'utils/lib/fhir/list';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { isReferralLabResult } from 'utils/lib/fhir/referral';
 import { useSuccessQuery } from 'utils/lib/frontend/hooks/useSuccessQuery';
 import { safelyCaptureMessage } from 'utils/lib/frontend/sentry';
 import { chooseJson } from 'utils/lib/helpers/oystehrApi';
@@ -23,6 +24,7 @@ import {
   makeSyntheticFolderId,
 } from 'utils/lib/types/data/custom-folder.types';
 import { STATEMENT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { getFileNameFromUrl, getMimeType } from 'utils/lib/utils/file';
 import { parseFileExtension } from '../helpers/files.helper';
 import { useApiClients } from './useAppClients';
@@ -97,6 +99,8 @@ export type PatientDocumentInfo = {
   encounterId?: string;
   // Appointment the document was filed against, when it is linked that way instead of by encounter.
   appointmentId?: string;
+  /** A lab result report (not an order form, label or ABN); the referral document picker offers only these from Labs. */
+  isLabResult?: boolean;
 };
 
 /**
@@ -175,6 +179,7 @@ const DOCUMENT_SEARCH_PAGE_SIZE = 200;
 // Backstop against an unbounded loop if the server keeps advertising a next page. Far above any
 // real patient chart; reaching it is a bug, not a big chart.
 const DOCUMENT_SEARCH_MAX = 20000;
+const ATTACHMENT_DOWNLOAD_CONCURRENCY = 5;
 
 /**
  * A working copy its producer has asked to keep hidden until it is finished.
@@ -347,23 +352,20 @@ const useListableDocumentIds = (patientId: string, visit: DocumentVisitRef | und
 };
 
 /**
- * Rewrites folder counters to only count documents the table can list. Folders are kept even at
- * zero so a user can still open one and upload into it.
+ * Rewrites folder contents and counters to only the documents `includeDocument` accepts. Folders are
+ * kept even at zero so a user can still open one and upload into it.
  */
-const applyListableCountsToFolders = (
+export const filterFolderDocuments = (
   folders: PatientDocumentsFolder[],
-  listableDocumentIds: Set<string> | undefined
-): PatientDocumentsFolder[] => {
-  if (!listableDocumentIds) return folders;
-
-  return folders.map((folder) => {
+  includeDocument: (documentId: string, folder: PatientDocumentsFolder) => boolean
+): PatientDocumentsFolder[] =>
+  folders.map((folder) => {
     const documentsRefs = (folder.documentsRefs ?? []).filter((docRef) => {
       const id = getIdFromReference(docRef.reference?.reference, 'DocumentReference');
-      return !!id && listableDocumentIds.has(id);
+      return !!id && includeDocument(id, folder);
     });
     return { ...folder, documentsCount: documentsRefs.length, documentsRefs };
   });
-};
 
 export type UseGetPatientDocsOptions = {
   /**
@@ -404,7 +406,10 @@ export const useGetPatientDocs = (
 
   const listableDocumentIds = useListableDocumentIds(patientId, currentFilters?.visit);
   const visibleFolders = useMemo(
-    () => applyListableCountsToFolders(documentsFolders, listableDocumentIds),
+    () =>
+      listableDocumentIds
+        ? filterFolderDocuments(documentsFolders, (documentId) => listableDocumentIds.has(documentId))
+        : documentsFolders,
     [documentsFolders, listableDocumentIds]
   );
 
@@ -493,8 +498,8 @@ export const useGetPatientDocs = (
               };
             });
 
-          for (const fileInfo of filesInfoToDownload) {
-            await fetch(new URL(fileInfo.urlToDownload), {
+          const fileBlobs = await mapWithConcurrency(filesInfoToDownload, ATTACHMENT_DOWNLOAD_CONCURRENCY, (fileInfo) =>
+            fetch(new URL(fileInfo.urlToDownload), {
               method: 'GET',
               headers: { 'Cache-Control': 'no-cache' },
             })
@@ -509,12 +514,16 @@ export const useGetPatientDocs = (
                 if (!mimeType) {
                   throw new Error(`Failed to open file: unknown MIME type for file ${fileInfo.fileName}`);
                 }
-                const fileBlob = window.URL.createObjectURL(new Blob([blob], { type: safeBlobType(mimeType) }));
-                openFile(fileBlob);
+                return window.URL.createObjectURL(new Blob([blob], { type: safeBlobType(mimeType) }));
               })
               .catch((error) => {
                 console.log(error);
-              });
+                return undefined;
+              })
+          );
+
+          for (const fileBlob of fileBlobs) {
+            if (fileBlob) openFile(fileBlob);
           }
         };
 
@@ -1109,6 +1118,7 @@ const createDocumentInfo = (documentReference: DocumentReference): PatientDocume
     attachments: extractDocumentAttachments(documentReference),
     encounterId: getIdFromReference(documentReference.context?.encounter?.[0]?.reference, 'Encounter'),
     appointmentId: extractRelatedAppointmentId(documentReference),
+    isLabResult: isReferralLabResult(documentReference),
   };
 };
 

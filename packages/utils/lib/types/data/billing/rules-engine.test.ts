@@ -5,7 +5,7 @@ import {
   collectApplyTagNames,
   collectSetNioIds,
   collectSetResourceRefs,
-  getRuleFieldDef,
+  getFieldDef,
   getServiceLinePropertyDef,
   MAX_REGEX_PATTERN_LENGTH,
   PATIENT_COVERAGE_FIELD_ID,
@@ -39,6 +39,17 @@ describe('applyTag canonicalization', () => {
     });
     expect(RuleActionSchema.parse({ type: 'applyTag', tag: 'HOLD' })).toEqual({ type: 'applyTag', tag: HOLD_TAG_NAME });
     expect(RuleActionSchema.parse({ type: 'applyTag', tag: ' VIP ' })).toEqual({ type: 'applyTag', tag: 'VIP' });
+  });
+});
+
+describe('copyMemberIdToGroupNumber action schema', () => {
+  it('parses the action for every insurance position and rejects a missing or unknown one', () => {
+    for (const insurance of ['primary', 'secondary', 'tertiary', 'quaternary']) {
+      const action = { type: 'copyMemberIdToGroupNumber', insurance };
+      expect(RuleActionSchema.parse(action)).toEqual(action);
+    }
+    expect(RuleActionSchema.safeParse({ type: 'copyMemberIdToGroupNumber' }).success).toBe(false);
+    expect(RuleActionSchema.safeParse({ type: 'copyMemberIdToGroupNumber', insurance: 'fifth' }).success).toBe(false);
   });
 });
 
@@ -253,7 +264,7 @@ describe('RunBillingRulesEngineInputSchema payerClaimControlNumber', () => {
 
 describe('rule value validation', () => {
   const field = (id: string): RuleFieldDef => {
-    const def = getRuleFieldDef(id);
+    const def = getFieldDef(id, 'claim');
     if (!def) throw new Error(`unknown field ${id}`);
     return def;
   };

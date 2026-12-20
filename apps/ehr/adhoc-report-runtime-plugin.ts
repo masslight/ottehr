@@ -1,4 +1,4 @@
-// Builds the self-contained iframe runtime bundle (React + MUI/DataGridPro + ECharts + Vega-Lite +
+// Builds the self-contained iframe runtime bundle (React + MUI + the data table + ECharts + Vega-Lite +
 // the Report components) and exposes it to the app as a virtual module:
 //
 //   import runtimeBundle from 'virtual:adhoc-report-runtime'; // → the bundle source as a string

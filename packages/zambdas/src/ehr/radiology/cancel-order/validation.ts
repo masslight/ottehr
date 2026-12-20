@@ -9,7 +9,7 @@ import { safeValidate } from '../../../shared/validation';
 import { ValidatedInput } from '.';
 
 export const validateInput = async (input: ZambdaInput, oystehr: Oystehr): Promise<ValidatedInput> => {
-  const validatedBody = await validateBody(input, oystehr);
+  const { body: validatedBody, serviceRequest } = await validateBody(input, oystehr);
 
   const callerAccessToken = input.headers.Authorization.replace('Bearer ', '');
   if (callerAccessToken == null) {
@@ -19,10 +19,14 @@ export const validateInput = async (input: ZambdaInput, oystehr: Oystehr): Promi
   return {
     body: validatedBody,
     callerAccessToken,
+    serviceRequest,
   };
 };
 
-const validateBody = async (input: ZambdaInput, oystehr: Oystehr): Promise<CancelRadiologyOrderZambdaInput> => {
+const validateBody = async (
+  input: ZambdaInput,
+  oystehr: Oystehr
+): Promise<{ body: CancelRadiologyOrderZambdaInput; serviceRequest: ServiceRequest }> => {
   const { serviceRequestId } = safeValidate(CancelRadiologyOrderZambdaInputSchema, validateJsonBody(input));
 
   let serviceRequest: ServiceRequest;
@@ -43,7 +47,8 @@ const validateBody = async (input: ZambdaInput, oystehr: Oystehr): Promise<Cance
   }
 
   return {
-    serviceRequestId,
+    body: { serviceRequestId },
+    serviceRequest,
   };
 };
 
@@ -62,16 +67,9 @@ export const validateSecrets = (secrets: Secrets | null): Secrets => {
     FHIR_API,
     PROJECT_API,
   } = secrets;
-  if (
-    !ADVAPACS_CLIENT_ID ||
-    !ADVAPACS_CLIENT_SECRET ||
-    !AUTH0_ENDPOINT ||
-    !AUTH0_CLIENT ||
-    !AUTH0_SECRET ||
-    !AUTH0_AUDIENCE ||
-    !FHIR_API ||
-    !PROJECT_API
-  ) {
+  // ADVAPACS_* are intentionally NOT required here: external (print-only) orders never reach AdvaPACS,
+  // so projects without an AdvaPACS integration must still be able to cancel them.
+  if (!AUTH0_ENDPOINT || !AUTH0_CLIENT || !AUTH0_SECRET || !AUTH0_AUDIENCE || !FHIR_API || !PROJECT_API) {
     throw new Error('Missing required secrets');
   }
   return {

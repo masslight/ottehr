@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { deleteNote, getNotes, updateNote } from 'src/api/api';
 import { NoteItem } from 'src/features/patient-notes/components/NoteItem';
@@ -49,8 +49,18 @@ describe('NoteItem', () => {
     renderNote(note({ edited: true, editorNames: ['Lina Grace', 'Sam Lee'] }));
 
     const byline = screen.getByText(/by Jane Smith/);
-    expect(byline).toHaveTextContent(/^01\/01\/2026 .* by Jane Smith, edited by Lina Grace, Sam Lee$/);
+    expect(byline).toHaveTextContent(/^01\/01\/2026 .* by Jane Smith, edited by Lina Grace; Sam Lee$/);
     expect(byline).not.toHaveTextContent('03/05/2026');
+  });
+
+  it('keeps each editor apart when their names carry credentials', () => {
+    renderNote(
+      note({ authorName: 'Jane Smith, MD', edited: true, editorNames: ['Lina Grace, MD, PhD', 'Sam Lee, NP'] })
+    );
+
+    expect(screen.getByText(/by Jane Smith/)).toHaveTextContent(
+      /by Jane Smith, MD, edited by Lina Grace, MD, PhD; Sam Lee, NP$/
+    );
   });
 
   it('marks a note only its author edited as "(edited)"', () => {
@@ -115,12 +125,25 @@ describe('NoteItem', () => {
     await userEvent.click(screen.getByRole('button', { name: 'delete note' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Delete patient note')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Note' }));
 
     expect(deleteNote).toHaveBeenCalledWith(expect.anything(), { resourceId: 'note-1' });
   });
 
-  it("won't save an edit that leaves the text as it was", async () => {
+  it('closes without saving an edit that leaves the text as it was', async () => {
+    renderNote(note());
+
+    await userEvent.click(screen.getByRole('button', { name: 'edit note' }));
+    const dialog = screen.getByRole('dialog');
+    // Trailing spaces are not a change either.
+    await userEvent.type(within(dialog).getByLabelText('Patient Note'), '  ');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(updateNote).not.toHaveBeenCalled();
+  });
+
+  it('asks for the text instead of saving an emptied note', async () => {
     vi.mocked(updateNote).mockResolvedValue({ note: note({ text: 'Prefers evening calls' }) });
     renderNote(note());
 
@@ -128,12 +151,16 @@ describe('NoteItem', () => {
     const dialog = screen.getByRole('dialog');
     const save = within(dialog).getByRole('button', { name: 'Save' });
     const field = within(dialog).getByLabelText('Patient Note');
-    expect(save).toBeDisabled();
-    await userEvent.type(field, '  ');
-    expect(save).toBeDisabled();
+    expect(save).toBeEnabled();
+    expect(within(dialog).queryByText('Note is required')).not.toBeInTheDocument();
 
     await userEvent.clear(field);
+    await userEvent.click(save);
+    expect(within(dialog).getByText('Note is required')).toBeInTheDocument();
+    expect(updateNote).not.toHaveBeenCalled();
+
     await userEvent.type(field, 'Prefers evening calls');
+    expect(within(dialog).queryByText('Note is required')).not.toBeInTheDocument();
     await userEvent.click(save);
 
     expect(updateNote).toHaveBeenCalledWith(expect.anything(), {

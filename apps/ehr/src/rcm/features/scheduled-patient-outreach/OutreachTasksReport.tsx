@@ -16,7 +16,6 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
-  Dialog,
   Divider,
   FormControl,
   IconButton,
@@ -42,6 +41,7 @@ import { DateTime } from 'luxon';
 import { ReactElement, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getConversation } from 'src/api/api';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { useApiClients } from 'src/hooks/useAppClients';
 import {
   OutreachActionDTO,
@@ -53,6 +53,7 @@ import {
   useListOutreachTasksQuery,
   useRetryOutreachTaskMutation,
 } from 'src/rcm/state/scheduled-outreach-config/scheduled-outreach-config.queries';
+import { OUTREACH_TASK_STATUS_LABELS } from 'utils/lib/helpers/rcm/scheduled-outreach-config';
 import { ConversationMessage } from 'utils/lib/types/api/messaging.types';
 
 // ── Constants ──────────────────────────────────────────────────────────────
@@ -67,16 +68,6 @@ const STATUS_FILTER_OPTIONS = [
   'cancelled',
 ] as const;
 type StatusFilterValue = (typeof STATUS_FILTER_OPTIONS)[number];
-
-const STATUS_DISPLAY: Record<string, string> = {
-  draft: 'Pending',
-  requested: 'Requested',
-  'in-progress': 'In Progress',
-  completed: 'Completed',
-  'on-hold': 'On Hold',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-};
 
 const STATUS_CHIP_STYLES: Record<string, { background: string; color: string }> = {
   draft: { background: otherColors.outreachNeutralBg, color: otherColors.outreachNeutralText },
@@ -297,7 +288,7 @@ export default function OutreachTasksReport(): ReactElement {
           size="small"
           limitTags={5}
           options={[...STATUS_FILTER_OPTIONS]}
-          getOptionLabel={(opt) => STATUS_DISPLAY[opt] || opt}
+          getOptionLabel={(opt) => OUTREACH_TASK_STATUS_LABELS[opt] || opt}
           value={selectedStatuses}
           onChange={(_, newValue) => setSelectedStatuses(newValue as StatusFilterValue[])}
           disableCloseOnSelect
@@ -306,7 +297,7 @@ export default function OutreachTasksReport(): ReactElement {
             <li {...props}>
               <Checkbox size="small" checked={selected} sx={{ mr: 1 }} />
               <Chip
-                label={STATUS_DISPLAY[option] || option}
+                label={OUTREACH_TASK_STATUS_LABELS[option] || option}
                 size="small"
                 sx={{
                   borderRadius: '4px',
@@ -327,7 +318,7 @@ export default function OutreachTasksReport(): ReactElement {
                 <Chip
                   {...getTagProps({ index })}
                   key={option}
-                  label={STATUS_DISPLAY[option] || option}
+                  label={OUTREACH_TASK_STATUS_LABELS[option] || option}
                   size="small"
                   sx={{
                     borderRadius: '4px',
@@ -708,7 +699,7 @@ function TaskTable({
                     title={<TaskStatusTooltipContent task={task} />}
                   >
                     <Chip
-                      label={STATUS_DISPLAY[task.status] || task.status}
+                      label={OUTREACH_TASK_STATUS_LABELS[task.status] || task.status}
                       size="small"
                       variant="outlined"
                       sx={{
@@ -1400,19 +1391,15 @@ function SmsHistoryDialog({
   }, [oystehrZambda, patientId, timezone]);
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <Box sx={{ p: 2.5 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>
-            SMS History — {patientName}
-          </Typography>
-          <IconButton size="small" onClick={onClose}>
-            <CloseIcon />
-          </IconButton>
-        </Box>
-        <Typography variant="caption" sx={{ color: 'text.secondary', mb: 1, display: 'block' }}>
-          Read-only view of SMS messages between the clinic and the patient.
-        </Typography>
+    <AppDialog
+      variant="form"
+      size="m"
+      open
+      onClose={onClose}
+      title={`SMS history — ${patientName}`}
+      subtitle="Read-only view of SMS messages between the clinic and the patient."
+    >
+      <>
         <Divider sx={{ mb: 1.5 }} />
         <Box
           sx={{
@@ -1474,8 +1461,8 @@ function SmsHistoryDialog({
             ))
           )}
         </Box>
-      </Box>
-    </Dialog>
+      </>
+    </AppDialog>
   );
 }
 
@@ -1594,19 +1581,15 @@ function EmailHistoryDialog({
   }, [oystehr, patientId]);
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
-      <Box sx={{ p: 2.5 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>
-            Email History — {patientName}
-          </Typography>
-          <IconButton size="small" onClick={onClose}>
-            <CloseIcon />
-          </IconButton>
-        </Box>
-        <Typography variant="caption" sx={{ color: 'text.secondary', mb: 1, display: 'block' }}>
-          Outreach emails sent to the patient.
-        </Typography>
+    <AppDialog
+      variant="form"
+      size="m"
+      open
+      onClose={onClose}
+      title={`Email history — ${patientName}`}
+      subtitle="Outreach emails sent to the patient."
+    >
+      <>
         <Divider sx={{ mb: 1.5 }} />
         <Box
           sx={{
@@ -1675,8 +1658,8 @@ function EmailHistoryDialog({
             ))
           )}
         </Box>
-      </Box>
-    </Dialog>
+      </>
+    </AppDialog>
   );
 }
 
@@ -1805,19 +1788,15 @@ function PaperMailHistoryDialog({
   }, [oystehr, patientId]);
 
   return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <Box sx={{ p: 2.5 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-          <Typography variant="h6" sx={{ fontWeight: 600 }}>
-            Paper Statements — {patientName}
-          </Typography>
-          <IconButton size="small" onClick={onClose}>
-            <CloseIcon />
-          </IconButton>
-        </Box>
-        <Typography variant="caption" sx={{ color: 'text.secondary', mb: 1, display: 'block' }}>
-          Mailed paper statements sent to the patient.
-        </Typography>
+    <AppDialog
+      variant="form"
+      size="m"
+      open
+      onClose={onClose}
+      title={`Paper statements — ${patientName}`}
+      subtitle="Mailed paper statements sent to the patient."
+    >
+      <>
         <Divider sx={{ mb: 1.5 }} />
         <Box sx={{ maxHeight: 320, overflowY: 'auto' }}>
           {loading ? (
@@ -1868,7 +1847,7 @@ function PaperMailHistoryDialog({
             </Stack>
           )}
         </Box>
-      </Box>
-    </Dialog>
+      </>
+    </AppDialog>
   );
 }

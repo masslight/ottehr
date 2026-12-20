@@ -15,6 +15,7 @@ import {
 import { getSecret, Secrets, SecretsKeys } from 'utils/lib/secrets';
 import { SaveRadiologyReportZambdaOutput } from 'utils/lib/types/api/radiology';
 import { RADIOLOGY_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { resolveCallerPractitionerRef } from '../../../shared/practitioners';
@@ -23,6 +24,7 @@ import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
 import { validateICD10Codes } from '../create-order/validation';
 import { extractDiagnosticsFromAdvaPACSErrorBody } from '../shared';
+import { finalizeRadiologyReport } from '../shared/finalize-report';
 import { ValidatedInput, validateInput, validateSecrets } from './validation';
 
 // Lifting up value to outside of the handler allows it to stay in memory across warm lambda invocations
@@ -51,23 +53,32 @@ async function performEffect(
   secrets: Secrets,
   oystehr: Oystehr
 ): Promise<SaveRadiologyReportZambdaOutput> {
-  const { serviceRequestId, report: preliminaryReport, diagnosisCodes, performedById } = validatedInput.body;
+  const {
+    serviceRequestId,
+    report: preliminaryReport,
+    diagnosisCodes,
+    performedById,
+    markAsFinal,
+  } = validatedInput.body;
 
-  // Diagnosis is optional at order time but required to save a preliminary read (enforced in
-  // validateInput). Validate the ICD-10 codes up front so we fail fast before touching AdvaPACS.
-  const diagnoses = await validateICD10Codes(diagnosisCodes, oystehr);
-
-  // Both fetched up front, so a failure here happens before the single-shot AdvaPACS report POST.
+  // Validate the ICD-10 codes up front so we fail fast before touching AdvaPACS.
+  // The order and author are fetched up front too, so a failure happens before the single-shot AdvaPACS POST.
   console.group('Fetching service request from Oystehr');
-  const [serviceRequest, author] = await Promise.all([
+  const [diagnosesResult, serviceRequestResult, authorResult, existingReportsResult] = await Promise.allSettled([
+    validateICD10Codes(diagnosisCodes, oystehr),
     oystehr.fhir.get<ServiceRequest>({ resourceType: 'ServiceRequest', id: serviceRequestId }),
     resolveCallerPractitionerRef(validatedInput.callerAccessToken, secrets, oystehr),
+    searchExistingReports(serviceRequestId, oystehr),
   ]);
+  const diagnoses = settledValueOrThrow(diagnosesResult);
+  const serviceRequest = settledValueOrThrow(serviceRequestResult);
+  const author = settledValueOrThrow(authorResult);
   console.groupEnd();
   console.debug('Service request fetched successfully');
 
   console.group('Validating the order accepts a preliminary report');
-  await validateOrderAcceptsPreliminaryReport(serviceRequest, oystehr);
+  validateOrderAcceptsPreliminaryReport(serviceRequest);
+  validateNoReportSavedYet(settledValueOrThrow(existingReportsResult));
   console.groupEnd();
 
   // Record who performed the study before writing the report; a report failure downstream then leaves the
@@ -94,23 +105,27 @@ async function performEffect(
   // diagnosis after it and that patch failed, the order would be stranded without a diagnosis and
   // could never be retried. Writing it first makes a failed run safe to re-run: the patch is
   // idempotent (replace) and dedupes on retry, and the report creation still runs afterwards.
-  console.group('Updating service request diagnosis in Oystehr');
-  const reasonCode: CodeableConcept[] = diagnoses.map((diagnosis) => ({ coding: [diagnosis] }));
-  const hasExistingReasonCode = Array.isArray(serviceRequest.reasonCode) && serviceRequest.reasonCode.length > 0;
-  const reasonCodeOperation: Operation = hasExistingReasonCode
-    ? { op: 'replace', path: '/reasonCode', value: reasonCode }
-    : { op: 'add', path: '/reasonCode', value: reasonCode };
-  await oystehr.fhir.patch({
-    resourceType: 'ServiceRequest',
-    id: serviceRequestId,
-    operations: [reasonCodeOperation],
-  });
-  console.groupEnd();
-  console.debug('Service request diagnosis updated successfully');
-
-  // Fetch the corresponding service request from AdvaPACS using the accession number
+  const reasonCodeOperation = diagnosisCodes
+    ? buildReasonCodeOperation(
+        diagnoses.map((diagnosis) => ({ coding: [diagnosis] })),
+        Array.isArray(serviceRequest.reasonCode) && serviceRequest.reasonCode.length > 0
+      )
+    : undefined;
   console.group('Fetching service request from AdvaPACS');
-  const advaPacsServiceRequest = await fetchServiceRequestFromAdvaPACS(accessionNumber, secrets);
+  const [reasonCodePatchResult, advaPacsServiceRequestResult] = await Promise.allSettled([
+    reasonCodeOperation
+      ? oystehr.fhir.patch({
+          resourceType: 'ServiceRequest',
+          id: serviceRequestId,
+          operations: [reasonCodeOperation],
+        })
+      : undefined,
+    // Fetch the corresponding service request from AdvaPACS using the accession number
+    fetchServiceRequestFromAdvaPACS(accessionNumber, secrets),
+  ]);
+  settledValueOrThrow(reasonCodePatchResult);
+  if (reasonCodeOperation) console.debug('Service request diagnosis updated successfully');
+  const advaPacsServiceRequest = settledValueOrThrow(advaPacsServiceRequestResult);
   console.groupEnd();
   console.debug('AdvaPACS service request fetched successfully');
 
@@ -131,17 +146,54 @@ async function performEffect(
   console.groupEnd();
   console.debug('DiagnosticReport created successfully in Oystehr');
 
+  if (markAsFinal) {
+    console.group('Marking the preliminary report as final');
+    try {
+      await finalizeRadiologyReport(serviceRequestId, preliminaryReport, author, oystehr);
+    } catch (error) {
+      console.error('Failed to mark the preliminary report as final', error);
+      throw RADIOLOGY_ERROR(
+        'The preliminary read was saved but could not be marked as final. Please save it as the final read again.'
+      );
+    } finally {
+      console.groupEnd();
+    }
+  }
+
   return {};
 }
+
+const searchExistingReports = async (serviceRequestId: string, oystehr: Oystehr): Promise<DiagnosticReport4B[]> =>
+  (
+    await oystehr.fhir.search<DiagnosticReport4B>({
+      resourceType: 'DiagnosticReport',
+      params: [{ name: 'based-on', value: `ServiceRequest/${serviceRequestId}` }],
+    })
+  )
+    .unbundle()
+    .filter((report) => report.status !== 'entered-in-error');
+
+/**
+ * The patch that makes the order's `reasonCode` match the diagnoses saved with the read: `add`/`replace` for a
+ * non-empty list, `remove` to clear existing ones (FHIR forbids an empty array), nothing when both are empty.
+ */
+export const buildReasonCodeOperation = (
+  reasonCode: CodeableConcept[],
+  hasExistingReasonCode: boolean
+): Operation | undefined => {
+  if (reasonCode.length === 0) {
+    return hasExistingReasonCode ? { op: 'remove', path: '/reasonCode' } : undefined;
+  }
+  return hasExistingReasonCode
+    ? { op: 'replace', path: '/reasonCode', value: reasonCode }
+    : { op: 'add', path: '/reasonCode', value: reasonCode };
+};
 
 /**
  * In-house, performed, not yet reported — checked here because the performer patch below runs before AdvaPACS
  * gets a chance to reject a duplicate report, and would rewrite an already-locked `performer`.
  */
-const validateOrderAcceptsPreliminaryReport = async (
-  serviceRequest: ServiceRequest,
-  oystehr: Oystehr
-): Promise<void> => {
+const validateOrderAcceptsPreliminaryReport = (serviceRequest: ServiceRequest): void => {
   const isExternal = !!getExtension(serviceRequest, FHIR_EXTENSION.ServiceRequest.externalRadiologyOrder.url)
     ?.valueBoolean;
   if (isExternal) {
@@ -152,15 +204,9 @@ const validateOrderAcceptsPreliminaryReport = async (
   if (serviceRequest.status !== 'completed') {
     throw RADIOLOGY_ERROR('This study has not been performed yet, a preliminary report cannot be saved.');
   }
+};
 
-  const existingReports = (
-    await oystehr.fhir.search<DiagnosticReport4B>({
-      resourceType: 'DiagnosticReport',
-      params: [{ name: 'based-on', value: `ServiceRequest/${serviceRequest.id}` }],
-    })
-  )
-    .unbundle()
-    .filter((report) => report.status !== 'entered-in-error');
+const validateNoReportSavedYet = (existingReports: DiagnosticReport4B[]): void => {
   if (existingReports.length > 0) {
     throw RADIOLOGY_ERROR('This report has already been saved, please refresh the page.');
   }

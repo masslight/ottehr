@@ -107,14 +107,13 @@ import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { Secrets } from 'utils/lib/secrets';
 import { EmCodeOption } from 'utils/lib/types/api/config/em-codes';
 import { PaymentRefundDTO } from 'utils/lib/types/api/patient-payment-types';
-import { TIMEZONES } from 'utils/lib/types/constants';
 import { OrderedCoveragesWithSubscribers } from 'utils/lib/types/data/account';
 import {
   INVALID_INPUT_ERROR,
   MISSING_PATIENT_COVERAGE_INFO_ERROR,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
-import { getTimezone } from 'utils/lib/utils/scheduleUtils';
+import { getLocalDateOfService } from 'utils/lib/utils/scheduleUtils';
 import { getAccountAndCoverageResourcesForPatient } from '../ehr/shared/harvest';
 import { chartDataResourceHasMetaTagByCode } from './chart-data';
 import { assertDefined } from './helpers';
@@ -1283,11 +1282,6 @@ function convertCoverageRelationshipToCandidRelationship(relationship: string): 
   }
 }
 
-function getLocalDateOfService(appointmentStart: string, location: Location | undefined): string {
-  const timezone = location ? getTimezone(location) : TIMEZONES[0];
-  return DateTime.fromISO(appointmentStart).setZone(timezone).toISODate()!;
-}
-
 const fetchFHIRPatientAndAppointmentFromEncounter = async (
   encounterId: string,
   oystehr: Oystehr
@@ -1732,7 +1726,7 @@ export function buildDrugIdentification(
   if (!ndc) return undefined;
 
   const dosage = getDosageFromMA(ma);
-  const doseValue = dosage?.dose ?? ma.dosage?.dose?.value;
+  const doseValue = dosage?.units === 'mcg' ? dosage.dose / 1000 : dosage?.dose ?? ma.dosage?.dose?.value;
   return {
     serviceIdQualifier: ServiceIdQualifier.Ndc542Format,
     nationalDrugCode: ndc,
@@ -1768,6 +1762,7 @@ export function getBillableUnitsForProcedure(
 export function mapMedicationUnitToCandid(unit: MedicationUnitOptions): MeasurementUnitCode {
   switch (unit) {
     case 'mg':
+    case 'mcg':
       return MeasurementUnitCode.Milligram;
     case 'ml':
       return MeasurementUnitCode.Milliliters;

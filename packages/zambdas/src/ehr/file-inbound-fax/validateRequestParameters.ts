@@ -1,5 +1,6 @@
 import { Secrets } from 'utils/lib/secrets';
-import { MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { INVALID_INPUT_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { isValidUUID } from 'utils/lib/validation/helper';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse } from '../../shared/validation';
 
@@ -14,7 +15,14 @@ export interface FileInboundFaxInput {
   // as `folderId` when the patient has no per-patient List for the folder yet; this is the
   // explicit form of the same information (see resolvePatientDocumentFolder).
   internalName?: string;
+  // Visit the filed document is attached to.
+  encounterId?: string;
+  // When present, a task to review the filed fax is created and assigned to this person.
+  reviewTaskAssignee?: { id: string; name: string };
+  referralId?: string;
 }
+
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 export function validateRequestParameters(input: ZambdaInput): FileInboundFaxInput {
   if (!input.body) {
@@ -32,6 +40,17 @@ export function validateRequestParameters(input: ZambdaInput): FileInboundFaxInp
   if (missing.length > 0) {
     throw MISSING_REQUIRED_PARAMETERS(missing);
   }
+  if (body.referralId !== undefined && (typeof body.referralId !== 'string' || !isValidUUID(body.referralId))) {
+    throw INVALID_INPUT_ERROR('referralId must be a UUID');
+  }
+
+  if (body.encounterId != null && !isNonEmptyString(body.encounterId)) {
+    throw INVALID_INPUT_ERROR('encounterId must be a non-empty string');
+  }
+  const assignee = body.reviewTaskAssignee;
+  if (assignee != null && !(isNonEmptyString(assignee.id) && isNonEmptyString(assignee.name))) {
+    throw INVALID_INPUT_ERROR('reviewTaskAssignee must have a non-empty id and name');
+  }
 
   // SECURITY: any client-supplied `pdfUrl` is intentionally ignored (accepted for backward
   // compatibility, never used). The authoritative pdf url is read from the verified inbound-fax
@@ -45,5 +64,8 @@ export function validateRequestParameters(input: ZambdaInput): FileInboundFaxInp
     folderId: body.folderId,
     documentName: body.documentName,
     internalName: typeof body.internalName === 'string' && body.internalName ? body.internalName : undefined,
+    encounterId: body.encounterId ?? undefined,
+    reviewTaskAssignee: assignee ? { id: assignee.id, name: assignee.name } : undefined,
+    referralId: body.referralId,
   };
 }

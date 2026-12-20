@@ -1,8 +1,10 @@
+import { captureException } from '@sentry/react';
 import { useMutation, UseMutationResult } from '@tanstack/react-query';
-import { Operation } from 'fast-json-patch';
 import { Patient } from 'fhir/r4b';
+import { EditablePatientField, getEditPatientInformationOperations } from 'src/helpers/editPatientInformation';
 import { useApiClients } from 'src/hooks/useAppClients';
-import { addOrReplaceOperation } from 'utils/lib/helpers/operations';
+import useEvolveUser from 'src/hooks/useEvolveUser';
+import { patchFromFreshRead } from 'utils/lib/fhir/resourcePatch';
 import { InitTelemedSessionRequestParams } from 'utils/lib/types/api/init-telemed-session/init-telemed-session.types';
 import { SignAppointmentInput } from 'utils/lib/types/api/sign-appointment/sign-appointment.types';
 import { PromiseReturnType } from 'utils/lib/types/common';
@@ -56,37 +58,32 @@ export const useSignAppointmentMutation = () =>
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export const useEditPatientInformationMutation = () => {
   const { oystehr } = useApiClients();
+  const user = useEvolveUser();
   return useMutation({
-    mutationFn: ({
-      originalPatientData,
+    mutationFn: async ({
       updatedPatientData,
       fieldsToUpdate,
     }: {
-      originalPatientData: Patient;
       updatedPatientData: Patient;
-      fieldsToUpdate?: ('name' | 'birthDate' | 'gender' | 'address' | 'telecom' | 'contact')[];
+      fieldsToUpdate?: EditablePatientField[];
     }) => {
       if (!oystehr) {
         throw new Error('Oystehr not found');
       }
-
-      if (!fieldsToUpdate || fieldsToUpdate.length === 0) {
-        fieldsToUpdate = ['name', 'birthDate', 'address', 'telecom', 'contact'];
+      if (!user) {
+        throw new Error('User not found');
       }
-      const fieldsSet = [...new Set(fieldsToUpdate)];
-
-      const patchOperations: Operation[] = fieldsSet.map((field) =>
-        addOrReplaceOperation(originalPatientData[field], `/${field}`, updatedPatientData[field])
+      const id = updatedPatientData.id;
+      if (!id) {
+        throw new Error('Patient id not provided');
+      }
+      return patchFromFreshRead<Patient>(oystehr, 'Patient', id, (currentPatient) =>
+        getEditPatientInformationOperations({ currentPatient, updatedPatientData, fieldsToUpdate, user })
       );
-
-      return oystehr.fhir.patch<Patient>({
-        resourceType: 'Patient',
-        id: updatedPatientData.id ?? '',
-        operations: patchOperations,
-      });
     },
     onError: (err) => {
       console.error('Error during editing patient information: ', err);
+      captureException(err);
     },
   });
 };

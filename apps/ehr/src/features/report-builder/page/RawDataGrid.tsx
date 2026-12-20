@@ -1,17 +1,7 @@
 import { Paper } from '@mui/material';
-import {
-  DataGridPro,
-  GridColDef,
-  GridColumnVisibilityModel,
-  GridToolbarColumnsButton,
-  GridToolbarContainer,
-  GridToolbarDensitySelector,
-  GridToolbarExport,
-  GridToolbarFilterButton,
-  GridValueFormatterParams,
-  GridValueGetterParams,
-} from '@mui/x-data-grid-pro';
 import React, { useEffect, useMemo, useState } from 'react';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableColumnVisibilityModel } from 'ui-components/lib/components/data-table/types';
 import { AdHocRow, LlmDatasetSchema } from 'utils/lib/types/adhoc/datasets/llm-schema';
 import { exactNumberText } from '../runtime/components/format';
 
@@ -34,7 +24,7 @@ export function rawCellText(value: unknown): string {
   return String(value);
 }
 
-const formatNumber = ({ value }: GridValueFormatterParams<number | null | undefined>): string => exactNumberText(value);
+const formatNumber = (value: number | null | undefined): string => exactNumberText(value);
 
 export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProps): React.ReactElement {
   const { columns, gridRows, extraFields } = useMemo(() => {
@@ -52,7 +42,7 @@ export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProp
       rows.some((r) => typeof r[field] === 'number') &&
       rows.every((r) => r[field] == null || typeof r[field] === 'number');
 
-    const toColumn = (field: string): GridColDef => {
+    const toColumn = (field: string): DataTableColumn => {
       const numeric = isNumeric(field);
       return {
         field,
@@ -63,7 +53,7 @@ export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProp
         type: numeric ? 'number' : 'string',
         ...(numeric
           ? { valueFormatter: formatNumber }
-          : { valueGetter: (params: GridValueGetterParams) => rawCellText(params.row[field]) }),
+          : { valueGetter: (_value: unknown, row: Record<string, unknown>) => rawCellText(row[field]) }),
       };
     };
 
@@ -73,7 +63,7 @@ export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProp
     return { columns, gridRows, extraFields };
   }, [rows, schema]);
 
-  const [columnVisibilityModel, setColumnVisibilityModel] = useState<GridColumnVisibilityModel>({});
+  const [columnVisibilityModel, setColumnVisibilityModel] = useState<DataTableColumnVisibilityModel>({});
   useEffect(() => {
     setColumnVisibilityModel((current) => {
       const missing = extraFields.filter((f) => !(f in current));
@@ -82,41 +72,26 @@ export function RawDataGrid({ rows, schema, loading, fileName }: RawDataGridProp
     });
   }, [extraFields]);
 
-  const Toolbar = useMemo(
-    () =>
-      function RawDataToolbar(): React.ReactElement {
-        return (
-          <GridToolbarContainer>
-            <GridToolbarColumnsButton />
-            <GridToolbarFilterButton />
-            <GridToolbarDensitySelector />
-            <GridToolbarExport
-              csvOptions={{ fileName, utf8WithBom: true, allColumns: true }}
-              printOptions={{ disableToolbarButton: true }}
-            />
-          </GridToolbarContainer>
-        );
-      },
-    [fileName]
-  );
-
   return (
     <Paper variant="outlined" sx={{ mb: 3, width: '100%' }}>
-      <DataGridPro
+      <DataTable
+        columnMenu
         aria-label={`${schema.label} raw data`}
-        density="compact"
         loading={loading}
         getRowId={(r) => r[ROW_ID_KEY] as number}
         columns={columns}
         rows={gridRows}
         columnVisibilityModel={columnVisibilityModel}
         onColumnVisibilityModelChange={setColumnVisibilityModel}
-        initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-        pagination
+        initialState={{ density: 'compact', pagination: { paginationModel: { pageSize: 25 } } }}
         pageSizeOptions={[25, 50, 100]}
-        slots={{ toolbar: Toolbar }}
-        disableRowSelectionOnClick
-        sx={{ height: 600, '& .MuiDataGrid-columnHeaderTitle': { fontWeight: 600 } }}
+        toolbar={{
+          columns: true,
+          filters: true,
+          density: true,
+          csvExport: { fileName, utf8WithBom: true, allColumns: true },
+        }}
+        sx={{ height: 600, '& .DataTable-columnHeaderTitle': { fontWeight: 600 } }}
       />
     </Paper>
   );

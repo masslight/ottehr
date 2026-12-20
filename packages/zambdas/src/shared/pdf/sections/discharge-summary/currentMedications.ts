@@ -9,9 +9,7 @@ export const createMedicationsSectionForDischargeSummary = <
     dataSelector: (data) => data.medications,
     shouldRender: (sectionData) => !!sectionData.medications?.length || !!sectionData.medicationsNotes?.length,
     render: (client, data, styles) => {
-      const medications = data.medications?.join('; ');
-      const notes = data.medicationsNotes?.length ? '; ' + data.medicationsNotes.join('; ') : '';
-      const fullLine = medications + notes;
+      const fullLine = [...(data.medications ?? []), ...(data.medicationsNotes ?? [])].join('; ');
       client.drawText(fullLine, styles.textStyles.regular);
 
       client.drawSeparatedLine(styles.lineStyles.separator);

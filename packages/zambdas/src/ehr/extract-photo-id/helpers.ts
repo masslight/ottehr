@@ -9,6 +9,7 @@ import {
 import { invokeChatbotVertexAI } from '../../shared/ai';
 import {
   assertBooleanClassifier,
+  assertNonEmptyImage,
   buildExtractionExtension as buildGenericExtractionExtension,
   buildExtractionPatchOperation as buildGenericExtractionPatchOperation,
   extractFieldsWithAllNullFold,
@@ -148,11 +149,14 @@ export async function extractPhotoIdFieldsFromImage(
     return { isPhotoId: false, fields: null, unsupportedContentType: true };
   }
 
+  assertNonEmptyImage(bytes);
   const rawModelResponse = await invokeChatbotVertexAI(
     [{ text: EXTRACTION_PROMPT }, { inlineData: { mimeType, data: bytes.toString('base64') } }],
     secrets,
     'extract-photo-id',
-    photoIdResponseSchema
+    photoIdResponseSchema,
+    undefined,
+    { retryMode: 'sequential' }
   );
   const parsed = parseModelResponse(rawModelResponse);
   return { ...parsed, unsupportedContentType: false };

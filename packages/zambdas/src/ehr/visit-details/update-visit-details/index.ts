@@ -16,12 +16,18 @@ import {
   applyVisitOccupationalMedicineEmployerToEncounterExtensions,
   isScheduledFollowupEncounter,
 } from 'utils/lib/fhir/encounter';
-import { cleanUpStaffHistoryTag, getCoding, getCriticalUpdateTagOp } from 'utils/lib/fhir/helpers';
+import {
+  cleanUpStaffHistoryTag,
+  getCoding,
+  getCriticalUpdateTagOp,
+  getStaffCriticalUpdateBy,
+} from 'utils/lib/fhir/helpers';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { resolveServiceCategory } from 'utils/lib/fhir/serviceCategoryResolution';
 import { extractNioIdFromReferenceUrl } from 'utils/lib/helpers/helpers';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isEmployerOrganization } from '../../../rcm/employers/helpers';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -76,7 +82,7 @@ export const performEffect = async (input: EffectInput, oystehr: Oystehr): Promi
       },
     ];
 
-    const updateTag = getCriticalUpdateTagOp(patient, `Staff ${user?.email ? user.email : `(${user?.id})`}`);
+    const updateTag = getCriticalUpdateTagOp(patient, getStaffCriticalUpdateBy(user));
     patientPatchOps.push(updateTag);
 
     const removeStaffUpdateTagOp = cleanUpStaffHistoryTag(patient, 'dob');
@@ -128,7 +134,7 @@ export const performEffect = async (input: EffectInput, oystehr: Oystehr): Promi
       });
     }
 
-    const updateTag = getCriticalUpdateTagOp(patient, `Staff ${user?.email ? user.email : `(${user?.id})`}`);
+    const updateTag = getCriticalUpdateTagOp(patient, getStaffCriticalUpdateBy(user));
     patientPatchOps.push(updateTag);
 
     const storedSuffix = patient?.name?.[0]?.suffix?.[0];
@@ -357,20 +363,22 @@ export const performEffect = async (input: EffectInput, oystehr: Oystehr): Promi
 
 const complexValidation = async (input: UpdateVisitDetailsValidatedInput, oystehr: Oystehr): Promise<EffectInput> => {
   const { appointmentId, userToken } = input;
-  const user = await userMe(userToken, input.secrets);
-  if (!user) {
-    throw new Error('user unexpectedly not found');
-  }
-  const patientAndThings = (
-    await oystehr.fhir.search<Appointment | Patient | Encounter>({
+  const [userResult, patientAndThingsResult] = await Promise.allSettled([
+    userMe(userToken, input.secrets),
+    oystehr.fhir.search<Appointment | Patient | Encounter>({
       resourceType: 'Appointment',
       params: [
         { name: '_id', value: appointmentId },
         { name: '_include', value: 'Appointment:patient' },
         { name: '_revinclude', value: 'Encounter:appointment' },
       ],
-    })
-  ).unbundle();
+    }),
+  ]);
+  const user = settledValueOrThrow(userResult);
+  if (!user) {
+    throw new Error('user unexpectedly not found');
+  }
+  const patientAndThings = settledValueOrThrow(patientAndThingsResult).unbundle();
   const appointment = patientAndThings.find((entry) => entry.resourceType === 'Appointment') as Appointment;
   const patientResource = patientAndThings.find((entry) => entry.resourceType === 'Patient') as Patient;
   const encounterResource = patientAndThings.find((entry) => entry.resourceType === 'Encounter') as Encounter;

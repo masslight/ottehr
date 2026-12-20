@@ -5,6 +5,7 @@ import { chunkThings } from 'utils/lib/fhir/chat';
 import { getFirstName, getFullestAvailableName, getLastName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { Secrets } from 'utils/lib/secrets';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 
 /**
  * Resolve the calling user's Practitioner id.
@@ -37,7 +38,11 @@ export async function resolveCallerPractitionerRef(
   secrets: Secrets | null,
   oystehr: Oystehr
 ): Promise<Reference> {
-  const user = await userMe(token, secrets);
+  return userPractitionerRef(await userMe(token, secrets), oystehr);
+}
+
+/** Same as resolveCallerPractitionerRef, for a user the caller has already resolved (e.g. by requireUserWithRole). */
+export async function userPractitionerRef(user: User, oystehr: Oystehr): Promise<Reference> {
   const practitionerId = getIdFromReference(user.profile, 'Practitioner');
   if (!practitionerId) throw new Error("Can't receive practitioner resource id attached to current user");
 
@@ -51,11 +56,24 @@ export async function resolveCallerPractitionerRef(
  * Display is first + last name only — no credentials.
  */
 export async function practitionerRefForUser(user: User, oystehr: Oystehr): Promise<Reference> {
+  return practitionerRefNamedForUser(user, oystehr, practitionerFirstLastName);
+}
+
+/** Same as practitionerRefForUser, named the way resolveCallerPractitionerRef names them (credentials included). */
+export async function fullestPractitionerRefForUser(user: User, oystehr: Oystehr): Promise<Reference> {
+  return practitionerRefNamedForUser(user, oystehr, getFullestAvailableName);
+}
+
+async function practitionerRefNamedForUser(
+  user: User,
+  oystehr: Oystehr,
+  nameOf: (practitioner: Practitioner) => string | undefined
+): Promise<Reference> {
   const practitionerId = getIdFromReference(user.profile, 'Practitioner');
   if (!practitionerId) return { reference: user.profile, display: user.name };
   try {
     const practitioner = await oystehr.fhir.get<Practitioner>({ resourceType: 'Practitioner', id: practitionerId });
-    return { reference: user.profile, display: practitionerFirstLastName(practitioner) || user.name };
+    return { reference: user.profile, display: nameOf(practitioner) || user.name };
   } catch (error) {
     console.error('Failed to resolve practitioner name for user', user.id, error);
     return { reference: user.profile, display: user.name };
@@ -68,6 +86,7 @@ export function practitionerFirstLastName(practitioner: Practitioner): string {
 }
 
 const PRACTITIONER_NAMES_BATCH_SIZE = 100;
+const PRACTITIONER_NAMES_CONCURRENCY = 5;
 
 // First + last names by Practitioner id, batched into id searches; ids without a named record are left out.
 export async function fetchPractitionerFirstLastNames(
@@ -75,16 +94,21 @@ export async function fetchPractitionerFirstLastNames(
   practitionerIds: string[]
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  for (const batch of chunkThings([...new Set(practitionerIds)], PRACTITIONER_NAMES_BATCH_SIZE)) {
-    const practitioners = (
-      await oystehr.fhir.search<Practitioner>({
-        resourceType: 'Practitioner',
-        params: [
-          { name: '_id', value: batch.join(',') },
-          { name: '_count', value: String(batch.length) },
-        ],
-      })
-    ).unbundle();
+  const batchResults = await mapWithConcurrency(
+    chunkThings([...new Set(practitionerIds)], PRACTITIONER_NAMES_BATCH_SIZE),
+    PRACTITIONER_NAMES_CONCURRENCY,
+    async (batch) =>
+      (
+        await oystehr.fhir.search<Practitioner>({
+          resourceType: 'Practitioner',
+          params: [
+            { name: '_id', value: batch.join(',') },
+            { name: '_count', value: String(batch.length) },
+          ],
+        })
+      ).unbundle()
+  );
+  for (const practitioners of batchResults) {
     for (const practitioner of practitioners) {
       const name = practitionerFirstLastName(practitioner);
       if (practitioner.id && name) names.set(practitioner.id, name);

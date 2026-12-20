@@ -1,13 +1,13 @@
 import { Add as AddIcon, ArrowBack as ArrowBackIcon, Search as SearchIcon } from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, IconButton, InputAdornment, TextField, Typography } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { ServiceFacilityItem } from 'utils/lib/types/data/billing/billing.types';
 import { deleteBillingServiceFacility, searchBillingServiceFacilities } from '../api/api';
 import { AddServiceFacilityDialog } from '../components/AddServiceFacilityDialog';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ServiceFacilityDetailSection } from '../components/ServiceFacilityDetailSection';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
@@ -26,7 +26,7 @@ function toRow(facility: ServiceFacilityItem): FacilityRow {
   };
 }
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'name',
     headerName: 'Name',
@@ -64,13 +64,13 @@ export function ServiceFacilitiesList(): ReactElement {
   const [totalRows, setTotalRows] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [searchName, setSearchName] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const { debounce } = useDebounce();
 
   const fetchFacilities = useCallback(
-    async (pagination: GridPaginationModel, name?: string): Promise<void> => {
+    async (pagination: DataTablePaginationModel, name?: string): Promise<void> => {
       if (!oystehrZambda) return;
       setLoading(true);
       setError(null);
@@ -112,7 +112,7 @@ export function ServiceFacilitiesList(): ReactElement {
     }, 'search');
   };
 
-  const handlePaginationChange = (model: GridPaginationModel): void => {
+  const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
     void fetchFacilities(model, searchName || undefined);
   };
@@ -151,7 +151,7 @@ export function ServiceFacilitiesList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={facilities}
         columns={columns}
         loading={loading}
@@ -161,12 +161,7 @@ export function ServiceFacilitiesList(): ReactElement {
         onPaginationModelChange={handlePaginationChange}
         pageSizeOptions={[25, 50, 100]}
         onRowClick={(params) => navigate(`/service-facilities/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
-        slots={dataGridSlots()}
-        pagination={true}
         sx={{
-          ...dataGridSx,
           height: 'calc(100vh - 310px)',
         }}
       />

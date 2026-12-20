@@ -21,9 +21,9 @@ locals {
     BILLING_APP_NAME              = local.BILLING_APP_NAME.value
     OYSTEHR_APPLICATION_CLIENT_ID = oystehr_application.OTTEHR_BILLING.client_id
     OYSTEHR_CONNECTION_NAME       = oystehr_application.OTTEHR_BILLING.connection_name == null ? "" : oystehr_application.OTTEHR_BILLING.connection_name
-    MUI_X_LICENSE_KEY             = local.MUI_X_LICENSE_KEY.value
     PROJECT_API_ZAMBDA_URL        = var.is_local ? "http://localhost:3000/local" : "https://project-api.zapehr.com/v1"
     EHR_APP_URL                   = var.ehr_app_url
+    STRIPE_PUBLIC_KEY             = var.stripe_public_key
   }
 }
 

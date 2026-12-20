@@ -10,14 +10,14 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { formatTaxId } from 'utils/lib/utils/convert';
 import { deleteBillingProvider, searchBillingProviders } from '../api/api';
 import { AddProviderDialog } from '../components/AddProviderDialog';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { ProviderDetailSection } from '../components/ProviderDetailSection';
 import { useApiClients } from '../hooks/useAppClients';
 import { useDebounce } from '../hooks/useDebounce';
@@ -32,7 +32,7 @@ interface ProviderRow {
   isWorkingCopy: boolean;
 }
 
-const columns: GridColDef[] = [
+const columns: DataTableColumn[] = [
   {
     field: 'name',
     headerName: 'Name',
@@ -65,13 +65,13 @@ export function BillingProvidersList(): ReactElement {
   const [totalRows, setTotalRows] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [paginationModel, setPaginationModel] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [searchName, setSearchName] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const { debounce } = useDebounce();
 
   const fetchProviders = useCallback(
-    async (pagination: GridPaginationModel, name?: string): Promise<void> => {
+    async (pagination: DataTablePaginationModel, name?: string): Promise<void> => {
       if (!oystehrZambda) return;
       setLoading(true);
       setError(null);
@@ -108,7 +108,7 @@ export function BillingProvidersList(): ReactElement {
     }, 'search');
   };
 
-  const handlePaginationChange = (model: GridPaginationModel): void => {
+  const handlePaginationChange = (model: DataTablePaginationModel): void => {
     setPaginationModel(model);
     void fetchProviders(model, searchName || undefined);
   };
@@ -146,7 +146,7 @@ export function BillingProvidersList(): ReactElement {
         </Alert>
       )}
 
-      <DataGridPro
+      <BillingDataTable
         rows={providers}
         columns={columns}
         loading={loading}
@@ -156,11 +156,7 @@ export function BillingProvidersList(): ReactElement {
         onPaginationModelChange={handlePaginationChange}
         pageSizeOptions={[25, 50, 100]}
         onRowClick={(params) => navigate(`/billing-providers/${params.id}`)}
-        disableRowSelectionOnClick
-        disableColumnMenu
-        slots={dataGridSlots()}
-        pagination={true}
-        sx={{ ...dataGridSx, height: 'calc(100vh - 310px)' }}
+        sx={{ height: 'calc(100vh - 310px)' }}
       />
 
       <AddProviderDialog

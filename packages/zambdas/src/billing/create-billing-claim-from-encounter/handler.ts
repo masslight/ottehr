@@ -17,6 +17,8 @@ import {
   Coding,
   Condition,
   Coverage,
+  CoverageEligibilityRequest,
+  CoverageEligibilityResponse,
   Encounter,
   Extension,
   Identifier,
@@ -44,7 +46,7 @@ import {
 } from 'utils/lib/fhir/billing';
 import { FHIR_IDENTIFIER_NPI, SERVICE_CATEGORY_SYSTEM } from 'utils/lib/fhir/constants';
 import { getPaymentVariantFromEncounter, PaymentVariant } from 'utils/lib/fhir/encounter';
-import { codeableConcept, getCoding } from 'utils/lib/fhir/helpers';
+import { codeableConcept, getCoding, getExtensionValue } from 'utils/lib/fhir/helpers';
 import {
   getDosageFromMA,
   getMedicationCptEntryFromMA,
@@ -96,6 +98,7 @@ import {
   withArStageInitialization,
 } from 'utils/lib/types/data/billing/claim-status';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -112,6 +115,7 @@ import {
   buildClaimItemDrugDetail,
   ClaimLineDrug,
   copyBillingPatient,
+  copyEligibilityResources,
   copySourceRef,
   createBillingClient,
   CURRENT_STATUS_TAG_SYSTEM,
@@ -125,6 +129,7 @@ import {
   getNonInsurancePayerReference,
   isEmployerBilledVisit,
   kickOffRulesEngine,
+  PatientEligibility,
   payerDisplay,
   prepareCopy,
   prepareWorkingCopy,
@@ -135,6 +140,7 @@ import {
   searchPatientsByClinicalIds,
   selectClaimCoverages,
   SOURCE_IDENTIFIER_SYSTEM,
+  uuidOrUrnReference,
 } from '../shared';
 
 type CreateClaimFromEncounterParams = ValidatedZambdaInput<typeof CreateBillingClaimFromEncounterInputSchema>;
@@ -158,6 +164,7 @@ interface ClinicalResources {
   payors: Organization[];
   diagnoses: Array<Condition>;
   procedures: Array<Procedure>;
+  eligibility?: PatientEligibility;
   /** In-house medication administrations the procedures are part of (Procedure.partOf). */
   medicationAdministrations?: MedicationAdministration[];
   accident?: AccidentDTO;
@@ -171,6 +178,7 @@ interface BillingResources {
   accounts: Account[];
   coverages: Coverage[];
   subscribers: RelatedPerson[];
+  eligibility?: PatientEligibility;
   practitioners: Practitioner[];
   renderingProvider?: Practitioner;
   serviceFacility?: Location;
@@ -217,12 +225,15 @@ export async function handler(input: ZambdaInput): Promise<APIGatewayProxyResult
 export async function createClaimFromEncounter(params: CreateClaimFromEncounterParams): Promise<{ claimId: string }> {
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const billingOystehr = createBillingClient(m2mToken, params.secrets);
+  // eslint-disable-next-line ottehr/billing-fhir-client-only -- the claim is built from the clinical encounter and its resources
   const clinicalOystehr = createClinicalOystehrClient(m2mToken, params.secrets);
 
   const cvo = await complexValidation(clinicalOystehr, billingOystehr, params);
   const agent = await resolveClaimActor('system', billingOystehr, undefined, params.secrets);
 
+  const writeStart = Date.now();
   const { claimId, claim } = await performEffect(billingOystehr, cvo, agent);
+  console.log(`create claim from encounter: write took ${Date.now() - writeStart}ms`);
   const engine = determineRulesEngineForClaim(claim);
   if (engine) await kickOffRulesEngine(billingOystehr, engine, claimId, agent.who, params.secrets);
   return { claimId };
@@ -474,6 +485,57 @@ export async function performEffect(
     order.push('billing-service');
   }
 
+  // Create billing app copies of existing eligibility checks
+  let requestCopy: CoverageEligibilityRequest | undefined;
+  let responseCopy: CoverageEligibilityResponse | undefined;
+  if (clinicalResources.eligibility) {
+    // No existing eligibility checks
+    if (!billingResources.eligibility) {
+      const { request, response } = copyEligibilityResources({
+        eligibility: clinicalResources.eligibility,
+        patient: mainPatient,
+        provider: claimBillingProvider,
+        billingCoverages: mainPatientCoverages,
+      });
+      requestCopy = request;
+      responseCopy = response;
+    } else if (
+      // Latest eligibility check in clinical is not the same as billing
+      getExtensionValue(billingResources.eligibility?.request, SOURCE_IDENTIFIER_SYSTEM, 'valueReference')
+        ?.reference !== `CoverageEligibilityRequest/${clinicalResources.eligibility?.request.id}` &&
+      // Latest eligibility check in clinical is newer than billing
+      billingResources.eligibility?.request.created &&
+      new Date(clinicalResources.eligibility?.request.created).valueOf() >
+        new Date(billingResources.eligibility.request.created).valueOf()
+    ) {
+      const { request, response } = copyEligibilityResources({
+        eligibility: clinicalResources.eligibility,
+        patient: mainPatient,
+        provider: claimBillingProvider,
+        billingCoverages: mainPatientCoverages,
+      });
+      requestCopy = request;
+      responseCopy = response;
+    }
+  }
+  if (requestCopy && responseCopy) {
+    requests.push(
+      {
+        method: 'POST',
+        url: '/CoverageEligibilityRequest',
+        resource: requestCopy,
+        fullUrl: requestCopy.id,
+      },
+      {
+        method: 'POST',
+        url: '/CoverageEligibilityResponse',
+        resource: responseCopy,
+        fullUrl: responseCopy.id,
+      }
+    );
+    order.push('coverage-eligibility-request', 'coverage-eligibility-response');
+  }
+
   const claim = buildClaim({
     patientId: claimPatient.id,
     encounter: clinicalResources.encounter,
@@ -546,21 +608,10 @@ export async function performEffect(
   return { claimId: createdClaim.id, claim: createdClaim };
 }
 
-function uuidOrUrnReference(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): Reference {
-  return { reference: uuidOrUrnReferenceString(resourceType, uuidOrUrn) };
-}
-
 // Claim.insurance reference to a coverage copy, carrying the payer's name as the display so history
 // records read as e.g. "Aetna (60054)" instead of a urn/id reference.
 function coverageDisplayReference(coverage: Coverage): Reference {
   return { ...uuidOrUrnReference('Coverage', coverage.id!), display: coverage.payor?.[0]?.display };
-}
-
-function uuidOrUrnReferenceString(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): string {
-  if (uuidOrUrn.startsWith('urn:uuid:')) {
-    return uuidOrUrn;
-  }
-  return `${resourceType}/${uuidOrUrn}`;
 }
 
 function getService(appointment: Appointment): string | undefined {
@@ -966,6 +1017,35 @@ async function getClinicalResources(
 
   const accident = makeAccidentDTOFromFhirResources(resources);
 
+  // This is latest eligibility check only, not per coverage
+  let existingEligibility: PatientEligibility | undefined;
+  const cerSearch = (
+    await oystehr.fhir.search<CoverageEligibilityRequest | CoverageEligibilityResponse>({
+      resourceType: 'CoverageEligibilityRequest',
+      params: [
+        { name: 'patient', value: `Patient/${patient.id}` },
+        {
+          // Include response
+          name: '_revinclude',
+          value: 'CoverageEligibilityResponse:request:CoverageEligibilityRequest',
+        },
+        { name: '_sort', value: '-created' },
+        { name: '_count', value: 1 },
+      ],
+    })
+  ).unbundle();
+  if (cerSearch.length) {
+    const req = cerSearch.find((cer) => cer.resourceType === 'CoverageEligibilityRequest');
+    const resp = cerSearch.find(
+      (cer): cer is CoverageEligibilityResponse =>
+        cer.resourceType === 'CoverageEligibilityResponse' &&
+        cer.request.reference === `CoverageEligibilityRequest/${req?.id}`
+    );
+    if (req && resp) {
+      existingEligibility = { request: req, response: resp };
+    }
+  }
+
   return {
     encounter,
     patient,
@@ -975,6 +1055,7 @@ async function getClinicalResources(
     billingProvider: billingProviders[0],
     accounts,
     coverages,
+    eligibility: existingEligibility,
     payors,
     diagnoses,
     procedures,
@@ -1028,10 +1109,11 @@ async function findExistingBillingResources(
 
   let existingPerson: Person | undefined;
   let existingAccounts: Account[] = [];
+  let existingEligibility: PatientEligibility | undefined;
   if (existingMainPatient) {
     // Find billing cross-Patient Person resource
-    const personSearch = (
-      await billingOystehr.fhir.search<Person | Patient | Account>({
+    const [personSearchPromise, cerSearchPromise] = await Promise.allSettled([
+      billingOystehr.fhir.search<Person | Patient | Account>({
         resourceType: 'Person',
         params: [
           { name: 'link', value: `Patient/${existingMainPatient.id}` },
@@ -1042,8 +1124,23 @@ async function findExistingBillingResources(
             value: 'Account:patient:Patient',
           },
         ],
-      })
-    ).unbundle();
+      }),
+      billingOystehr.fhir.search<CoverageEligibilityRequest | CoverageEligibilityResponse>({
+        resourceType: 'CoverageEligibilityRequest',
+        params: [
+          { name: 'patient', value: `Patient/${existingMainPatient.id}` },
+          {
+            // Include response
+            name: '_revinclude',
+            value: 'CoverageEligibilityResponse:request:CoverageEligibilityRequest',
+          },
+          { name: '_sort', value: '-created' },
+          { name: '_count', value: 1 },
+        ],
+      }),
+    ]);
+    const personSearch = settledValueOrThrow(personSearchPromise).unbundle();
+    const cerSearch = settledValueOrThrow(cerSearchPromise).unbundle();
     const existingPersons = personSearch.filter((r): r is Person => r.resourceType === 'Person');
     if (existingPersons.length > 1) {
       await sendErrors(
@@ -1055,6 +1152,19 @@ async function findExistingBillingResources(
 
     // Account resources that link billing-side Coverages with the main billing Patient
     existingAccounts = personSearch.filter((r): r is Account => r.resourceType === 'Account');
+
+    // CERs
+    if (cerSearch.length) {
+      const req = cerSearch.find((cer) => cer.resourceType === 'CoverageEligibilityRequest');
+      const resp = cerSearch.find(
+        (cer): cer is CoverageEligibilityResponse =>
+          cer.resourceType === 'CoverageEligibilityResponse' &&
+          cer.request.reference === `CoverageEligibilityRequest/${req?.id}`
+      );
+      if (req && resp) {
+        existingEligibility = { request: req, response: resp };
+      }
+    }
   }
 
   // Separately look up coverages and subscribers because FHIR doesn't support Account:coverage include
@@ -1185,6 +1295,7 @@ async function findExistingBillingResources(
     accounts: existingAccounts,
     coverages: existingCoverages,
     subscribers: existingSubscribers,
+    eligibility: existingEligibility,
     practitioners: matchingPractitioners,
     renderingProvider: renderingProvider,
     serviceFacility: matchingServiceFacilities[0],
@@ -1375,6 +1486,7 @@ function buildClaim(resources: ClaimResources): Claim {
 // In-house medication dose units mapped to X12 drug quantity unit codes; the rest are counted as units.
 const DRUG_UNIT_CODE_BY_MEDICATION_UNIT: Partial<Record<MedicationUnitOptions, DrugUnitCode>> = {
   mg: 'ME',
+  mcg: 'ME', // X12 has no mcg code; the quantity is converted to mg
   ml: 'ML',
   cc: 'ML',
   g: 'GR',
@@ -1418,7 +1530,7 @@ export function getProcedureDrug(
   const dosage = storedDosage && Number.isFinite(storedDosage.dose) && storedDosage.dose > 0 ? storedDosage : undefined;
   return {
     ndc: ndcToDigits(ndc),
-    quantity: dosage?.dose ?? 1,
+    quantity: dosage ? (dosage.units === 'mcg' ? dosage.dose / 1000 : dosage.dose) : 1,
     units: (dosage && DRUG_UNIT_CODE_BY_MEDICATION_UNIT[dosage.units]) ?? 'UN',
   };
 }
@@ -1489,7 +1601,9 @@ export async function complexValidation(
   if (existingClaims.length > 0) {
     throw INVALID_INPUT_ERROR('Claim has already been created for this encounter');
   }
+  const clinicalReadsStart = Date.now();
   const clinicalResources = await getClinicalResources(clinicalOystehr, billingOystehr, params);
+  console.log(`create claim from encounter: clinical reads took ${Date.now() - clinicalReadsStart}ms`);
   if (!clinicalResources.location.name) {
     throw INVALID_INPUT_ERROR('The encounter location has no name. Add its name in the clinical app, then retry.');
   }
@@ -1507,7 +1621,9 @@ export async function complexValidation(
   if (!attendingProviderNpi) {
     throw INVALID_INPUT_ERROR('The clinical attending provider has no NPI. Add its NPI, then retry.');
   }
+  const billingReadsStart = Date.now();
   const billingResources = await findExistingBillingResources(billingOystehr, clinicalResources, params.secrets);
+  console.log(`create claim from encounter: billing reads took ${Date.now() - billingReadsStart}ms`);
   if (!billingResources.serviceFacility) {
     throw INVALID_INPUT_ERROR(
       `No active billing service facility named "${clinicalResources.location.name}". Add it in billing or fix the visit location, then retry.`

@@ -1,11 +1,10 @@
 import { DeleteOutlined as DeleteIcon } from '@mui/icons-material';
-import ErrorIcon from '@mui/icons-material/Error';
-import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import { Box, IconButton, Typography, useTheme } from '@mui/material';
 import { DateTime } from 'luxon';
 import React, { JSX, useState } from 'react';
 import { vitalsConfig } from 'utils/lib/helpers/vitals/config-schema';
 import { formatBMIWithUnit } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
+import { formatHeadCircumferenceObservationValue } from 'utils/lib/helpers/vitals/vitals-head-circumference.helper';
 import { formatHeightObservationValue } from 'utils/lib/helpers/vitals/vitals-height.helper';
 import { formatOxygenSatObservationMethod } from 'utils/lib/helpers/vitals/vitals-oxygen-saturation.helper';
 import { celsiusToFahrenheit, roundTemperatureValue } from 'utils/lib/helpers/vitals/vitals-temperature.helper';
@@ -18,6 +17,7 @@ import { VitalsObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.
 import { formatDateTimeToLocalTimezone } from 'utils/lib/utils/date';
 import { DeleteVitalModal } from '../DeleteVitalModal';
 import DotVisionDocumentChip from '../vision/DotVisionDocumentChip';
+import { VitalAlertIcon } from './VitalAlertIcon';
 
 type VitalHistoryElementProps<T extends VitalsObservationDTO = VitalsObservationDTO> = {
   historyEntry: T;
@@ -70,15 +70,7 @@ export const VitalHistoryElement: React.FC<VitalHistoryElementProps> = ({
               return { ...value, key: index };
             }
           })}
-          {historyEntry.alertCriticality === 'critical' && (
-            <ErrorIcon fontSize="small" sx={{ ml: '4px', verticalAlign: 'middle', color: lineColor }} />
-          )}
-          {historyEntry.alertCriticality === 'abnormal' && (
-            <WarningAmberOutlinedIcon
-              fontSize="small"
-              sx={{ ml: '4px', verticalAlign: 'middle', color: theme.palette.warning.light }}
-            />
-          )}
+          <VitalAlertIcon criticality={historyEntry.alertCriticality} />
           {observationMethod && ` (${observationMethod})`}
         </Typography>
 
@@ -154,6 +146,8 @@ export const getObservationValueElements = (
     }
     case 'vital-height':
       return [formatHeightObservationValue(historyEntry.value)];
+    case 'vital-head-circumference':
+      return [formatHeadCircumferenceObservationValue(historyEntry.value)];
     case 'vital-bmi':
       return [formatBMIWithUnit(historyEntry.value)];
     case 'vital-vision': {

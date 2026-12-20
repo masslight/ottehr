@@ -115,14 +115,25 @@ category (auto-generated + manual variants). `getUiTaskCategoryForCode(code)` pe
 | `erx` | eRX | `erx`, `manual-erx` |
 | `inHouseMedications` | In-house Medications | `manual-in-house-medications` |
 | `nursingOrders` | Nursing Orders | `manual-nursing-orders` |
+| `dme` | DME | `dme`, `manual-dme` |
 | `patientFollowUp` | Patient Follow-up | `manual-patient-follow-up` |
 | `procedures` | Procedures | `manual-procedures` |
 | `charting` | Charting | `manual-charting` |
 | `coding` | Coding | `manual-coding` |
 | `billing` | Billing | `manual-billing` |
+| `inboundFax` | Inbound Fax | `inbound-fax` |
+| `referrals` | Referrals | `referral` |
 | `other` | Other | `manual-other` |
 
 A task whose code is not in this map is uncategorized → the category engine skips it.
+
+Referral tasks also get an **overdue** notification: each run scans every open `referral` task, and one past its
+`restriction.period.end` is tagged `overdue-notified` (system `…/r4/provider-notifications-referral-overdue-tag`)
+and its owner notified once through their Referrals row ("Referral overdue: …"). Every notification about a referral
+task (created, assigned, note, overdue) carries the task's `encounter`, and the bell resolves it to
+`{ type: 'referral', patientId, appointmentId? }`: the visit's Plan tab when the referral has a visit, otherwise the
+patient's Referrals tab. A response-received handoff is the ordinary assignment notification
+([§4.3](#43-task-assignment-engine)).
 
 The category list is expected to grow: adding a category is a matter of extending `UI_TASK_CATEGORY_IDS`,
 `UI_TASK_CATEGORY_LABELS`, and `TASK_CODE_TO_UI_CATEGORY`; the settings table and both cron engines then pick
@@ -164,7 +175,7 @@ differently (see [§6](#6-migration--backward-compatibility)).
 flowchart TD
   START([cron tick / every 5 min]) --> FETCH["Fetch in parallel (one search each):
   • telemed appointments (booked/arrived)
-  • active staff + providers (one employee/role/Practitioner fetch)
+  • active staff of every role (one employee/role/Practitioner fetch)
   • recent tasks incl. owners (1h, paginated)"]
   FETCH --> PARSE["Parse V2 prefs at most once per practitioner (cached);
   category engine keeps only staff with an EXPLICIT V2 blob"]
@@ -249,9 +260,10 @@ visit status:         'pending'               'arrived'
               pref: virtualVisitScheduled    pref: waitingRoom
 ```
 
-- Audience: active providers (`activeProvidersMap`), matched against each provider's
-  `virtualVisitScheduled` / `waitingRoom` row (location + `assignedTo`, where `assignedTo='me'` means the
-  provider is a participant on the encounter).
+- Audience: all active staff with a Practitioner profile (`activeStaffMap`), whatever their role, matched
+  against each one's `virtualVisitScheduled` / `waitingRoom` row (location + `assignedTo`, where
+  `assignedTo='me'` means the staff member is a participant on the encounter). Staff who never saved
+  settings get these rows from the legacy telemed flag, which is off unless they turned it on.
 - Location guard: the booking path keeps the original `location.address.state` guard; the waiting-room
   path does NOT require a location state: the previous check-in delivery (the waiting-room Task fan-out) never
   had one, and a misconfigured Location must not silently swallow "your patient is waiting" (a task with no
@@ -505,10 +517,10 @@ Two things to know before attempting the removal:
   `oystehr.role.update()` with it — overwriting whatever Terraform applied. Any grant removal must edit
   both files, or the next invite resurrects it.
 
-One asymmetry is unchanged and still open: the cron notifies all active staff with a Practitioner
-profile (deliberately, so Billing/Coding/Charting reach non-providers), but the bell only mounts for
-`Provider`/`Clinician` (`apps/ehr/src/components/navigation/UserMenu.tsx`), so other staff receive
-notifications they can neither see nor clear.
+The cron notifies all active staff with a Practitioner profile, and the bell mounts for every EHR staff
+role (`ALL_EHR_STAFF_ROLES`, `apps/ehr/src/components/navigation/UserMenu.tsx`), so any EHR user who
+receives a notification can see and clear it. `BillingAdmin`-only users have no EHR access and no grant
+for the notification endpoints, so they get no bell.
 
 ---
 

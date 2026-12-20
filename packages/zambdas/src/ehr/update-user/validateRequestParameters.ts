@@ -1,12 +1,20 @@
-import { isNPIValidWithChecksum, isPhoneNumberValid, isProviderTypeCode } from 'utils/lib/helpers/helpers';
+import {
+  isNPIValidWithChecksum,
+  isPhoneNumberValid,
+  isProviderTypeCode,
+  isValidNANPNumber,
+} from 'utils/lib/helpers/helpers';
 import { Secrets } from 'utils/lib/secrets';
 import { PROVIDER_TYPE_VALUES } from 'utils/lib/types/api/practitioner.types';
 import { UpdateUserParams } from 'utils/lib/types/api/update-user/update-user.types';
 import { RoleType } from 'utils/lib/types/api/user.types';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { z } from 'zod';
 import { ZambdaInput } from '../../shared/types/common';
 import { safeJsonParse, safeValidate } from '../../shared/validation';
+
+const isStrictNANPNumber = (value: string): boolean => isPhoneNumberValid(value) && isValidNANPNumber(value);
 
 const UpdateUserSchema = z
   .object({
@@ -22,21 +30,14 @@ const UpdateUserSchema = z
     npi: z.string().optional(),
     birthDate: z.string().optional(),
     faxNumber: z.string().optional(),
-    addressLine1: z.string().optional(),
+    addressLine1: z.string().trim().max(ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE).optional(),
     addressLine2: z.string().optional(),
     addressCity: z.string().optional(),
     addressState: z.string().optional(),
     addressZip: z.string().optional(),
   })
-  .refine(
-    (data) => {
-      if (data.phoneNumber && !isPhoneNumberValid(data.phoneNumber)) {
-        return false;
-      }
-      return true;
-    },
-    { message: 'Invalid phone number' }
-  )
+  .refine((data) => !data.phoneNumber || isStrictNANPNumber(data.phoneNumber), { message: 'Invalid phone number' })
+  .refine((data) => !data.faxNumber || isStrictNANPNumber(data.faxNumber), { message: 'Invalid fax number' })
   .refine(
     (data) => {
       if (data.selectedRoles?.includes(RoleType.Provider) && data.npi && !isNPIValidWithChecksum(data.npi)) {
@@ -94,7 +95,7 @@ export function validateRequestParameters(input: ZambdaInput): UpdateUserParams 
     secrets: input.secrets,
     birthDate: validated.birthDate ? validated.birthDate.trim() : validated.birthDate,
     faxNumber: validated.faxNumber ? validated.faxNumber.trim() : validated.faxNumber,
-    addressLine1: validated.addressLine1 ? validated.addressLine1.trim() : validated.addressLine1,
+    addressLine1: validated.addressLine1,
     addressLine2: validated.addressLine2 ? validated.addressLine2.trim() : validated.addressLine2,
     addressCity: validated.addressCity ? validated.addressCity.trim() : validated.addressCity,
     addressState: validated.addressState ? validated.addressState.trim() : validated.addressState,

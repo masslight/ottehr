@@ -9,6 +9,7 @@ import {
   UnmatchClaimResponseInputSchema,
 } from 'utils/lib/types/data/billing/billing.schemas';
 import { MISSING_REQUEST_BODY, MISSING_REQUEST_SECRETS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { validateJsonBody } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
@@ -17,7 +18,7 @@ import { safeValidate } from '../../shared/validation';
 import { claimMatchHistoryRequests, matchFieldsPatchOperations, UNMATCH_FIELDS } from '../claim-response-match';
 import { assertClaimResponseEraNotVoided } from '../era-write';
 import { resolveClaimActor } from '../provenance';
-import { createBillingClient, createEraReadClient } from '../shared';
+import { createBillingClient } from '../shared';
 
 const UNKNOWN_REFERENCE = {
   display: 'Unknown',
@@ -30,13 +31,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const params = validateRequestParameters(input);
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-  const eraReadClient = createEraReadClient(m2mToken, params.secrets);
-  const response = await performEffect(oystehr, eraReadClient, {
-    ...params,
-    agent,
-  });
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, validatedInput);
 
   return {
     statusCode: 200,
@@ -44,16 +40,35 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
+interface UnmatchClaimResponseResources {
+  agent: ProvenanceAgent;
+  claimResponse: ClaimResponse;
+}
+
+export async function complexValidation(
+  oystehr: Oystehr,
+  params: Params,
+  authorizationHeader: string | undefined
+): Promise<UnmatchClaimResponseResources> {
+  const [agentResult, claimResponseResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    oystehr.fhir
+      .get<ClaimResponse>({
+        resourceType: 'ClaimResponse',
+        id: params.claimResponseId,
+      })
+      .then(async (claimResponse) => {
+        await assertClaimResponseEraNotVoided(oystehr, claimResponse);
+        return claimResponse;
+      }),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), claimResponse: settledValueOrThrow(claimResponseResult) };
+}
+
 export async function performEffect(
   oystehr: Oystehr,
-  eraReadClient: Oystehr,
-  params: Params & { agent: ProvenanceAgent }
+  { agent, claimResponse }: UnmatchClaimResponseResources
 ): Promise<ClaimResponse> {
-  const claimResponse = await oystehr.fhir.get<ClaimResponse>({
-    resourceType: 'ClaimResponse',
-    id: params.claimResponseId,
-  });
-  await assertClaimResponseEraNotVoided(eraReadClient, claimResponse);
   const containedClaim = claimResponse.contained?.find((resource) => resource.resourceType === 'Claim');
   const containedPatient = claimResponse.contained?.find((resource) => resource.resourceType === 'Patient');
   const unmatched: ClaimResponse = {
@@ -84,7 +99,7 @@ export async function performEffect(
       ...claimMatchHistoryRequests({
         before: claimResponse,
         after: unmatched,
-        agent: params.agent,
+        agent,
       }),
     ],
   });

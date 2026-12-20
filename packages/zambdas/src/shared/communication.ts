@@ -2,6 +2,7 @@ import Oystehr from '@oystehr/sdk';
 import sendgrid from '@sendgrid/mail';
 import { Communication, Location, Patient, RelatedPerson } from 'fhir/r4b';
 import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
+import { OUTREACH_COMMUNICATION_CATEGORY_CODING, OUTREACH_EMAIL_MEDIUM_CODING } from 'utils/lib/fhir/chat';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getPatientContactEmail } from 'utils/lib/fhir/patient';
 import { BRANDING_CONFIG } from 'utils/lib/ottehr-config/branding';
@@ -44,6 +45,11 @@ async function fetchLocationSupportPhonesMap(oystehr: Oystehr): Promise<Record<s
   return buildLocationSupportPhonesMap(locations);
 }
 
+export interface EmailSendOptions {
+  /** Keep the link as written: SendGrid click tracking would rewrite it through a logged redirect. */
+  disableClickTracking?: boolean;
+}
+
 class EmailClient {
   private config: SendgridConfig;
   private secrets: Secrets | null;
@@ -73,7 +79,8 @@ class EmailClient {
     to: string | string[],
     template: T,
     templateData: DynamicTemplateDataRecord<T>,
-    attachments?: EmailAttachment[]
+    attachments?: EmailAttachment[],
+    options?: EmailSendOptions
   ): Promise<void> {
     const { templateIdSecretName } = template;
     let SENDGRID_EMAIL_BCC: string[] = [];
@@ -134,6 +141,9 @@ class EmailClient {
       bcc: SENDGRID_EMAIL_BCC.filter((item): item is string => !to.includes(item)),
       replyTo,
       templateId,
+      ...(options?.disableClickTracking && {
+        trackingSettings: { clickTracking: { enable: false, enableText: false } },
+      }),
       dynamic_template_data: {
         ...templateData,
         env: environmentSubjectPrepend,
@@ -254,8 +264,12 @@ class EmailClient {
     await this.sendEmail(to, this.config.templates.orderResultAlert, templateData);
   }
 
-  async sendGenericOutreachEmail(to: string | string[], templateData: GenericOutreachTemplateData): Promise<void> {
-    await this.sendEmail(to, this.config.templates.genericOutreach, templateData);
+  async sendGenericOutreachEmail(
+    to: string | string[],
+    templateData: GenericOutreachTemplateData,
+    options?: EmailSendOptions
+  ): Promise<void> {
+    await this.sendEmail(to, this.config.templates.genericOutreach, templateData, undefined, options);
   }
 }
 
@@ -271,11 +285,31 @@ export const isInvalidPhoneNumberError = (error: unknown): boolean =>
   Number(error.code) === INVALID_REQUEST_ERROR_CODE &&
   /phone number/i.test(error.message);
 
-// A malformed phone number is bad contact data, not a defect, so it goes to Sentry as a warning.
-const reportSmsError = (error: unknown, env: string, recipient: string): void => {
+// A well-formed number the carrier can't deliver SMS to — a landline or other non-SMS line — is rejected with
+// "To number is not routeable." Oystehr does not tie this to the 4006 invalid-request code, so the distinctive
+// message is the reliable signal (both the "routeable"/"routable" spellings are matched).
+export const isUnrouteableNumberError = (error: unknown): boolean =>
+  error instanceof Oystehr.OystehrSdkError && /not\s+route?able/i.test(error.message);
+
+/**
+ * True when an SMS send failed because of the recipient's number rather than a defect in our code: a malformed
+ * number, or a well-formed one the carrier can't route SMS to. These are bad contact data — `reportSmsError`
+ * sends them to Sentry as warnings, and callers that otherwise escalate a send failure to Sentry should skip
+ * it for these, since the warning has already been recorded.
+ */
+export const isUndeliverableSmsRecipientError = (error: unknown): boolean =>
+  isInvalidPhoneNumberError(error) || isUnrouteableNumberError(error);
+
+// A phone number we can't deliver SMS to is bad contact data, not a defect, so it goes to Sentry as a warning.
+export const reportSmsError = (error: unknown, env: string, recipient: string): void => {
   if (isInvalidPhoneNumberError(error)) {
     const { code, message } = error as Oystehr.OystehrSdkError;
     sendWarning('SMS recipient has an invalid phone number', env, { recipient, code, message });
+    return;
+  }
+  if (isUnrouteableNumberError(error)) {
+    const { code, message } = error as Oystehr.OystehrSdkError;
+    sendWarning('SMS recipient phone number is not routeable', env, { recipient, code, message });
     return;
   }
   void sendErrors(error, env);
@@ -518,25 +552,13 @@ export async function createOutreachEmailCommunication({
     status: 'completed',
     medium: [
       {
-        coding: [
-          {
-            system: 'https://terminology.hl7.org/6.0.2/ValueSet-v3-ParticipationMode.html',
-            code: 'EMAILWRIT',
-            display: 'email',
-          },
-        ],
+        coding: [OUTREACH_EMAIL_MEDIUM_CODING],
         text: 'email',
       },
     ],
     category: [
       {
-        coding: [
-          {
-            system: 'https://ottehr.com/CodeSystem/communication-category',
-            code: 'outreach',
-            display: 'Patient Outreach',
-          },
-        ],
+        coding: [OUTREACH_COMMUNICATION_CATEGORY_CODING],
       },
     ],
     subject: {

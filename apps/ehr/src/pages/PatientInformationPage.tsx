@@ -8,13 +8,15 @@ import {
   QuestionnaireResponseItem,
   Reference,
 } from 'fhir/r4b';
+import _ from 'lodash';
 import { enqueueSnackbar } from 'notistack';
 import { FC, ReactElement, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { updatePatientVisitDetails } from 'src/api/api';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { PatientMergedBanner } from 'src/components/PatientMergedBanner';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { AboutPatientContainer } from 'src/features/visits/shared/components/patient/AboutPatientContainer';
 import { ActionBar } from 'src/features/visits/shared/components/patient/ActionBar';
 import { AttorneyInformationContainer } from 'src/features/visits/shared/components/patient/AttorneyInformationContainer';
@@ -64,6 +66,7 @@ import {
   useRemovePatientCoverage,
   useUpdatePatientAccount,
 } from '../hooks/useGetPatient';
+import { useNavigateBack } from '../hooks/useNavigateBack';
 
 const COVERAGE_ITEMS = ['insurance-section', 'insurance-section-2'];
 const ANSWER_TYPES: ('String' | 'Boolean' | 'Reference' | 'Attachment')[] = [
@@ -74,6 +77,9 @@ const ANSWER_TYPES: ('String' | 'Boolean' | 'Reference' | 'Attachment')[] = [
 ];
 
 const questionnaire = PATIENT_RECORD_QUESTIONNAIRE();
+const PCP_FIELD_KEYS = Object.values(PATIENT_RECORD_CONFIG.FormFields.primaryCarePhysician.items).map(
+  (item) => item.key
+);
 
 const getAnyAnswer = (item: QuestionnaireResponseItem): any | undefined => {
   for (let i = 0; i < ANSWER_TYPES.length; i++) {
@@ -380,6 +386,8 @@ interface PatientAccountComponentProps {
   renderBackButton?: boolean;
   appointmentContext?: AppointmentContext;
   appointmentId?: string;
+  /** Visit-page-only: the visit's date (yyyy-MM-dd), the date of service eligibility is checked for by default. */
+  visitDate?: string;
   /**
    * Visit-page-only: renders a coverage's compact card thumbnail inside its insurance block
    * (threaded down to InsuranceContainer). Called with the 0-based card ordinal (0 = primary,
@@ -410,11 +418,12 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   renderBackButton = true,
   appointmentContext,
   appointmentId,
+  visitDate,
   renderInsuranceCardThumbnail,
   photoIdCardSlot,
   confirmSave,
 }) => {
-  const navigate = useNavigate();
+  const navigateBack = useNavigateBack(id ? `/patient/${id}` : '/visits');
 
   const { accountData, insuranceData, coverages, patient, isFetching, defaultFormVals, coveragesFetching } =
     usePatientData(id, appointmentContext);
@@ -492,7 +501,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   const handleDiscardChanges = (): void => {
     methods.reset();
     setOpenConfirmationDialog(false);
-    navigate(-1);
+    navigateBack();
   };
 
   const handleCloseConfirmationDialog = (): void => {
@@ -503,7 +512,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
     if (Object.keys(dirtyFields).length > 0) {
       setOpenConfirmationDialog(true);
     } else {
-      navigate(-1);
+      navigateBack();
     }
   };
 
@@ -546,6 +555,10 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
           return;
         }
       }
+    }
+
+    if (!PCP_FIELD_KEYS.some((key) => dirtyFields[key])) {
+      qrValues = _.omit(qrValues, PCP_FIELD_KEYS);
     }
 
     // Pass dirtyFields to track explicitly cleared fields
@@ -621,6 +634,8 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
       onCloseAddInsurance={handleCloseAddInsurance}
       newInsuranceOrdinal={newInsuranceOrdinal}
       encounterId={appointmentContext?.encounterId}
+      appointmentId={appointmentId}
+      visitDate={visitDate}
       renderInsuranceCardThumbnail={renderInsuranceCardThumbnail}
     />
   );
@@ -725,15 +740,17 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
               backButtonHidden={renderBackButton === false}
             />
           </Box>
-          <CustomDialog
+          <AppDialog
+            variant="destructive"
             open={openConfirmationDialog}
-            handleClose={handleCloseConfirmationDialog}
-            title="Discard Changes?"
-            description="You have unsaved changes. Are you sure you want to discard them and go back?"
-            closeButtonText="Cancel"
-            handleConfirm={handleDiscardChanges}
-            confirmText="Discard Changes"
-          />
+            onClose={handleCloseConfirmationDialog}
+            title="Discard changes?"
+            primary={{ label: 'Discard Changes', onClick: handleDiscardChanges }}
+          >
+            <span data-testid={dataTestIds.dialog.message}>
+              You have unsaved changes. Are you sure you want to discard them and go back?
+            </span>
+          </AppDialog>
         </FormProvider>
       </SaveConfirmationProvider>
     </div>

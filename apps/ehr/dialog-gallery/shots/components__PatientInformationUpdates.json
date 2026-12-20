@@ -1,0 +1,86 @@
+{
+  "id": "components/PatientInformationUpdates",
+  "status": "ok",
+  "title": "Review patient information updates",
+  "source": "apps/ehr/src/components/patients-merge/PatientInformationUpdates.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Patient record → \"Patient information updates\" button (component is not currently mounted by any page)",
+  "shot": "components__PatientInformationUpdates.png",
+  "full": "components__PatientInformationUpdates.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 470,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Review patient information updates",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Dismiss All Updates",
+        "Confirm Updates"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Dismiss All Updates",
+        "variant": "outlined",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 557
+      },
+      {
+        "label": "Confirm Updates",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 731
+      }
+    ]
+  },
+  "unmatched": []
+}

@@ -16,10 +16,11 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { DataGrid, GridColDef, GridToolbarContainer, GridToolbarExport } from '@mui/x-data-grid';
 import { DateTime } from 'luxon';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
 import type { PracticeKpisReportZambdaOutput } from 'utils/lib/types/api/practice-kpis-report.types';
 import { getPracticeKpisReport } from '../../api/api';
 import { useApiClients } from '../../hooks/useAppClients';
@@ -175,7 +176,7 @@ export default function PracticeKpis(): React.ReactElement {
     [customDate, customStartDate, customEndDate]
   );
 
-  const columns: GridColDef[] = useMemo(
+  const columns: DataTableColumn[] = useMemo(
     () => [
       {
         field: 'locationName',
@@ -194,11 +195,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Ready Average (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -206,11 +207,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Ready Median (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -218,11 +219,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Discharged Average (min)',
         flex: 1,
         minWidth: 270,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -230,11 +231,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Discharged Median (min)',
         flex: 1,
         minWidth: 270,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -242,11 +243,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Intake Average (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -254,11 +255,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Intake Median (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -266,11 +267,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Provider Average (min)',
         flex: 1,
         minWidth: 250,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -278,11 +279,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Arrived to Provider Median (min)',
         flex: 1,
         minWidth: 250,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -290,11 +291,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: '% Arrived to Provider < 15 min',
         flex: 1,
         minWidth: 250,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return `${params.value.toFixed(1)}%`;
+          return `${value.toFixed(1)}%`;
         },
       },
       {
@@ -302,11 +303,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: '% Arrived to Provider < 45 min',
         flex: 1,
         minWidth: 250,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return `${params.value.toFixed(1)}%`;
+          return `${value.toFixed(1)}%`;
         },
       },
       {
@@ -314,11 +315,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Ready to Intake Average (min)',
         flex: 1,
         minWidth: 230,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -326,11 +327,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Ready to Intake Median (min)',
         flex: 1,
         minWidth: 230,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -338,11 +339,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Intake to Provider Average (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -350,11 +351,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Intake to Provider Median (min)',
         flex: 1,
         minWidth: 240,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -362,11 +363,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Provider to Discharged Average (min)',
         flex: 1,
         minWidth: 270,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -374,11 +375,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: 'Provider to Discharged Median (min)',
         flex: 1,
         minWidth: 270,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return params.value.toFixed(2);
+          return value.toFixed(2);
         },
       },
       {
@@ -386,11 +387,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: '% On-Time',
         flex: 1,
         minWidth: 150,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return `${params.value.toFixed(1)}%`;
+          return `${value.toFixed(1)}%`;
         },
       },
       {
@@ -398,11 +399,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: '% Book Ahead',
         flex: 1,
         minWidth: 150,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return `${params.value.toFixed(1)}%`;
+          return `${value.toFixed(1)}%`;
         },
       },
       {
@@ -410,11 +411,11 @@ export default function PracticeKpis(): React.ReactElement {
         headerName: '% Walk-In',
         flex: 1,
         minWidth: 150,
-        valueFormatter: (params) => {
-          if (params.value === null || params.value === undefined) {
+        valueFormatter: (value?: number | null) => {
+          if (value === null || value === undefined) {
             return '—';
           }
-          return `${params.value.toFixed(1)}%`;
+          return `${value.toFixed(1)}%`;
         },
       },
     ],
@@ -448,14 +449,6 @@ export default function PracticeKpis(): React.ReactElement {
       visitCount: location.visitCount,
     }));
   }, [reportData]);
-
-  const CustomToolbar = (): React.ReactElement => {
-    return (
-      <GridToolbarContainer>
-        <GridToolbarExport csvOptions={{ fileName: 'practice-kpis' }} printOptions={{ disableToolbarButton: true }} />
-      </GridToolbarContainer>
-    );
-  };
 
   return (
     <PageContainer>
@@ -586,21 +579,19 @@ export default function PracticeKpis(): React.ReactElement {
                   Average time spent in "Arrived" status by location (includes discharged in-person visits only)
                 </Typography>
                 <Box sx={{ height: 600, width: '100%' }}>
-                  <DataGrid
+                  <DataTable
+                    columnMenu
                     rows={rows}
                     columns={columns}
-                    slots={{
-                      toolbar: CustomToolbar,
-                    }}
+                    toolbar={{ columns: true, filters: true, csvExport: { fileName: 'practice-kpis' } }}
                     initialState={{
                       pagination: {
                         paginationModel: { pageSize: 25 },
                       },
                     }}
                     pageSizeOptions={[10, 25, 50, 100]}
-                    disableRowSelectionOnClick
                     sx={{
-                      '& .MuiDataGrid-cell': {
+                      '& .DataTable-cell': {
                         fontSize: '0.875rem',
                       },
                     }}

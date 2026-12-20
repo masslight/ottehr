@@ -1,6 +1,5 @@
 import AddIcon from '@mui/icons-material/Add';
 import { Box, Chip, Paper, Stack, Typography } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowParams } from '@mui/x-data-grid-pro';
 import Oystehr from '@oystehr/sdk';
 import { Encounter, Patient } from 'fhir/r4b';
 import { FC, ReactElement, useEffect, useState } from 'react';
@@ -9,6 +8,8 @@ import { RoundedButton } from 'src/components/RoundedButton';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { useApiClients } from 'src/hooks/useAppClients';
 import styled from 'styled-components';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowParams } from 'ui-components/lib/components/data-table/types';
 import { FOLLOWUP_SYSTEMS } from 'utils/lib/fhir/encounter';
 
 type PatientEncountersGridProps = {
@@ -66,13 +67,13 @@ export const getFollowupStatusChip = (status: 'OPEN' | 'RESOLVED'): ReactElement
   );
 };
 
-const columns: GridColDef<Encounter>[] = [
+const columns: DataTableColumn<Encounter>[] = [
   {
     sortable: false,
     field: 'dateTime',
     headerName: 'Date & Time',
     flex: 1,
-    valueGetter: ({ row: { period } }) => period?.start || null,
+    valueGetter: (_value, row) => row.period?.start || null,
     renderCell: ({ value }) => {
       if (!value) return '-';
       return formatISOStringToDateAndTime(value);
@@ -196,7 +197,7 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
     }
   }, [oystehr, patient]);
 
-  const handleRowClick = (params: GridRowParams): void => {
+  const handleRowClick = (params: DataTableRowParams): void => {
     navigate(`followup/${params.id}`);
   };
 
@@ -215,7 +216,7 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
         </RoundedButton>
       </Box>
 
-      <DataGridPro
+      <DataTable
         rows={followupEncounters}
         columns={columns}
         initialState={{
@@ -231,12 +232,10 @@ export const PatientFollowupEncountersGrid: FC<PatientEncountersGridProps> = (pr
         autoHeight
         loading={loading}
         pagination
-        disableColumnMenu
         pageSizeOptions={[20]}
-        disableRowSelectionOnClick
         sx={{
           border: 0,
-          '.MuiDataGrid-columnHeaderTitle': {
+          '.DataTable-columnHeaderTitle': {
             fontWeight: 500,
           },
           cursor: 'pointer',

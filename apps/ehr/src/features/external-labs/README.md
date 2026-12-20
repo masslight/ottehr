@@ -138,9 +138,7 @@ At a high level:
 
 1. The Oystehr Lab Service receives an unsolicited result and writes the appropriate FHIR resources.
 2. The `handle-lab-result` zambda is triggered.
-3. A new task to match the result to a patient is created and is available in the `<UnsolicitedResultsInbox>`
-
-- **Note**: The `<UnsolicitedResultsInbox>` is a legacy component. It is discussed here for simplicity, but the correct component for all Task-based workflows is the `<Tasks>` component which renders the Ottehr task inbox.
+3. A new task to match the result to a patient is created and is available in the `<Tasks>` component, which renders the Ottehr task inbox.
 
 4. A provider matches the result to an existing order if applicable, or to a patient. If no match can be made, the provider rejects the result.
 5. The `handle-lab-result` zambda is triggered again due to the update. Task resources are updated as necessary, and the result form PDF is created.
@@ -388,9 +386,9 @@ To submit an order in Ottehr, follow the instructions above to properly configur
 
 ---
 
-## Flow: Unsolicited Results Inbox (from `UnsolicitedResultsInbox`)
+## Flow: Unsolicited Results (from the `<Tasks>` inbox)
 
-**Note**: The `<UnsolicitedResultsInbox>` is a legacy component. It is discussed here for simplicity, but the correct component for all Task-based workflows is the `<Tasks>` component which renders the Ottehr task inbox.
+**Note**: The `<UnsolicitedResultsInbox>` is a legacy component that is no longer part of the main architecture. It remains available for backward compatibility.
 
 ### Pages
 
@@ -516,13 +514,13 @@ Any existing Task linked to the DiagnosticReport (via `Task:based-on`) that is `
 
 A new Task is created with a code determined by the DR status and category:
 
-| Task code                 | DR status / condition                 | Visible on task board?                    |
-| ------------------------- | ------------------------------------- | ----------------------------------------- |
-| `reviewFinalResult`       | `final`, solicited or matched         | Yes                                       |
-| `reviewCorrectedResult`   | `corrected`                           | Yes                                       |
-| `reviewPreliminaryResult` | `preliminary`                         | **No** (hidden unless unsolicited)        |
-| `reviewCancelledResult`   | `cancelled`                           | Created as `completed` immediately        |
-| `matchUnsolicitedResult`  | Any status, unsolicited and unmatched | Yes — feeds the Unsolicited Results Inbox |
+| Task code                 | DR status / condition                 | Visible on task board?                                                                 |
+| ------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |
+| `reviewFinalResult`       | `final`, solicited or matched         | Yes                                                                                    |
+| `reviewCorrectedResult`   | `corrected`                           | Yes                                                                                    |
+| `reviewPreliminaryResult` | `preliminary`                         | **No** (hidden unless unsolicited)                                                     |
+| `reviewCancelledResult`   | `cancelled`                           | Created as `completed` immediately                                                     |
+| `matchUnsolicitedResult`  | Any status, unsolicited and unmatched | Yes — listed in the `<Tasks>` inbox (historically feeds the Unsolicited Results Inbox) |
 
 Task `input` carries: test name, lab name, received date, patient name, appointment ID, DR type tag, and an `alert` flag (`abnormalLabResult`) if the DiagnosticReport contains abnormal result tags.
 
@@ -560,5 +558,5 @@ For solicited results and matched unsolicited results, any `DocumentReference` r
 
 - **`reviewFinalResult` / `reviewCorrectedResult` / `reviewCancelledResult` tasks** → surfaced on the order row in `LabsTableRow` and on the `OrderDetails` page via `get-lab-orders` (which includes task data in its response)
 - **`reviewPreliminaryResult` tasks** → included in order data but not shown on the EHR task board
-- **`matchUnsolicitedResult` tasks** → drive the entire **Flow 2** (Unsolicited Results Inbox); fetched by `get-unsolicited-results-resources` with `requestType: taskList`
+- **`matchUnsolicitedResult` tasks** → drive the Unsolicited Results flow; listed in the `<Tasks>` inbox, which links to `UnsolicitedResultsMatch` (historically feeds the Unsolicited Results Inbox flow fetched by `get-unsolicited-results-resources` with `requestType: taskList`)
 - **Generated PDFs** → linked from `LabsTableBundleHeaderRow` and `FinalCardView` via DocumentReference attachments on the order

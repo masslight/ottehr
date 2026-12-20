@@ -21,10 +21,11 @@ export const AbnormalVitalsModal: React.FC<AbnormalVitalsModalProps> = ({ abnorm
   const oxygenSaturation = abnormalVitalsValues[VitalFieldNames.VitalOxygenSaturation];
   const weight = abnormalVitalsValues[VitalFieldNames.VitalWeight];
   const height = abnormalVitalsValues[VitalFieldNames.VitalHeight];
+  const headCircumference = abnormalVitalsValues[VitalFieldNames.VitalHeadCircumference];
 
   return (
     <ConfirmationModal
-      title="Critical & Abnormal Vital Values"
+      title="Critical & abnormal vital values"
       description="You have entered critical and/or abnormal value(s). Please verify:"
       ContentComponent={
         <Stack spacing={1}>
@@ -88,10 +89,20 @@ export const AbnormalVitalsModal: React.FC<AbnormalVitalsModalProps> = ({ abnorm
               </Box>
             </>
           )}
+          {headCircumference && headCircumference.length > 0 && (
+            <>
+              <AssessmentTitle>Head Circumference (cm)</AssessmentTitle>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+                {headCircumference.map((item) => (
+                  <VitalHistoryElement key={item.resourceId} historyEntry={{ ...item }} />
+                ))}
+              </Box>
+            </>
+          )}
         </Stack>
       }
-      confirmText="Back"
-      closeButtonText="Continue"
+      stayLabel="Back"
+      proceedLabel="Continue"
     />
   );
 };

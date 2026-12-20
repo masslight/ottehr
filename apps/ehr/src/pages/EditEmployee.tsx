@@ -1,6 +1,5 @@
 import { otherColors } from '@ehrTheme/colors';
-import { LoadingButton } from '@mui/lab';
-import { Box, Chip, Grid, Paper, Skeleton, Typography } from '@mui/material';
+import { Box, Button, Chip, GridLegacy as Grid, Paper, Skeleton, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { useCallback, useMemo, useState } from 'react';
@@ -14,8 +13,8 @@ import { getAllNotificationRows } from 'utils/lib/types/api/provider-notificatio
 import { hasPractitionerProfile } from 'utils/lib/types/api/user.types';
 import { UserActivationMode } from 'utils/lib/types/api/user-activation.types';
 import { deleteUser, userActivation } from '../api/api';
-import { ConfirmationDialog } from '../components/ConfirmationDialog';
 import CustomBreadcrumbs from '../components/CustomBreadcrumbs';
+import { AppDialog } from '../components/dialogs/AppDialog';
 import EmployeeInformationForm from '../components/EmployeeInformation';
 import PractitionerRoleList from '../components/schedule/PractitionerRoleList';
 import { dataTestIds } from '../constants/data-test-ids';
@@ -61,6 +60,7 @@ export default function EditEmployeePage(): JSX.Element {
     },
   });
 
+  const [deleteUserDialogOpen, setDeleteUserDialogOpen] = useState(false);
   const handleDeleteUser = async (): Promise<void> => {
     setErrors({ submit: '' });
     try {
@@ -231,35 +231,41 @@ export default function EditEmployeePage(): JSX.Element {
                     </Typography>
                   )}
 
-                  <ConfirmationDialog
+                  <Button
+                    variant="contained"
+                    color="error"
+                    data-testid={dataTestIds.employeesPage.deleteUserButton}
+                    sx={{
+                      textTransform: 'none',
+                      borderRadius: 28,
+                      marginTop: 4,
+                      fontWeight: 'bold',
+                      marginRight: 1,
+                    }}
+                    loading={deleteMutation.isPending}
+                    onClick={() => setDeleteUserDialogOpen(true)}
+                  >
+                    Delete
+                  </Button>
+                  <AppDialog
+                    variant="destructive"
+                    open={deleteUserDialogOpen}
+                    onClose={() => setDeleteUserDialogOpen(false)}
                     title="Delete user?"
-                    description={`This will permanently delete ${
-                      user?.email || user?.name
-                    } and block EHR access. This cannot be undone.`}
-                    response={handleDeleteUser}
-                    actionButtons={{
-                      proceed: { text: 'Delete', color: 'error', loading: deleteMutation.isPending },
+                    primary={{
+                      label: 'Delete User',
+                      // handleDeleteUser reports its own failures, so the dialog closes either way.
+                      onClick: async () => {
+                        await handleDeleteUser();
+                        setDeleteUserDialogOpen(false);
+                      },
+                      loading: deleteMutation.isPending,
                     }}
                   >
-                    {(showDialog) => (
-                      <LoadingButton
-                        variant="contained"
-                        color="error"
-                        data-testid={dataTestIds.employeesPage.deleteUserButton}
-                        sx={{
-                          textTransform: 'none',
-                          borderRadius: 28,
-                          marginTop: 4,
-                          fontWeight: 'bold',
-                          marginRight: 1,
-                        }}
-                        loading={deleteMutation.isPending}
-                        onClick={showDialog}
-                      >
-                        Delete
-                      </LoadingButton>
-                    )}
-                  </ConfirmationDialog>
+                    {`This will permanently delete ${
+                      user?.email || user?.name
+                    } and block EHR access. This cannot be undone.`}
+                  </AppDialog>
                 </Paper>
               ) : (
                 <Paper sx={{ padding: 3, marginTop: 3 }}>
@@ -279,7 +285,7 @@ export default function EditEmployeePage(): JSX.Element {
                     </Typography>
                   )}
 
-                  <LoadingButton
+                  <Button
                     variant="contained"
                     color={isActive ? 'error' : 'primary'}
                     data-testid={dataTestIds.employeesPage.deactivateUserButton}
@@ -296,7 +302,7 @@ export default function EditEmployeePage(): JSX.Element {
                     }
                   >
                     {isActive ? 'Deactivate' : 'Activate'}
-                  </LoadingButton>
+                  </Button>
                 </Paper>
               )}
             </Box>

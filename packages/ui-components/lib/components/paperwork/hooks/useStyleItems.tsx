@@ -1,4 +1,4 @@
-import { GridSize } from '@mui/system';
+import { GridLegacySize } from '@mui/material/GridLegacy';
 import { QuestionnaireItemAnswerOption, QuestionnaireResponse, QuestionnaireResponseItem } from 'fhir/r4b';
 import { useMemo } from 'react';
 import { getAnswerOptionLabel } from 'utils/lib/helpers/paperwork/paperwork';
@@ -22,7 +22,7 @@ export interface StyledQuestionnaireItem extends IntakeQuestionnaireItem {
   isRequired: boolean;
   placeholder?: string;
   mask?: string;
-  width?: GridSize;
+  width?: GridLegacySize;
   isFullWidth?: boolean;
   multiline?: boolean;
   minRows?: number;
@@ -71,7 +71,7 @@ const addStyleInfo = (item: IntakeQuestionnaireItem): StyledQuestionnaireItem =>
     ].includes(item.linkId);
   const minRows = item.minRows;
 
-  let placeholder: string | undefined;
+  let placeholder = item.placeholder;
   let mask: string | undefined;
 
   // these field checks are for backwards compatibility and can be removed after 1.14

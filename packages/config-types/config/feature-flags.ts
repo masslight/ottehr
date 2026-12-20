@@ -28,6 +28,7 @@ export const FeatureFlagsConfigSchema = z.object({
   // not the patient-facing `get-service-categories`).
   dynamicServiceCategoriesEnabled: z.boolean().optional(),
   employeeChatEnabled: z.boolean().optional(),
+  supportChatEnabled: z.boolean().optional(),
   // When true, this deployment runs in custom-organizations mode: the billing app manages
   // non-insurance organizations (employers) and custom insurance organizations, and clinical
   // pickers source from them — employer pickers exclusively, insurance-carrier pickers (EHR and
@@ -37,6 +38,10 @@ export const FeatureFlagsConfigSchema = z.object({
   // organization still resolve and display correctly either way. Per-deployment so customers can
   // migrate at different times.
   customOrganizationsEnabled: z.boolean().optional(),
+  // Unsolicited lab results inbox: the header icon (which polls get-unsolicited-results-resources) and the
+  // /unsolicited-results inbox page. Off when omitted.
+  // off unless a customer config turns it on explicitly
+  unsolicitedResultsInboxEnabled: z.boolean().default(false),
 });
 
 export type FeatureFlagsConfig = z.input<typeof FeatureFlagsConfigSchema>;

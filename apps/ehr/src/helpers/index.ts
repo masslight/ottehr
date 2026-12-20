@@ -5,7 +5,11 @@ import { Appointment, Encounter, Practitioner, Resource } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { ApptTab } from 'src/components/AppointmentTabs';
 import { getEncounterStatusHistoryUpdateOp } from 'utils/lib/fhir/encounter';
-import { getAppointmentMetaTagOpForStatusUpdate, getCriticalUpdateTagOp } from 'utils/lib/fhir/helpers';
+import {
+  getAppointmentMetaTagOpForStatusUpdate,
+  getCriticalUpdateTagOp,
+  getStaffCriticalUpdateBy,
+} from 'utils/lib/fhir/helpers';
 import { getNPIIdentifier } from 'utils/lib/fhir/patient';
 import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
 import { isPhysician, isPhysicianProviderType } from 'utils/lib/helpers/helpers';
@@ -37,15 +41,17 @@ export const checkInPatient = async (
   encounterId: string,
   user: EvolveUser | undefined
 ): Promise<void> => {
-  const appointmentToUpdate = await oystehr.fhir.get<Appointment>({
-    resourceType: 'Appointment',
-    id: appointmentId,
-  });
-  const encounterToUpdate = await oystehr.fhir.get<Encounter>({
-    resourceType: 'Encounter',
-    id: encounterId,
-  });
-  const checkedInBy = `Staff ${user?.email ? user.email : `(${user?.id})`}`;
+  const [appointmentToUpdate, encounterToUpdate] = await Promise.all([
+    oystehr.fhir.get<Appointment>({
+      resourceType: 'Appointment',
+      id: appointmentId,
+    }),
+    oystehr.fhir.get<Encounter>({
+      resourceType: 'Encounter',
+      id: encounterId,
+    }),
+  ]);
+  const checkedInBy = getStaffCriticalUpdateBy(user);
   const metaPatchOperations = getAppointmentMetaTagOpForStatusUpdate(appointmentToUpdate, 'arrived', {
     updatedByOverride: checkedInBy,
   });

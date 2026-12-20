@@ -3,15 +3,15 @@ import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import CloseIcon from '@mui/icons-material/Close';
-import FaxOutlinedIcon from '@mui/icons-material/FaxOutlined';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import {
   Box,
   Chip,
   FormControlLabel,
-  Grid,
+  GridLegacy as Grid,
   IconButton,
   Link,
   ListItemIcon,
@@ -25,7 +25,7 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { TypographyOptions } from '@mui/material/styles/createTypography';
+import { TypographyVariantsOptions } from '@mui/material/styles';
 import { styled } from '@mui/system';
 import { useQueryClient } from '@tanstack/react-query';
 import { Appointment } from 'fhir/r4b';
@@ -37,8 +37,8 @@ import { CommandPaletteSearchButton } from 'src/components/CommandPaletteSearchB
 import { FlaggedReasonIcon } from 'src/components/FlaggedReasonIcon';
 import { GenericToolTip } from 'src/components/GenericToolTip';
 import { FLAGGED_REASON_FOR_VISIT_TOOLTIP, FLAGGED_REASONS_FOR_VISIT } from 'src/constants';
-import { useSendFax } from 'src/features/fax/hooks/useSendFax';
-import { SendFaxDialog } from 'src/features/fax/ui/SendFaxDialog';
+import { useSendDocuments } from 'src/features/send-documents/hooks/useSendDocuments';
+import { SendDocumentsDialog } from 'src/features/send-documents/ui/SendDocumentsDialog';
 import { CreateTaskDialog } from 'src/features/tasks/components/CreateTaskDialog';
 import { useGetPatientCoverages } from 'src/hooks/useGetPatient';
 import { useServiceCategoryAbbreviationResolver } from 'src/hooks/useServiceCategoryAbbreviation';
@@ -63,7 +63,6 @@ import { isInPersonAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getAdmitterPractitionerId, getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { extractPayerIdFromUrl, findOrgMatchingReference } from 'utils/lib/helpers/helpers';
-import { formatWeightKg, formatWeightLbs } from 'utils/lib/helpers/vitals/vitals-weight.helper';
 import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import type { VitalsWeightObservationDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
@@ -89,6 +88,7 @@ import { useAppointmentData } from '../../shared/stores/appointment/appointment.
 import { getVisitEmployerDisplay } from '../../shared/visitEmployer';
 import { ChangeStatusDropdown } from './ChangeStatusDropdown';
 import { InternalNotes } from './InternalNotes';
+import { formatHeaderWeight, KeyVitals } from './KeyVitals';
 import { PrintVisitLabelButton } from './PrintVisitLabelButton';
 
 const HeaderWrapper = styled(Box)(({ theme }) => ({
@@ -102,7 +102,7 @@ const HeaderWrapper = styled(Box)(({ theme }) => ({
 }));
 
 const PatientName = styled(Typography)(({ theme }) => ({
-  ...(theme?.typography as TypographyOptions).h4,
+  ...(theme?.typography as TypographyVariantsOptions).h4,
   textAlign: 'left',
   fontWeight: 'bold',
   color: theme.palette.primary.dark,
@@ -122,9 +122,6 @@ const PatientInfoWrapper = styled(Box)({
   alignItems: 'center',
   columnGap: '8px',
 });
-
-const formatHeaderWeight = (weightKg: number, unitSystem: VitalsHeaderUnitSystem): string =>
-  unitSystem === 'imperial' ? `${formatWeightLbs(weightKg)}lbs` : `${formatWeightKg(weightKg)}kg`;
 
 const getPatientWeightFallback = (
   weight: string | undefined,
@@ -423,7 +420,9 @@ export const Header = (): JSX.Element => {
   const [headerMenuAnchorEl, setHeaderMenuAnchorEl] = useState<null | HTMLElement>(null);
   const [careTeamAnchorEl, setCareTeamAnchorEl] = useState<null | HTMLElement>(null);
   const [showCreateTaskDialog, setShowCreateTaskDialog] = useState(false);
-  const sendFaxDialog = useSendFax(appointmentID ? { type: 'visit', appointmentId: appointmentID } : undefined);
+  const sendDocumentsController = useSendDocuments(
+    appointmentID ? { type: 'visit', appointmentId: appointmentID } : undefined
+  );
   const {
     isEncounterUpdatePending: isUpdatingPractitionerForIntake,
     handleUpdatePractitioner: handleUpdatePractitionerForIntake,
@@ -840,6 +839,7 @@ export const Header = (): JSX.Element => {
                           {reasonForVisit}
                         </PatientMetadata>
                       )}
+                      <KeyVitals vitals={encounterVitals} unitSystem={vitalsHeaderUnitSystem} />
                     </PatientInfoWrapper>
                   </Grid>
                 </PatientInfoWrapper>
@@ -911,20 +911,20 @@ export const Header = (): JSX.Element => {
                   <MenuItem
                     onClick={() => {
                       setHeaderMenuAnchorEl(null);
-                      sendFaxDialog.open();
+                      sendDocumentsController.open();
                     }}
                     disabled={!appointmentID}
                     sx={{ color: theme.palette.primary.main, fontWeight: 500 }}
-                    data-testid={dataTestIds.faxDialog.menuItem}
+                    data-testid={dataTestIds.sendDocumentsDialog.menuItem}
                   >
                     <ListItemIcon sx={{ color: theme.palette.primary.main }}>
-                      <FaxOutlinedIcon fontSize="small" />
+                      <SendOutlinedIcon fontSize="small" />
                     </ListItemIcon>
-                    Fax Documents
+                    Send Documents
                   </MenuItem>
                 </Menu>
                 <CreateTaskDialog open={showCreateTaskDialog} handleClose={() => setShowCreateTaskDialog(false)} />
-                <SendFaxDialog controller={sendFaxDialog} />
+                <SendDocumentsDialog controller={sendDocumentsController} />
               </Grid>
             </Grid>
           </Grid>

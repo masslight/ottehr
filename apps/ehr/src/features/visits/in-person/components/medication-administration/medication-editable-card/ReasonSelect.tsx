@@ -1,4 +1,4 @@
-import { FormControl, InputLabel, MenuItem, Select, Stack, TextField } from '@mui/material';
+import { FormControl, FormHelperText, InputLabel, MenuItem, Select, Stack, TextField } from '@mui/material';
 import { MutableRefObject, useEffect, useState } from 'react';
 import { UpdateMedicationOrderInput } from 'utils/lib/types/api/medication-administration.types';
 import { ReasonListCodes, reasonListValues } from '../medicationTypes';
@@ -7,13 +7,18 @@ export const ReasonSelect: React.FC<{
   updateRequestInputRef: MutableRefObject<UpdateMedicationOrderInput | null>;
   setIsReasonSelected: React.Dispatch<React.SetStateAction<boolean>>;
   dataTestId: string;
-}> = ({ updateRequestInputRef, setIsReasonSelected, dataTestId }) => {
+  /** Mark what is missing; set once the user has tried to confirm without a reason. */
+  showErrors?: boolean;
+}> = ({ updateRequestInputRef, setIsReasonSelected, dataTestId, showErrors }) => {
   const [selectedReason, setSelectedReason] = useState<ReasonListCodes | ''>('');
   const [otherReason, setOtherReason] = useState('');
 
   useEffect(() => {
     setIsReasonSelected(!selectedReason || (selectedReason === ReasonListCodes.OTHER && !otherReason.trim()));
   }, [selectedReason, otherReason, setIsReasonSelected]);
+
+  const reasonError = Boolean(showErrors) && !selectedReason;
+  const otherReasonError = Boolean(showErrors) && !otherReason.trim();
 
   const handleReasonChange = (value: ReasonListCodes): void => {
     setSelectedReason(value);
@@ -35,7 +40,7 @@ export const ReasonSelect: React.FC<{
 
   return (
     <Stack spacing={2} sx={{ mt: 2 }}>
-      <FormControl fullWidth>
+      <FormControl fullWidth error={reasonError}>
         <InputLabel>Reason</InputLabel>
         <Select
           value={selectedReason}
@@ -49,6 +54,7 @@ export const ReasonSelect: React.FC<{
             </MenuItem>
           ))}
         </Select>
+        {reasonError && <FormHelperText>Reason is required</FormHelperText>}
       </FormControl>
 
       {selectedReason === ReasonListCodes.OTHER && (
@@ -57,6 +63,8 @@ export const ReasonSelect: React.FC<{
           label="Specify reason"
           value={otherReason}
           onChange={(e) => handleOtherReasonChange(e.target.value)}
+          error={otherReasonError}
+          helperText={otherReasonError ? 'Specify the reason' : undefined}
         />
       )}
     </Stack>

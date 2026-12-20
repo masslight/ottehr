@@ -1,13 +1,15 @@
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
+import { dataTestIds } from 'src/constants/data-test-ids';
 import { filterActiveMedications } from 'utils/lib/helpers/medications/current-medications.helper';
+import { TaskProgressNoteSection } from 'utils/lib/types/data/tasks/progress-note-sections';
 import { sidebarMenuIcons } from '../../shared/components/sidebarMenuIcons';
 import { useChartData } from '../../shared/hooks/useChartData';
 import { useChartSection } from '../../shared/hooks/useChartSection';
 import { useGetAppointmentAccessibility } from '../../shared/hooks/useGetAppointmentAccessibility';
 import { useMarkChartStaleOnNavigate } from '../../shared/hooks/useMarkChartStaleOnNavigate';
 import { useAppointmentData } from '../../shared/stores/appointment/appointment.store';
-import { InPersonModal } from '../components/InPersonModal';
 import { ROUTER_PATH, routesInPerson } from '../routing/routesInPerson';
 
 export type InteractionMode = 'main' | 'readonly' | 'follow-up';
@@ -24,6 +26,7 @@ export interface RouteInPerson {
   iconKey: keyof typeof sidebarMenuIcons;
   isSkippedInNavigation?: boolean;
   groupLabel?: string;
+  taskSection: TaskProgressNoteSection | null;
 }
 
 interface InPersonNavigationContextType {
@@ -297,15 +300,9 @@ export const InPersonNavigationProvider: React.FC<{ children: ReactNode }> = ({ 
       }}
     >
       {children}
-      <InPersonModal
-        open={isModalOpen}
-        handleClose={closeModal}
-        title="Validation Error"
-        description={modalContent as React.ReactElement}
-        closeButtonText="Close"
-        confirmText="OK"
-        handleConfirm={closeModal}
-      />
+      <AppDialog variant="alert" open={isModalOpen} onClose={closeModal} title="Validation error">
+        <div data-testid={dataTestIds.dialog.inPersonModalContent}>{modalContent}</div>
+      </AppDialog>
     </InPersonNavigationContext.Provider>
   );
 };

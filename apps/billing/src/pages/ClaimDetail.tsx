@@ -36,7 +36,7 @@ import {
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
-import { FormProvider, useForm } from 'react-hook-form';
+import { Controller, FormProvider, useForm } from 'react-hook-form';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
 import { CLAIM_ATTACHMENT_REPORT_TYPE_CODES, DEFAULT_CLAIM_ATTACHMENT_REPORT_TYPE_CODE } from 'utils/lib/fhir/billing';
 import { isCustomInsuranceOrgBusinessId } from 'utils/lib/helpers/helpers';
@@ -47,9 +47,10 @@ import {
   CODE_SYSTEM_CLAIM_TYPE_CODE_NAMES,
   CODE_SYSTEM_SERVICE_CATEGORY_CODE_NAMES,
 } from 'utils/lib/helpers/rcm/constants';
+import { paymentStatusLabel } from 'utils/lib/helpers/rcm/payment-status';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { otherColors } from 'utils/lib/theme/billing-palette';
-import { DrugUnitCode } from 'utils/lib/types/data/billing/billing.constants';
+import { DrugUnitCode, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
 import {
   CreateBillingProviderInput,
   SaveServiceFacilityInput,
@@ -61,7 +62,6 @@ import {
 import {
   BillingCoverageOption,
   BillingProviderOption,
-  BillingTag,
   ClaimCoverageType,
   ClaimDetailResponse,
   ServiceFacilityItem,
@@ -94,7 +94,6 @@ import {
   renameClaimAttachment,
   runBillingRulesEngine,
   saveBillingServiceFacility,
-  searchBillingTags,
   tagBillingClaim,
   updateBillingCoverage,
   updateBillingPatient,
@@ -104,6 +103,7 @@ import {
 import { AccidentInfoFields } from '../components/AccidentInfoFields';
 import { Amount } from '../components/Amount';
 import { AttachmentsSection } from '../components/attachments/AttachmentsSection';
+import { AdditionalFieldsDialog } from '../components/claim/AdditionalFieldsDialog';
 import { ClaimDownloadsMenu } from '../components/claim/ClaimDownloadsMenu';
 import { ClaimHistory } from '../components/claim/ClaimHistory';
 import { ClaimNotesDrawer } from '../components/claim/ClaimNotesDrawer';
@@ -134,19 +134,23 @@ import {
   InstitutionalClaimAdditionalFieldsData,
 } from '../components/InstitutionalClaimAdditionalFields';
 import { NioOption, NioSelect } from '../components/NioSelect';
+import { PatientIdMeta } from '../components/PatientIdMeta';
+import { PriorAuthorizationNumberField } from '../components/PriorAuthorizationNumberField';
 import { ProviderDetailForm } from '../components/ProviderDetailSection';
 import { ReadOnlySection, thSx } from '../components/ReadOnlySection';
 import { Row } from '../components/Row';
 import { ServiceFacilityDetailForm } from '../components/ServiceFacilityDetailSection';
+import { TagAdder } from '../components/TagAdder';
 import { WriteOffsSection } from '../components/WriteOffsSection';
 import { AccidentInfoData } from '../constants/accidentInfo';
-import { claimStatusValueColor, PROVISIONAL_BALANCE_HINT } from '../constants/claimStatus';
+import { claimStatusValueColor, provisionalBalanceHint } from '../constants/claimStatus';
 import {
   CoverageForm,
   coverageToCreateInput,
   coverageToUpdateInput,
   defaultCoverageFormValues,
 } from '../constants/coverage';
+import { invoicePaymentMethodLabel } from '../constants/invoice';
 import { useApiClients } from '../hooks/useAppClients';
 import { useCoverage } from '../hooks/useCoverage';
 import { useFacilityOptionsSearch, useProviderOptionsSearch } from '../hooks/useOptionSearch';
@@ -217,19 +221,25 @@ export default function ClaimDetail(): ReactElement {
     quaternary: !!claim?.quaternaryCoverageFhirId,
   });
 
-  const fetchDetail = useCallback(async () => {
-    if (!oystehrZambda || !id) return;
+  const loadClaim = useCallback(async (): Promise<ClaimDetailResponse | undefined> => {
+    if (!oystehrZambda || !id) return undefined;
     setLoading(true);
     setError(null);
     try {
       const data = await getBillingClaimDetail(oystehrZambda, { claimId: id });
       setClaim(data);
+      return data;
     } catch (err) {
       setError(getApiError({ error: err, defaultError: 'Failed to load claim' }));
+      return undefined;
     } finally {
       setLoading(false);
     }
   }, [oystehrZambda, id]);
+
+  const fetchDetail = useCallback(async (): Promise<void> => {
+    await loadClaim();
+  }, [loadClaim]);
 
   useEffect(() => {
     void fetchDetail();
@@ -401,6 +411,7 @@ export default function ClaimDetail(): ReactElement {
   const dos = claim.dos;
   // Which engine the run button triggers for this claim (none -> no button).
   const runEngine = applicableRulesEngine(claim);
+  const patientIdMeta = <PatientIdMeta friendlyId={claim.patientFriendlyId} uuid={claim.patientClinicalId} />;
 
   const startHeaderEdit = (): void => {
     setServiceDate(claim.serviceLines[0]?.serviceDate ?? claim.created);
@@ -449,6 +460,7 @@ export default function ClaimDetail(): ReactElement {
           </Box>
           {!editingHeader ? (
             <Box sx={{ display: 'flex', gap: 3, mt: 0.5, flexWrap: 'wrap' }}>
+              {patientIdMeta}
               <Meta label="Date of Service" value={dos} />
               <Meta label="Claim ID" value={claim.id} copyable={true} />
               <Meta label="Claim Type" value={formatAntCaseString(claim.type)} />
@@ -459,6 +471,7 @@ export default function ClaimDetail(): ReactElement {
           ) : (
             <>
               <Box sx={{ display: 'flex', gap: 2.5, mt: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                {patientIdMeta}
                 <Box>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Date of Service
@@ -608,7 +621,14 @@ export default function ClaimDetail(): ReactElement {
             sx={{ borderRadius: '4px' }}
           />
         ))}
-        <TagAdder claimId={claim.id} oystehrZambda={oystehrZambda} onAdded={fetchDetail} existingTags={claim.tags} />
+        <TagAdder
+          existingTags={claim.tags}
+          onAdd={async (tagName) => {
+            if (!oystehrZambda) return;
+            await tagBillingClaim(oystehrZambda, { claimId: claim.id, action: 'add', tagName });
+            await fetchDetail();
+          }}
+        />
       </Box>
 
       <Card variant="outlined" sx={{ mb: 2, ml: 5 }}>
@@ -624,12 +644,9 @@ export default function ClaimDetail(): ReactElement {
             <Amount label="Allowed" value={claim.allowed} />
             <Amount label="Payments" sublabel="Insurance Paid" value={claim.insurancePaid} />
             <Amount label="Patient Paid" value={claim.patientPaid} />
+            {claim.nioPaid > 0 ? <Amount label="NIO Paid" value={claim.nioPaid} /> : <></>}
             {claim.writeOffsTotal > 0 ? <Amount label="Write-offs" value={claim.writeOffsTotal} /> : <></>}
-            <Amount
-              label="Balance"
-              value={claim.balance}
-              hint={claim.adjudicated ? undefined : PROVISIONAL_BALANCE_HINT}
-            />
+            <Amount label="Balance" value={claim.balance} hint={provisionalBalanceHint(claim)} />
             <Box>
               <Typography variant="caption" color="text.secondary">
                 Responsible Party
@@ -654,7 +671,7 @@ export default function ClaimDetail(): ReactElement {
             <Tab label="Claim Properties" value="1" />
             <Tab label="Dx, Service Lines & Remits" value="2" />
             <Tab label="Attachments" value="3" />
-            <Tab label="Patient Payments & Write-offs" value="4" />
+            <Tab label="Payments & Write-offs" value="4" />
             <Tab label="Other Claims" value="5" />
             <Tab label="History" value="6" />
           </TabList>
@@ -665,6 +682,7 @@ export default function ClaimDetail(): ReactElement {
               coverageType="primary"
               claim={claim}
               updateResource={updateResource}
+              refetchClaim={loadClaim}
               getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.coverageFhirId}
               showAddButton={!showCoverageMap.secondary}
               onAdd={() =>
@@ -681,6 +699,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="secondary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.secondaryCoverageFhirId}
                 showAddButton={!showCoverageMap.tertiary}
                 onAdd={() =>
@@ -700,6 +719,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="tertiary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.tertiaryCoverageFhirId}
                 showAddButton={!showCoverageMap.quaternary}
                 onAdd={() =>
@@ -719,6 +739,7 @@ export default function ClaimDetail(): ReactElement {
                 coverageType="quaternary"
                 claim={claim}
                 updateResource={updateResource}
+                refetchClaim={loadClaim}
                 getCoverageIdFromClaim={(claim: ClaimDetailResponse) => claim.quaternaryCoverageFhirId}
                 showAddButton={false}
                 onAdd={() => {}}
@@ -726,14 +747,16 @@ export default function ClaimDetail(): ReactElement {
             ) : (
               <></>
             )}
+            <MedicareSecondaryReasonSection claim={claim} updateResource={updateResource} />
             <NonInsurancePayerSection claim={claim} updateResource={updateResource} />
             <RenderingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
             <FacilitySection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
-            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={fetchDetail} />
+            <BillingProviderSection claim={claim} updateResource={updateResource} refetchClaim={loadClaim} />
             <AccidentInfoSection claim={claim} updateResource={updateResource} />
             {claim.type === 'institutional' && (
               <InstitutionalClaimAdditionalFieldsSection claim={claim} updateResource={updateResource} />
             )}
+            <AdditionalFieldsSection claim={claim} updateResource={updateResource} />
           </TabPanel>
 
           <TabPanel value="2" sx={{ px: 0, pt: 2 }}>
@@ -751,6 +774,9 @@ export default function ClaimDetail(): ReactElement {
 
           <TabPanel value="4" sx={{ px: 0, pt: 2 }}>
             <ClaimInvoicesSection claim={claim} refetchClaim={fetchDetail} />
+            {(claim.nonInsurancePayerFhirId || claim.nioPayments.length > 0) && (
+              <NioPaymentsSection payments={claim.nioPayments} />
+            )}
             <PatientPaymentsSection payments={claim.patientPayments} />
             <WriteOffsSection
               claimId={claim.id}
@@ -765,6 +791,9 @@ export default function ClaimDetail(): ReactElement {
               tertiaryPayerId={claim.tertiaryPayerId}
               quaternaryPayerName={claim.quaternaryPayerName}
               quaternaryPayerId={claim.quaternaryPayerId}
+              nonInsurancePayerName={claim.nonInsurancePayerName}
+              nonInsurancePayerFhirId={claim.nonInsurancePayerFhirId}
+              arStage={claim.statuses.arStage}
             />
           </TabPanel>
 
@@ -784,7 +813,7 @@ export default function ClaimDetail(): ReactElement {
           title={runEngine.runButtonLabel}
           confirmLabel={getSubmitClaimLabel(skipRules, rulesEngine, submissionType)}
           loading={submitting}
-          onConfirm={() => void handleRunRulesEngine()}
+          onConfirm={() => void submitMethods.handleSubmit(handleRunRulesEngine)()}
           onCancel={() => setConfirmingSubmit(false)}
         >
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr', gap: 2.25, maxWidth: 680 }}>
@@ -880,6 +909,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim,
   claim,
   updateResource,
+  refetchClaim,
   showAddButton,
   onAdd,
 }: {
@@ -887,6 +917,7 @@ export function InsuranceSection({
   getCoverageIdFromClaim: (claim: ClaimDetailResponse) => string | undefined;
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
   showAddButton: boolean;
   onAdd: () => void;
 }): ReactElement {
@@ -938,8 +969,15 @@ export function InsuranceSection({
       if (!coverageId) {
         if (selectedCoverage?.id) {
           // Selected from some base, add it to claim and update below
-          await updateResource('Claim', claim.id, { coverageId: selectedCoverage.id, coverageType });
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            { coverageId: selectedCoverage.id, coverageType },
+            false
+          );
+          if (attachError) return attachError;
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           coverageId = getCoverageIdFromClaim(updatedClaim);
         } else {
           // No base selected, make a new one and attach it
@@ -954,7 +992,7 @@ export function InsuranceSection({
         // Handle updating claim-level payer ID and plan type if editing primary insurance
         // safe to look at this since it's a claim-level field
         if (data.payerId && data.payerId !== claim.payorFhirId) {
-          const err = await updateResource('Claim', claim.id, { payerId: data.payerId });
+          const err = await updateResource('Claim', claim.id, { payerId: data.payerId }, false);
           if (err) return err;
         }
       }
@@ -965,6 +1003,12 @@ export function InsuranceSection({
         ...coverageToUpdateInput({ ...data, insuranceType: undefined }, coverageId),
         claimId: claim.id,
       });
+      // Clear medicare secondary reason, which is a claim property
+      if (!isMedicarePlanType(data.planType)) {
+        const err = await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: '' }, false);
+        if (err) return err;
+      }
+      await refetchClaim();
       resetFields();
       await refetchCoverage();
       return null;
@@ -1103,6 +1147,76 @@ export function InsuranceSection({
           </Box>
         </Box>
       )}
+    </EditableSection>
+  );
+}
+
+function MedicareSecondaryReasonSection({
+  claim,
+  updateResource,
+}: {
+  claim: ClaimDetailResponse;
+
+  updateResource: UpdateFn;
+}): ReactElement {
+  const [reason, setReason] = useState(claim.medicareSecondaryReasonCode ?? '');
+  const setLoading = useCallback(() => {}, []);
+  const setError = useCallback(() => {}, []);
+  const [secondaryCoverage] = useCoverage({
+    id: claim.secondaryCoverageFhirId,
+    onLoading: setLoading,
+    onError: setError,
+  });
+  const [tertiaryCoverage] = useCoverage({
+    id: claim.tertiaryCoverageFhirId,
+    onLoading: setLoading,
+    onError: setError,
+  });
+  const [quaternaryCoverage] = useCoverage({
+    id: claim.quaternaryCoverageFhirId,
+    onLoading: setLoading,
+    onError: setError,
+  });
+  const isMedicareSecondary = useMemo(
+    () =>
+      [secondaryCoverage?.planType, tertiaryCoverage?.planType, quaternaryCoverage?.planType].some(isMedicarePlanType),
+    [secondaryCoverage, tertiaryCoverage, quaternaryCoverage]
+  );
+  const handleSave = useCallback(async () => {
+    await updateResource('Claim', claim.id, { medicareSecondaryReasonCode: reason });
+  }, [claim.id, reason, updateResource]);
+  if (!isMedicareSecondary) {
+    return <></>;
+  }
+  return (
+    <EditableSection
+      title="Medicare as Non-Primary Insurance Reason"
+      defaultValues={{ reason: '' }}
+      onSave={handleSave}
+      onCancel={() => setReason(claim.medicareSecondaryReasonCode ?? '')}
+      editForm={
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+          <Select size="small" value={reason} onChange={(e) => setReason(e.target.value)}>
+            <MenuItem key={'none'} value={''}>
+              <em>None</em>
+            </MenuItem>
+            {Object.entries(MEDICARE_SECONDARY_REASON_OPTIONS).map(([key, value]) => (
+              <MenuItem key={key} value={key}>
+                {value}
+              </MenuItem>
+            ))}
+          </Select>
+        </Box>
+      }
+    >
+      <Row
+        label="Reason"
+        value={
+          claim.medicareSecondaryReasonCode
+            ? MEDICARE_SECONDARY_REASON_OPTIONS[claim.medicareSecondaryReasonCode]
+            : undefined
+        }
+      />
     </EditableSection>
   );
 }
@@ -1426,7 +1540,7 @@ function BillingProviderSection({
 }: {
   claim: ClaimDetailResponse;
   updateResource: UpdateFn;
-  refetchClaim: () => Promise<void>;
+  refetchClaim: () => Promise<ClaimDetailResponse | undefined>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
 
@@ -1465,14 +1579,20 @@ function BillingProviderSection({
         'providerId' in payload && payload.providerId && !selectedProvider ? payload.providerId : undefined;
       if (!providerId) {
         if (selectedProvider?.id) {
-          const attachError = await updateResource('Claim', claim.id, {
-            billingProvider: {
-              id: selectedProvider.id,
-              type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+          const attachError = await updateResource(
+            'Claim',
+            claim.id,
+            {
+              billingProvider: {
+                id: selectedProvider.id,
+                type: selectedProvider.kind === 'organization' ? 'Organization' : 'Practitioner',
+              },
             },
-          });
+            false
+          );
           if (attachError) return attachError;
-          const updatedClaim = await getBillingClaimDetail(oystehrZambda, { claimId: claim.id });
+          const updatedClaim = await refetchClaim();
+          if (!updatedClaim) return 'Failed to load claim';
           providerId = updatedClaim.billingProviderFhirId;
           await updateBillingProvider(oystehrZambda, { ...payload, providerId, claimId: claim.id });
           await refetchClaim();
@@ -1615,6 +1735,36 @@ function InstitutionalClaimAdditionalFieldsSection({
   );
 }
 
+function AdditionalFieldsSection({
+  claim,
+  updateResource,
+}: {
+  claim: ClaimDetailResponse;
+  updateResource: UpdateFn;
+}): ReactElement {
+  const defaultValues = useMemo(() => ({ priorAuthorizationNumber: claim.priorAuthorizationNumber }), [claim]);
+
+  return (
+    <EditableSection<{ priorAuthorizationNumber: string }>
+      title="Additional Fields"
+      defaultValues={defaultValues}
+      onSave={({ priorAuthorizationNumber }) => updateResource('Claim', claim.id, { priorAuthorizationNumber })}
+      editForm={
+        <Box sx={{ maxWidth: 680 }}>
+          <Controller
+            name="priorAuthorizationNumber"
+            render={({ field: { value, onChange, onBlur, ref } }) => (
+              <PriorAuthorizationNumberField value={value} onChange={onChange} onBlur={onBlur} inputRef={ref} />
+            )}
+          />
+        </Box>
+      }
+    >
+      <Row label="Prior Authorization Number" value={claim.priorAuthorizationNumber} />
+    </EditableSection>
+  );
+}
+
 function DiagnosesSection({
   claim,
   updateResource,
@@ -1680,6 +1830,7 @@ function ServiceLinesSection({
   const toRows = useCallback(
     (): ServiceLineRow[] =>
       claim.serviceLines.map((line) => ({
+        sequence: line.sequence,
         cptCode: line.cptCode,
         modifiers: line.modifiers.join(', '),
         units: String(line.units),
@@ -1692,6 +1843,7 @@ function ServiceLinesSection({
           ? { ndc: line.drug.ndc, quantity: String(line.drug.quantity), units: line.drug.units as DrugUnitCode }
           : null,
         orderingProvider: line.orderingProvider ?? null,
+        priorAuthorizationNumber: line.priorAuthorizationNumber ?? '',
       })),
     [claim]
   );
@@ -1701,6 +1853,7 @@ function ServiceLinesSection({
   // indexes into claim.serviceLines for the read-only view's "edit one detail only" dialogs
   const [drugEditIndex, setDrugEditIndex] = useState<number | null>(null);
   const [providerEditIndex, setProviderEditIndex] = useState<number | null>(null);
+  const [additionalFieldsEditIndex, setAdditionalFieldsEditIndex] = useState<number | null>(null);
 
   const resetFields = useCallback((): void => setRows(toRows()), [toRows]);
 
@@ -1727,6 +1880,7 @@ function ServiceLinesSection({
           .map((m) => m.trim())
           .filter(Boolean);
         return {
+          ...(row.sequence ? { sequence: row.sequence } : {}),
           cptCode: row.cptCode.trim(),
           units: Number(row.units),
           charges: Number(row.charges),
@@ -1739,17 +1893,18 @@ function ServiceLinesSection({
             ? { drug: { ndc: row.drug.ndc, quantity: Number(row.drug.quantity), units: row.drug.units } }
             : {}),
           ...(row.orderingProvider ? { orderingProvider: row.orderingProvider } : {}),
+          ...(row.priorAuthorizationNumber ? { priorAuthorizationNumber: row.priorAuthorizationNumber } : {}),
         };
       }),
     });
 
-  // Saves one line's medication or ordering-provider detail from the read-only view, keeping all lines as-is.
+  // Saves one line's medication, ordering-provider or additional fields from the read-only view, keeping all lines as-is.
   // The whole serviceLines array is rewritten from the current claim snapshot, so the dialog stays open (and
   // modal) until the save and refetch finish; otherwise a second edit could overwrite the first with stale lines.
   const [savingLineExtras, setSavingLineExtras] = useState(false);
   const saveLineExtras = async (
     index: number,
-    patch: Partial<Pick<ServiceLineRow, 'drug' | 'orderingProvider'>>
+    patch: Partial<Pick<ServiceLineRow, 'drug' | 'orderingProvider' | 'priorAuthorizationNumber'>>
   ): Promise<void> => {
     if (savingLineExtras) return;
     setSavingLineExtras(true);
@@ -1761,6 +1916,7 @@ function ServiceLinesSection({
     }
     setDrugEditIndex(null);
     setProviderEditIndex(null);
+    setAdditionalFieldsEditIndex(null);
   };
   const drugEditRow = drugEditIndex !== null ? claimRows[drugEditIndex] : undefined;
   const providerEditRow = providerEditIndex !== null ? claimRows[providerEditIndex] : undefined;
@@ -1781,7 +1937,12 @@ function ServiceLinesSection({
       }
     >
       {claim.serviceLines.length > 0 ? (
-        <ServiceLinesTable claim={claim} onDrugClick={setDrugEditIndex} onProviderClick={setProviderEditIndex} />
+        <ServiceLinesTable
+          claim={claim}
+          onDrugClick={setDrugEditIndex}
+          onProviderClick={setProviderEditIndex}
+          onAdditionalFieldsClick={setAdditionalFieldsEditIndex}
+        />
       ) : (
         <Typography variant="body2" color="text.secondary">
           No service lines
@@ -1809,6 +1970,14 @@ function ServiceLinesSection({
               : undefined
           }
           onClose={() => setProviderEditIndex(null)}
+          saving={savingLineExtras}
+        />
+      )}
+      {additionalFieldsEditIndex !== null && claimRows[additionalFieldsEditIndex] && (
+        <AdditionalFieldsDialog
+          value={claimRows[additionalFieldsEditIndex]}
+          onSave={(fields) => void saveLineExtras(additionalFieldsEditIndex, fields)}
+          onClose={() => setAdditionalFieldsEditIndex(null)}
           saving={savingLineExtras}
         />
       )}
@@ -1961,7 +2130,54 @@ function PatientPaymentsSection({ payments }: { payments: ClaimDetailResponse['p
                   <TableCell>{payment.method || '-'}</TableCell>
                   <TableCell>{payment.description || '-'}</TableCell>
                   <TableCell>{payment.checkNumber || '-'}</TableCell>
-                  <TableCell>{payment.status || '-'}</TableCell>
+                  <TableCell>{paymentStatusLabel(payment) || '-'}</TableCell>
+                  <TableCell align="right">{formatCurrency(payment.amount)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+    </ReadOnlySection>
+  );
+}
+
+function NioPaymentsSection({ payments }: { payments: ClaimDetailResponse['nioPayments'] }): ReactElement {
+  return (
+    <ReadOnlySection title="NIO Payments">
+      {payments.length === 0 ? (
+        'No NIO payments yet'
+      ) : (
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell sx={thSx}>Date</TableCell>
+                <TableCell sx={thSx}>Method</TableCell>
+                <TableCell sx={thSx}>Reference #</TableCell>
+                <TableCell sx={thSx}>Invoice</TableCell>
+                <TableCell sx={thSx}>Status</TableCell>
+                <TableCell sx={thSx} align="right">
+                  Amount
+                </TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {payments.map((payment) => (
+                <TableRow key={payment.paymentNoticeId}>
+                  <TableCell>{formatDate(payment.paymentDate) || '-'}</TableCell>
+                  <TableCell>{invoicePaymentMethodLabel(payment.method) || '-'}</TableCell>
+                  <TableCell>{payment.reference || '-'}</TableCell>
+                  <TableCell>
+                    {payment.invoiceId ? (
+                      <MuiLink component={RouterLink} to={`/invoices/${payment.invoiceId}`} underline="hover">
+                        View invoice
+                      </MuiLink>
+                    ) : (
+                      '-'
+                    )}
+                  </TableCell>
+                  <TableCell>{paymentStatusLabel(payment) || '-'}</TableCell>
                   <TableCell align="right">{formatCurrency(payment.amount)}</TableCell>
                 </TableRow>
               ))}
@@ -1996,83 +2212,6 @@ export function Meta({ label, value, copyable }: { label: string; value: string;
   );
 }
 
-function TagAdder({
-  claimId,
-  oystehrZambda,
-  onAdded,
-  existingTags,
-}: {
-  claimId: string;
-  oystehrZambda: ReturnType<typeof useApiClients>['oystehrZambda'];
-  onAdded: () => Promise<void>;
-  existingTags: string[];
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const [allTags, setAllTags] = useState<BillingTag[]>([]);
-  const [addError, setAddError] = useState<string | null>(null);
-
-  const loadTags = useCallback(async (): Promise<void> => {
-    if (!oystehrZambda) return;
-    setAddError(null);
-    try {
-      const res = await searchBillingTags(oystehrZambda);
-      setAllTags(res.tags ?? []);
-    } catch (err) {
-      setAllTags([]);
-      setAddError(getApiError({ error: err, defaultError: 'Failed to load tags' }));
-    }
-  }, [oystehrZambda]);
-
-  const handleAdd = useCallback(
-    async (tagName: string): Promise<void> => {
-      if (!oystehrZambda) return;
-      setAddError(null);
-      try {
-        await tagBillingClaim(oystehrZambda, { claimId, action: 'add', tagName });
-      } catch (err) {
-        setAddError(getApiError({ error: err, defaultError: 'Failed to add tag' }));
-        return;
-      }
-      setOpen(false);
-      await onAdded();
-    },
-    [oystehrZambda, claimId, onAdded]
-  );
-
-  const available = allTags.filter((t) => !existingTags.includes(t.name));
-
-  return (
-    <>
-      <Chip
-        label="+ Tag"
-        size="small"
-        variant="outlined"
-        onClick={() => {
-          setOpen(!open);
-          if (!open) void loadTags();
-        }}
-        sx={{ borderRadius: '4px', cursor: 'pointer', borderStyle: 'dashed' }}
-      />
-      {open && available.length > 0 && (
-        <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', alignItems: 'center' }}>
-          {available.map((t) => (
-            <Chip
-              key={t.id || t.name}
-              label={t.name}
-              size="small"
-              color="primary"
-              variant="outlined"
-              onClick={() => void handleAdd(t.name)}
-              sx={{ borderRadius: '4px', cursor: 'pointer' }}
-            />
-          ))}
-          {addError && (
-            <Typography variant="caption" color="error">
-              {addError}
-            </Typography>
-          )}
-        </Box>
-      )}
-    </>
-  );
+function isMedicarePlanType(type?: string): boolean {
+  return ['MA', 'MB'].includes(type ?? '');
 }

@@ -8,8 +8,10 @@ import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
 import { getAppointmentResourceById } from 'utils/lib/fhir/appointments';
 import { FHIR_ZAPEHR_URL } from 'utils/lib/fhir/constants';
 import {
+  CriticalUpdateBy,
   getAddressStringForScheduleResource,
   getAppointmentMetaTagOpForStatusUpdate,
+  getStaffCriticalUpdateBy,
   isPostTelemedAppointment,
 } from 'utils/lib/fhir/helpers';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
@@ -30,6 +32,7 @@ import {
   NOT_AUTHORIZED,
   POST_TELEMED_APPOINTMENT_CANT_BE_CANCELED_ERROR,
 } from 'utils/lib/types/errors';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { DATETIME_FULL_NO_YEAR } from 'utils/lib/validation/constants';
 import { checkIsEHRUser, getCaller } from '../../../shared/auth';
 import { sendSmsToRelatedPersons } from '../../../shared/communication';
@@ -132,10 +135,10 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
 
   // stamp critical update tag so this event can be surfaced in activity logs
   const formattedUserNumber = formatPhoneNumberDisplay(user?.name?.replace('+1', ''));
-  const cancelledBy = m2m
+  const cancelledBy: string | CriticalUpdateBy = m2m
     ? `M2M Client ${m2m.id}`
     : user && isEHRUser
-    ? `Staff ${user?.email}`
+    ? getStaffCriticalUpdateBy(user)
     : `Patient${formattedUserNumber ? ` ${formattedUserNumber}` : ''}`;
 
   const fhirCancellationReason: Coding = {
@@ -256,7 +259,7 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
   console.log('building location information');
   //const locationInformation: AvailableLocationInformation = getLocationInformation(oystehr, scheduleResource);
 
-  if (!silent) {
+  const sendCancellationEmail = async (): Promise<void> => {
     if (email) {
       console.group('sendCancellationEmail');
       try {
@@ -289,7 +292,9 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
     } else {
       console.log('No email found. Skipping sending email.');
     }
+  };
 
+  const sendCancellationText = async (): Promise<void> => {
     console.group('Send cancel message request');
     const WEBSITE_URL = getSecret(SecretsKeys.WEBSITE_URL, secrets);
 
@@ -329,9 +334,15 @@ export const index = wrapHandler('cancel-appointment', async (input: ZambdaInput
       });
     }
     console.groupEnd();
-  } else {
+  };
+
+  if (silent) {
     console.log('Cancelling silently. Skipping email and text.');
   }
+
+  const notifications: Promise<void>[] = silent ? [] : [sendCancellationEmail(), sendCancellationText()];
+  const notificationResults = await Promise.allSettled(notifications);
+  throwIfAnyRejected(notificationResults);
 
   await createAuditEvent(AuditableZambdaEndpoints.appointmentCancel, oystehr, input, patient.id || '', secrets);
 

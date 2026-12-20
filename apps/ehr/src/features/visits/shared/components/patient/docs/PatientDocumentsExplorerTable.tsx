@@ -2,8 +2,8 @@
 import DeleteIcon from '@mui/icons-material/Delete';
 import DownloadIcon from '@mui/icons-material/Download';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
-import FaxOutlinedIcon from '@mui/icons-material/FaxOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import {
   Box,
   IconButton,
@@ -17,23 +17,23 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { FC, useCallback, useMemo, useState } from 'react';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
-import { RoundedButton } from 'src/components/RoundedButton';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { stripFileExtension } from 'src/helpers/files.helper';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
 import { DownloadDocumentOptions, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
+import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
+import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
 import { FAX_PACKET_CODE, MEDICAL_RECORD_EXPORT_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { isFaxableAttachment } from 'utils/lib/utils/file';
 
 export enum DocumentTableActionType {
   ActionDownload = 'ActionDownload',
-  ActionFax = 'ActionFax',
+  ActionSend = 'ActionSend',
   ActionRename = 'ActionRename',
   ActionDelete = 'ActionDelete',
 }
@@ -42,13 +42,13 @@ export type DocumentTableActions = {
   isActionAllowed: (documentId: string, actionType: DocumentTableActionType) => boolean;
   onDocumentDownload: (documentId: string, options?: DownloadDocumentOptions) => Promise<void>;
   /** Opens the fax dialog for this document; faxing is a single-document action by design. */
-  onDocumentFax: (documentId: string) => void;
+  onDocumentSend: (documentId: string) => void;
   onDocumentRename: (documentId: string, newName: string) => Promise<void>;
   onDocumentDelete: (documentId: string) => Promise<void>;
 };
 
 const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableActions }> = ({ docInfo, actions }) => {
-  const { isActionAllowed, onDocumentDownload, onDocumentFax, onDocumentRename, onDocumentDelete } = actions;
+  const { isActionAllowed, onDocumentDownload, onDocumentSend, onDocumentRename, onDocumentDelete } = actions;
   const theme = useTheme();
   const lineColor = theme.palette.primary.main;
 
@@ -87,6 +87,8 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
   };
 
   const handleRenameSubmit = async (): Promise<void> => {
+    // The field itself shows "Document name cannot be empty." as soon as it is emptied.
+    if (!newName.trim()) return;
     setRenameLoading(true);
 
     try {
@@ -141,14 +143,14 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
           </IconButton>
         )}
 
-        {isActionAllowed(docInfo.id, DocumentTableActionType.ActionFax) && isDocumentFaxable(docInfo) && (
-          <Tooltip title="Send Fax">
+        {isActionAllowed(docInfo.id, DocumentTableActionType.ActionSend) && isDocumentSendable(docInfo) && (
+          <Tooltip title="Send Document">
             <IconButton
-              aria-label="Send Fax"
-              onClick={() => onDocumentFax(docInfo.id)}
-              data-testid={dataTestIds.patientDocsPage.faxDocumentButton(docInfo.id)}
+              aria-label="Send Document"
+              onClick={() => onDocumentSend(docInfo.id)}
+              data-testid={dataTestIds.patientDocsPage.sendDocumentButton(docInfo.id)}
             >
-              <FaxOutlinedIcon fontSize="small" sx={{ verticalAlign: 'middle', color: lineColor }} />
+              <SendOutlinedIcon fontSize="small" sx={{ verticalAlign: 'middle', color: lineColor }} />
             </IconButton>
           </Tooltip>
         )}
@@ -184,70 +186,40 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
         )}
       </Menu>
 
-      <CustomDialog
+      <AppDialog
+        variant="form"
+        size="s"
         open={isRenameDialogOpen}
-        handleClose={handleRenameDialogClose}
-        title="Rename Document"
-        description={
-          <Box sx={{ width: '436px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <TextField
-              autoFocus
-              label="Document name"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              error={!newName.trim()}
-              helperText={newName.trim().length === 0 ? 'Document name cannot be empty.' : ''}
-              fullWidth
-              required
-              sx={{ mt: 1 }}
-            />
-          </Box>
-        }
-        actions={
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-            }}
-          >
-            <RoundedButton onClick={handleRenameDialogClose}>Cancel</RoundedButton>
-            <RoundedButton
-              variant="contained"
-              onClick={handleRenameSubmit}
-              loading={renameLoading}
-              disabled={!newName.trim()}
-            >
-              Save
-            </RoundedButton>
-          </Box>
-        }
-      />
+        onClose={handleRenameDialogClose}
+        title="Rename document"
+        primary={{
+          label: 'Save',
+          onClick: () => void handleRenameSubmit(),
+          loading: renameLoading,
+        }}
+      >
+        <TextField
+          autoFocus
+          label="Document name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          error={!newName.trim()}
+          helperText={newName.trim().length === 0 ? 'Document name cannot be empty.' : ''}
+          fullWidth
+          required
+          sx={{ mt: 1 }}
+        />
+      </AppDialog>
 
-      <CustomDialog
+      <AppDialog
+        variant="destructive"
         open={isDeleteDialogOpen}
-        handleClose={handleDeleteDialogClose}
-        title="Delete Document"
-        description={
-          <Box sx={{ width: '436px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <Typography>{`"${docInfo.docName}" will be permanently deleted. This action cannot be undone.`}</Typography>
-          </Box>
-        }
-        actions={
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              width: '100%',
-            }}
-          >
-            <RoundedButton onClick={handleDeleteDialogClose}>Cancel</RoundedButton>
-            <RoundedButton variant="contained" onClick={handleDeleteSubmit} loading={deleteLoading}>
-              Delete
-            </RoundedButton>
-          </Box>
-        }
-      />
+        onClose={handleDeleteDialogClose}
+        title="Delete document"
+        primary={{ label: 'Delete Document', onClick: () => void handleDeleteSubmit(), loading: deleteLoading }}
+      >
+        {`"${docInfo.docName}" will be permanently deleted. This action cannot be undone.`}
+      </AppDialog>
     </>
   );
 };
@@ -256,7 +228,7 @@ const DocActionsCell: FC<{ docInfo: PatientDocumentInfo; actions: DocumentTableA
  * Only documents a fax can actually carry get the action — offering it for a medical-record archive
  * or another unsupported format would fail later with "nothing faxable".
  */
-const isDocumentFaxable = (docInfo: PatientDocumentInfo): boolean => {
+export const isDocumentSendable = (docInfo: PatientDocumentInfo): boolean => {
   if (docInfo.typeCodes?.some((code) => code === FAX_PACKET_CODE || code === MEDICAL_RECORD_EXPORT_CODE)) return false;
   // Judged on the stored attachment, exactly as the server judges it when the fax is built — a
   // display title is not a MIME type, and offering an action the server will drop is worse than
@@ -295,7 +267,7 @@ const VisitCell: FC<{ visit?: PatientVisitOption }> = ({ visit }) => {
  * Resolves a document's visit from either linkage: EHR uploads carry an encounter, intake paperwork
  * only an appointment. Encounter is tried first — it is the more specific of the two.
  */
-const resolveDocumentVisit = (
+export const resolveDocumentVisit = (
   doc: PatientDocumentInfo,
   visitsByEncounterId: Map<string, PatientVisitOption>,
   visitsByAppointmentId: Map<string, PatientVisitOption>
@@ -311,9 +283,10 @@ const openInNewTab = (documentId: string, download: DocumentTableActions['onDocu
 const configureTableColumns = (
   actions: DocumentTableActions,
   visitsByEncounterId: Map<string, PatientVisitOption>,
-  visitsByAppointmentId: Map<string, PatientVisitOption>
-): GridColDef<PatientDocumentInfo>[] => {
-  return [
+  visitsByAppointmentId: Map<string, PatientVisitOption>,
+  pickerMode: boolean
+): DataTableColumn<PatientDocumentInfo>[] => {
+  const columns: DataTableColumn<PatientDocumentInfo>[] = [
     {
       sortable: false,
       field: 'docName',
@@ -321,7 +294,12 @@ const configureTableColumns = (
       width: 400,
       renderCell: ({ row: { id, docName } }) =>
         actions.isActionAllowed(id, DocumentTableActionType.ActionDownload) ? (
-          <Link component="button" underline="hover" onClick={() => openInNewTab(id, actions.onDocumentDownload)}>
+          <Link
+            component="button"
+            type="button"
+            underline="hover"
+            onClick={() => openInNewTab(id, actions.onDocumentDownload)}
+          >
             {docName}
           </Link>
         ) : (
@@ -334,7 +312,8 @@ const configureTableColumns = (
       headerName: 'Visit',
       width: 200,
       // Sort by the visit's date/time rather than a raw resource id, which is meaningless to order.
-      valueGetter: ({ row }) => resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
+      valueGetter: (_value, row) =>
+        resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)?.dateTime ?? '',
       renderCell: ({ row }) => (
         <VisitCell visit={resolveDocumentVisit(row, visitsByEncounterId, visitsByAppointmentId)} />
       ),
@@ -367,6 +346,7 @@ const configureTableColumns = (
       renderCell: ({ row }) => <DocActionsCell docInfo={row} actions={actions} />,
     },
   ];
+  return pickerMode ? columns.filter((column) => column.field !== 'actions') : columns;
 };
 
 export type PatientDocumentsExplorerTableProps = {
@@ -375,8 +355,13 @@ export type PatientDocumentsExplorerTableProps = {
   documentTableActions: DocumentTableActions;
   /** Used to resolve each document's visit into a date/time + visit id for the "Visit" column. */
   patientId: string;
-  selectedDocumentIds: GridRowSelectionModel;
-  onSelectedDocumentIdsChange: (selectedDocumentIds: GridRowSelectionModel) => void;
+  selectedDocumentIds: DataTableRowId[];
+  onSelectedDocumentIdsChange: (selectedDocumentIds: DataTableRowId[]) => void;
+  /**
+   * Choosing documents rather than managing them: no Action column, the name opens the document, and a
+   * selection survives the filters hiding its rows.
+   */
+  pickerMode?: boolean;
 };
 
 export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProps> = (props) => {
@@ -387,6 +372,7 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
     patientId,
     selectedDocumentIds,
     onSelectedDocumentIdsChange,
+    pickerMode = false,
   } = props;
 
   const { visitsByEncounterId, visitsByAppointmentId } = usePatientVisitOptions(patientId);
@@ -394,11 +380,11 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
   const filteredDocs = documents ?? [];
 
   const tableColumns = useMemo(() => {
-    return configureTableColumns(documentTableActions, visitsByEncounterId, visitsByAppointmentId);
-  }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId]);
+    return configureTableColumns(documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode);
+  }, [documentTableActions, visitsByEncounterId, visitsByAppointmentId, pickerMode]);
 
   return (
-    <DataGridPro
+    <DataTable
       rows={filteredDocs}
       columns={tableColumns}
       initialState={{
@@ -414,15 +400,14 @@ export const PatientDocumentsExplorerTable: FC<PatientDocumentsExplorerTableProp
       autoHeight
       loading={isLoadingDocs}
       pagination
-      disableColumnMenu
       pageSizeOptions={[10]}
       checkboxSelection
       rowSelectionModel={selectedDocumentIds}
+      keepNonExistentRowsSelected={pickerMode}
       onRowSelectionModelChange={onSelectedDocumentIdsChange}
-      disableRowSelectionOnClick
       sx={{
         border: 0,
-        '.MuiDataGrid-columnHeaderTitle': {
+        '.DataTable-columnHeaderTitle': {
           fontWeight: 500,
         },
       }}

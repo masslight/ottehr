@@ -1,0 +1,74 @@
+{
+  "id": "features-a/EditApprovedPatientEducationCodesDialog",
+  "status": "ok",
+  "title": "Edit approved patient education ICD-10 codes",
+  "source": "apps/ehr/src/features/admin/patient-education/EditApprovedPatientEducationCodesDialog.tsx",
+  "base": "AppDialog",
+  "kind": "form",
+  "where": "Admin → Patient Education → row \"edit codes\" action",
+  "shot": "features-a__EditApprovedPatientEducationCodesDialog.png",
+  "full": "features-a__EditApprovedPatientEducationCodesDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 900,
+      "height": 302,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "900px",
+      "muiMaxWidth": "Md",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Edit approved patient education codes",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Save"
+      ]
+    },
+    "variant": "form",
+    "size": "m",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Save",
+        "variant": "contained",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 811
+      }
+    ]
+  },
+  "unmatched": []
+}

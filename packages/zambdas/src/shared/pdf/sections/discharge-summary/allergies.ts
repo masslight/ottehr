@@ -10,9 +10,7 @@ export const createAllergiesSectionForDischargeSummary = <TData extends { allerg
     dataSelector: (data) => data.allergies,
     shouldRender: (sectionData) => !!sectionData.allergies?.length || !!sectionData.allergiesNotes?.length,
     render: (client, data, styles) => {
-      const allergies = data.allergies?.join('; ');
-      const notes = data.allergiesNotes?.length ? '; ' + data.allergiesNotes.join('; ') : '';
-      const fullLine = allergies + notes;
+      const fullLine = [...(data.allergies ?? []), ...(data.allergiesNotes ?? [])].join('; ');
       client.drawText(fullLine, styles.textStyles.regular);
 
       client.drawSeparatedLine(styles.lineStyles.separator);

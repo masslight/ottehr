@@ -1,16 +1,11 @@
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { LoadingButton } from '@mui/lab';
 import {
   Box,
   Button,
   Checkbox,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
   DialogContentText,
-  DialogTitle,
   Divider,
   FormControlLabel,
   IconButton,
@@ -25,6 +20,7 @@ import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import CustomBreadcrumbs from 'src/components/CustomBreadcrumbs';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { LocationBookingLinks } from 'src/features/locations/LocationBookingLinks';
 import LocationPaymentsSection from 'src/features/locations/LocationPaymentsSection';
 import {
@@ -412,14 +408,14 @@ export default function LocationConfigPage(): ReactElement {
             </Box>
 
             <Box sx={{ mt: 2 }}>
-              <LoadingButton
+              <Button
                 variant="contained"
                 onClick={handleSave}
                 loading={updateMutation.isPending}
                 disabled={noModeSelected}
               >
                 Save
-              </LoadingButton>
+              </Button>
             </Box>
 
             {canDeleteLocation && (
@@ -457,27 +453,21 @@ export default function LocationConfigPage(): ReactElement {
         )}
       </Box>
 
-      <Dialog
+      <AppDialog
+        variant="destructive"
         open={deleteDialogOpen}
-        onClose={() => {
-          if (!deleteMutation.isPending) setDeleteDialogOpen(false);
+        onClose={() => setDeleteDialogOpen(false)}
+        title={deleteWarning ? 'Delete anyway?' : 'Delete this location?'}
+        primary={{
+          label: deleteWarning ? 'Delete Anyway' : 'Delete Location',
+          onClick: runDelete,
+          loading: deleteMutation.isPending,
         }}
       >
-        <DialogTitle>{deleteWarning ? 'Delete anyway?' : 'Delete this location?'}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {deleteWarning ?? `“${name || 'This location'}” will be permanently deleted. This can't be undone.`}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDeleteDialogOpen(false)} disabled={deleteMutation.isPending}>
-            Cancel
-          </Button>
-          <LoadingButton color="error" onClick={runDelete} loading={deleteMutation.isPending}>
-            {deleteWarning ? 'Delete anyway' : 'Delete'}
-          </LoadingButton>
-        </DialogActions>
-      </Dialog>
+        <DialogContentText>
+          {deleteWarning ?? `“${name || 'This location'}” will be permanently deleted. This can't be undone.`}
+        </DialogContentText>
+      </AppDialog>
     </Box>
   );
 }

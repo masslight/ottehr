@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon';
 import { getReasonForVisitOptionsForServiceCategory } from 'utils/lib/config-helpers/booking';
 import { AppointmentContext } from 'utils/lib/config-helpers/patient-record';
 import { getReasonForVisitAndAdditionalDetailsFromAppointment } from 'utils/lib/fhir/appointments';
@@ -7,13 +8,13 @@ import { getCoding } from 'utils/lib/fhir/helpers';
 import { isInPersonAppointment, isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { Secrets } from 'utils/lib/secrets';
 import { ServiceMode } from 'utils/lib/types/common';
-import { createClinicalOystehrClient } from '../helpers';
 import { DataComposer, generatePdf, PdfRenderConfig, StyleFactory } from './pdf-common';
 import { rgbNormalized } from './pdf-utils';
 import { composeAttorneyData, createAttorneyInfoSection } from './sections/attorneyInfo';
 import { composeConsentFormsData, createConsentFormsSection } from './sections/consentFormsInfo';
 import { composeContactData, createContactInfoSection } from './sections/contactInfo';
 import { composeDocumentsData, createDocumentsSection } from './sections/documents';
+import { composeEligibilityData, createEligibilitySection } from './sections/eligibilityInfo';
 import { composeEmergencyContactData, createEmergencyContactInfoSection } from './sections/emergencyContactInfo';
 import { composeEmployerData, createEmployerInfoSection } from './sections/employerInfo';
 import {
@@ -32,7 +33,6 @@ import { composePharmacyData, createPharmacyFormsSection } from './sections/phar
 import { composePrimaryCarePhysicianData, createPrimaryCarePhysicianSection } from './sections/primaryCarePhysician';
 import { composeResponsiblePartyData, createResponsiblePartySection } from './sections/responsiblePartyInfo';
 import { composeVisitData, createVisitInfoSection } from './sections/visitInfo';
-import { fetchServiceCategoryCatalog } from './service-category-catalog';
 import { AssetPaths, PdfResult, VisitDetailsData, VisitDetailsInput } from './types';
 
 // Build the same `AppointmentContext` the EHR's VisitDetailsPage feeds into
@@ -84,7 +84,9 @@ const composeVisitDetailsData: DataComposer<VisitDetailsInput, VisitDetailsData>
     consents,
     questionnaireResponse,
     payments,
+    coverageChecks,
   } = input;
+  const insurances = composeInsuranceData({ coverages, insuranceOrgs });
 
   return {
     appointmentContext: buildAppointmentContext(input),
@@ -94,7 +96,7 @@ const composeVisitDetailsData: DataComposer<VisitDetailsInput, VisitDetailsData>
     details: composePatientDetailsData({ patient }),
     pcp: composePrimaryCarePhysicianData({ physician }),
     pharmacy: composePharmacyData(pharmacy),
-    insurances: composeInsuranceData({ coverages, insuranceOrgs }),
+    insurances,
     responsibleParty: composeResponsiblePartyData({ guarantorResource }),
     consentForms: composeConsentFormsData({ encounter, consents, questionnaireResponse, timezone }),
     documents: composeDocumentsData(documents),
@@ -107,6 +109,7 @@ const composeVisitDetailsData: DataComposer<VisitDetailsInput, VisitDetailsData>
     }),
     omEmployer: composeOccupationalMedicineEmployerData({ employerName: occupationalMedicineEmployerName }),
     paymentHistory: composePatientPaymentsData({ payments }),
+    eligibility: composeEligibilityData({ coverages, insurances, coverageChecks, timezone }),
   };
 };
 
@@ -154,7 +157,7 @@ const createVisitDetailsStyles: StyleFactory = (assets) => ({
   },
 });
 
-const visitDetailsRenderConfig: PdfRenderConfig<VisitDetailsData> = {
+export const visitDetailsRenderConfig: PdfRenderConfig<VisitDetailsData> = {
   header: {
     title: 'VISIT DETAILS',
     leftSection: createPatientHeader(),
@@ -172,6 +175,7 @@ const visitDetailsRenderConfig: PdfRenderConfig<VisitDetailsData> = {
     { ...createPatientDetailsSection(), preferredWidth: 'column' },
     { ...createPrimaryCarePhysicianSection(), preferredWidth: 'column' },
     { ...createResponsiblePartySection(), preferredWidth: 'column' },
+    { ...createEligibilitySection(), preferredWidth: 'column' },
     { ...createEmployerInfoSection(), preferredWidth: 'column' },
     { ...createOccupationalMedicineEmployerSection(), preferredWidth: 'column' },
     { ...createEmergencyContactInfoSection(), preferredWidth: 'column' },
@@ -187,14 +191,17 @@ export const createVisitDetailsPdf = async (
   secrets: Secrets | null,
   token: string
 ): Promise<PdfResult> => {
-  const serviceCategories = await fetchServiceCategoryCatalog(createClinicalOystehrClient(token, secrets));
+  const visitDate = DateTime.fromISO(input.appointment.start ?? '').setZone(input.timezone);
+  const title = visitDate.isValid ? `Visit Details: ${visitDate.toFormat('MM-dd-yyyy')}` : 'Visit Details';
+
   return generatePdf(
-    { ...input, serviceCategories },
+    input,
     composeVisitDetailsData,
     visitDetailsRenderConfig,
     {
       patientId: input.patient.id!,
       fileName: 'VisitDetails.pdf',
+      title,
       bucketName: BUCKET_NAMES.VISIT_NOTES,
     },
     secrets,

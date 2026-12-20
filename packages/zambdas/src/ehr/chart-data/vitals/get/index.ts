@@ -1,6 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { Appointment, Encounter, Observation, ObservationComponent, Patient, Practitioner } from 'fhir/r4b';
+import { Appointment, Encounter, Location, Observation, ObservationComponent, Patient, Practitioner } from 'fhir/r4b';
 import { PRIVATE_EXTENSION_BASE_URL } from 'utils/lib/fhir/constants';
 import { getFullName } from 'utils/lib/fhir/patient';
 import {
@@ -16,7 +16,9 @@ import {
   VITAL_SYSTOLIC_BLOOD_PRESSURE_LOINC_CODE,
   VITAL_WEIGHT_PATIENT_REFUSED_OPTION_SNOMED_CODE,
 } from 'utils/lib/fhir/vitals';
+import { VitalsSchema } from 'utils/lib/helpers/vitals/config-schema';
 import { convertVitalsListToMap } from 'utils/lib/helpers/vitals/utils';
+import { withoutBMIUnder24Months } from 'utils/lib/helpers/vitals/vitals-bmi.helper';
 import { VitalFieldNames } from 'utils/lib/types/api/chart-data/chart-data.constants';
 import {
   PATIENT_VITALS_META_SYSTEM,
@@ -36,10 +38,11 @@ import {
   INVALID_INPUT_ERROR,
   MISSING_REQUIRED_PARAMETERS,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import * as z from 'zod';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
-import { createClinicalOystehrClient } from '../../../../shared/helpers';
+import { createClinicalOystehrClient, resolveTimezone } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
 import {
@@ -66,16 +69,16 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<GetVitalsResponseData> => {
-  const { encounter, mode, patient } = input;
+  const { encounter, mode, patient, timezone, visitStart, vitalsAlertConfig } = input;
   const alertContext: VitalAlertContext = {
     patientDOB: patient.birthDate,
     patientSex: patient.gender,
-    vitalsAlertConfig: await getVitalsEngineConfig(oystehr),
+    vitalsAlertConfig,
   };
   if (!mode.historical) {
     // Fetch current vitals for the encounter
     const list = await fetchVitalsForEncounter(encounter.id, oystehr, alertContext);
-    const map = convertVitalsListToMap(list);
+    const map = convertVitalsListToMap(withoutBMIUnder24Months(list, patient.birthDate, timezone, visitStart));
     return map;
   } else {
     const list = await fetchVitalsPriorToEncounter(
@@ -83,7 +86,7 @@ const performEffect = async (input: EffectInput, oystehr: Oystehr): Promise<GetV
       oystehr,
       alertContext
     );
-    const map = convertVitalsListToMap(list);
+    const map = convertVitalsListToMap(withoutBMIUnder24Months(list, patient.birthDate, timezone));
     return map;
   }
 };
@@ -354,6 +357,7 @@ type AllOtherFields =
   | VitalFieldNames.VitalTemperature
   | VitalFieldNames.VitalRespirationRate
   | VitalFieldNames.VitalHeight
+  | VitalFieldNames.VitalHeadCircumference
   | VitalFieldNames.VitalWeight
   | VitalFieldNames.VitalBMI;
 
@@ -439,18 +443,35 @@ interface EncounterWithId extends Encounter {
   id: string;
 }
 
-interface EffectInput {
+interface EncounterInput {
   encounter: EncounterWithId;
   mode: { historical: true; searchBefore: string } | { historical: false };
   patientId: string;
   patient: Patient;
+  timezone: string;
+  visitStart?: string;
+}
+
+interface EffectInput extends EncounterInput {
+  vitalsAlertConfig: VitalsSchema;
 }
 
 const complexValidation = async (input: InputParameters, oystehr: Oystehr): Promise<EffectInput> => {
+  const [encounterInputResult, vitalsAlertConfigResult] = await Promise.allSettled([
+    validateEncounter(input, oystehr),
+    getVitalsEngineConfig(oystehr),
+  ]);
+  return {
+    ...settledValueOrThrow(encounterInputResult),
+    vitalsAlertConfig: settledValueOrThrow(vitalsAlertConfigResult),
+  };
+};
+
+const validateEncounter = async (input: InputParameters, oystehr: Oystehr): Promise<EncounterInput> => {
   // Add any complex validation logic here if needed
   const { encounterId, mode } = input;
   const resourcesFound = (
-    await oystehr.fhir.search<Encounter | Patient | Appointment>({
+    await oystehr.fhir.search<Encounter | Patient | Appointment | Location>({
       resourceType: 'Encounter',
       params: [
         {
@@ -465,6 +486,10 @@ const complexValidation = async (input: InputParameters, oystehr: Oystehr): Prom
           name: '_include',
           value: 'Encounter:appointment',
         },
+        {
+          name: '_include:iterate',
+          value: 'Appointment:location',
+        },
       ],
     })
   ).unbundle();
@@ -472,6 +497,8 @@ const complexValidation = async (input: InputParameters, oystehr: Oystehr): Prom
   const patient = resourcesFound.find((res) => res.resourceType === 'Patient') as Patient | undefined;
   const patientId = patient?.id;
   const maybeAppointment = resourcesFound.find((res) => res.resourceType === 'Appointment') as Appointment | undefined;
+  const location = resourcesFound.find((res) => res.resourceType === 'Location') as Location | undefined;
+  const timezone = resolveTimezone(undefined, location);
 
   if (!maybeEncounter) {
     throw FHIR_RESOURCE_NOT_FOUND('Encounter');
@@ -503,6 +530,7 @@ const complexValidation = async (input: InputParameters, oystehr: Oystehr): Prom
       mode: { historical: true, searchBefore: start || '' },
       patientId,
       patient,
+      timezone,
     };
   }
 
@@ -511,5 +539,7 @@ const complexValidation = async (input: InputParameters, oystehr: Oystehr): Prom
     mode: { historical: false },
     patientId,
     patient,
+    timezone,
+    visitStart: start ?? encounter.period?.start,
   };
 };

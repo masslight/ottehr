@@ -172,10 +172,10 @@ const deleteButtonOf = (input: HTMLElement): HTMLElement | null =>
   within(rowOf(input)).queryByTestId(dataTestIds.patientRecordPage.freeFormDeleteButton);
 const deleteDialog = (): HTMLElement | null => screen.queryByRole('dialog');
 const confirmDelete = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
-  await user.click(within(deleteDialog()!).getByRole('button', { name: 'Delete' }));
+  await user.click(within(deleteDialog()!).getByRole('button', { name: 'Delete Free Form' }));
 };
 const keepNote = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
-  await user.click(within(deleteDialog()!).getByRole('button', { name: 'Keep' }));
+  await user.click(within(deleteDialog()!).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(deleteDialog()).not.toBeInTheDocument());
 };
 const RECONCILE_WARNING = 'Note saved; it may take a moment to appear after a reload';
@@ -1011,7 +1011,7 @@ describe('PatientEncountersGrid free-form encounters', () => {
       await waitForVisits();
 
       await user.click(deleteButtonOf(noteInput('Called by mistake'))!);
-      expect(within(deleteDialog()!).getByText('Delete Free Form')).toBeInTheDocument();
+      expect(within(deleteDialog()!).getByRole('heading', { name: 'Delete free form' })).toBeInTheDocument();
       expect(
         within(deleteDialog()!).getByText('Are you sure you want to delete this form? This action cannot be undone.')
       ).toBeInTheDocument();
@@ -1176,12 +1176,12 @@ describe('PatientEncountersGrid free-form encounters', () => {
       switchPatient(PATIENT_B);
       await waitFor(() => expect(countOf('Note for B')).toBe(1));
       await user.click(deleteButtonOf(noteInput('Note for B'))!);
-      expect(within(deleteDialog()!).getByRole('button', { name: 'Delete' })).toBeEnabled();
+      expect(within(deleteDialog()!).getByRole('button', { name: 'Delete Free Form' })).toBeEnabled();
 
       await act(async () => pending.resolve({ encounterId: 'note-a' }));
 
       expect(deleteDialog()).toBeInTheDocument();
-      expect(within(deleteDialog()!).getByRole('button', { name: 'Delete' })).toBeEnabled();
+      expect(within(deleteDialog()!).getByRole('button', { name: 'Delete Free Form' })).toBeEnabled();
       expect(countOf('Note for B')).toBe(1);
 
       await keepNote(user);
@@ -1447,5 +1447,29 @@ describe('PatientEncountersGrid free-form encounters', () => {
 
     expect(await screen.findByText('No encounters found')).toBeInTheDocument();
     expect(countOf('Has no status')).toBe(0);
+  });
+
+  it('hides in-person and virtual no-shows with Hide “No Show”', async () => {
+    const user = userEvent.setup();
+    setHistory(
+      PATIENT_A,
+      historyOf([
+        visit('attended', '2026-01-01T10:00:00-05:00'),
+        { ...visit('in-person-no-show', '2026-01-02T10:00:00-05:00', 'In-person Office'), status: 'no show' },
+        {
+          ...visit('virtual-no-show', '2026-01-03T10:00:00-05:00', 'Virtual Office'),
+          status: 'no show',
+          serviceMode: ServiceMode.virtual,
+        },
+      ])
+    );
+    renderGrid();
+    await waitForVisits();
+
+    await user.click(screen.getByLabelText('Hide “No Show”'));
+
+    await waitFor(() => expect(screen.queryByText('In-person Office')).not.toBeInTheDocument());
+    expect(screen.queryByText('Virtual Office')).not.toBeInTheDocument();
+    expect(screen.getByText('NY Office')).toBeInTheDocument();
   });
 });

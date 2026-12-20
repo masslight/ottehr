@@ -17,7 +17,7 @@ import { enqueueSnackbar } from 'notistack';
 import React, { ReactElement, useEffect, useMemo, useState } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ConfirmationDialog } from 'src/components/ConfirmationDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { GenericToolTip } from 'src/components/GenericToolTip';
 import { EmployeeSelectInput } from 'src/components/input/EmployeeSelectInput';
 import { LocationSelectInput } from 'src/components/input/LocationSelectInput';
@@ -27,10 +27,12 @@ import { RoundedButton } from 'src/components/RoundedButton';
 import { StatusChip } from 'src/components/StatusChip';
 import { useTaskNotes } from 'src/features/patient-notes/hooks/useTaskNotes';
 import {
+  ACTIVE_TASK_STATUSES,
   formatDate,
   TASKS_PAGE_SIZE,
   useCompleteTask,
   useGetTasks,
+  useMyActiveTaskLocations,
   VIEW_FAX,
 } from 'src/features/visits/in-person/hooks/useTasks';
 import useEvolveUser from 'src/hooks/useEvolveUser';
@@ -38,10 +40,13 @@ import PageContainer from 'src/layout/PageContainer';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { NoteDTO } from 'utils/lib/types/api/patient-notes/patient-notes.types';
 import { FAX_TASK, Task, TaskAlertCode, TaskAlertDisplay } from 'utils/lib/types/data/tasks/types';
+import { CompleteSupportChatTaskButton } from '../../support-chat/components/CompleteSupportChatTaskButton';
+import { SupportChatTaskButton } from '../../support-chat/components/SupportChatTaskButton';
 import { TASK_CATEGORY_LABEL } from '../common';
 import { CategoryChip } from '../components/CategoryChip';
 import { CreateTaskDialog } from '../components/CreateTaskDialog';
 import { MoreTaskActions } from '../components/MoreTaskActions';
+import { MyTasksInOtherLocationsHint } from '../components/MyTasksInOtherLocationsHint';
 import { TaskActionButton } from '../components/TaskActionButton';
 import { TaskNotesButton } from '../components/TaskNotesButton';
 import { TaskNotesDialog } from '../components/TaskNotesDialog';
@@ -102,14 +107,66 @@ const toFilterValue = (value: unknown): string | string[] | undefined => {
   return toItem(value);
 };
 
+const persistFilters = (values: Record<string, unknown>): URLSearchParams => {
+  const queryParams = new URLSearchParams();
+  const filtersToPersist: Record<string, string | string[]> = {};
+  for (const key in values) {
+    const value = toFilterValue(values[key]);
+    if (value) {
+      queryParams.set(key, Array.isArray(value) ? value.join(',') : value);
+      filtersToPersist[key] = value;
+    }
+  }
+  localStorage.setItem(LOCAL_STORAGE_FILTERS_KEY, JSON.stringify(filtersToPersist));
+  return queryParams;
+};
+
+// A completed fax can no longer be filed or deleted, so completing an unfiled one is confirmed first.
+const CompleteUnfiledFaxButton: React.FC<{ complete: () => Promise<void>; loading: boolean }> = ({
+  complete,
+  loading,
+}) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <RoundedButton variant="contained" onClick={() => setOpen(true)} loading={loading}>
+        Complete
+      </RoundedButton>
+      <AppDialog
+        variant="confirm"
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Complete without filing?"
+        primary={{
+          label: 'Complete',
+          loading,
+          onClick: async () => {
+            await complete();
+            setOpen(false);
+          },
+        }}
+      >
+        This fax hasn't been filed to a patient's chart. Once the task is completed, the fax can no longer be filed or
+        deleted.
+      </AppDialog>
+    </>
+  );
+};
+
 export const Tasks: React.FC = () => {
   const navigate = useNavigate();
-  const { mutateAsync: completeTask } = useCompleteTask();
+  const { mutateAsync: completeTask, isPending: isCompleting, variables: completingTask } = useCompleteTask();
   const currentUser = useEvolveUser();
   const currentUserProviderId = getIdFromReference(currentUser?.profile);
 
   const renderCompleteButton = (task: Task): ReactElement | null => {
     if (task.status !== COMPLETED && currentUserProviderId === task.assignee?.id && task.completable) {
+      if (task.chat) {
+        return <CompleteSupportChatTaskButton task={task} />;
+      }
+
+      const isCompletingTask = isCompleting && completingTask?.taskId === task.id;
+
       const complete = async (): Promise<void> => {
         try {
           await completeTask({ taskId: task.id });
@@ -119,26 +176,12 @@ export const Tasks: React.FC = () => {
           });
         }
       };
-      // A completed fax can no longer be filed or deleted, so completing an unfiled one is confirmed first.
+
       if (task.category === FAX_TASK.category && task.action?.name !== VIEW_FAX) {
-        return (
-          <ConfirmationDialog
-            key={task.id}
-            title="Complete without filing?"
-            description="This fax hasn't been filed to a patient's chart. Once the task is completed, the fax can no longer be filed or deleted."
-            response={complete}
-            actionButtons={{ proceed: { text: 'Complete' }, back: { text: 'Cancel' } }}
-          >
-            {(showDialog) => (
-              <RoundedButton variant="contained" onClick={showDialog}>
-                Complete
-              </RoundedButton>
-            )}
-          </ConfirmationDialog>
-        );
+        return <CompleteUnfiledFaxButton key={task.id} complete={complete} loading={isCompletingTask} />;
       }
       return (
-        <RoundedButton variant="contained" onClick={complete}>
+        <RoundedButton variant="contained" onClick={complete} loading={isCompletingTask}>
           Complete
         </RoundedButton>
       );
@@ -169,21 +212,7 @@ export const Tasks: React.FC = () => {
         values: true,
       },
       callback: ({ values }) => {
-        const queryParams = new URLSearchParams();
-        const filtersToPersist: Record<string, string | string[]> = {};
-        for (const key in values) {
-          const value = toFilterValue(values[key]);
-          if (value) {
-            queryParams.set(key, Array.isArray(value) ? value.join(',') : value);
-            filtersToPersist[key] = value;
-          }
-        }
-        setSearchParams(queryParams);
-        if (Object.keys(filtersToPersist).length > 0) {
-          localStorage.setItem(LOCAL_STORAGE_FILTERS_KEY, JSON.stringify(filtersToPersist));
-        } else {
-          localStorage.setItem(LOCAL_STORAGE_FILTERS_KEY, JSON.stringify({}));
-        }
+        setSearchParams(persistFilters(values));
       },
     });
     return () => callback();
@@ -202,7 +231,7 @@ export const Tasks: React.FC = () => {
     }
     if (searchParams.size === 0 && persistedFilters == null) {
       const queryParams = new URLSearchParams();
-      queryParams.set('status', 'ready,in-progress');
+      queryParams.set('status', ACTIVE_TASK_STATUSES.join(','));
       setSearchParams(queryParams);
     }
   }, [searchParams, setSearchParams]);
@@ -244,6 +273,17 @@ export const Tasks: React.FC = () => {
   }, [taskNotes]);
   const [notesTaskId, setNotesTaskId] = useState<string | undefined>();
 
+  const myActiveTaskLocations = useMyActiveTaskLocations(currentUserProviderId);
+  const selectedLocationIds = searchParams.get('location')?.split(',') ?? [];
+  const myTasksInOtherLocations = myActiveTaskLocations.filter(
+    (location) => !selectedLocationIds.includes(location.id)
+  );
+  const showMyTasksInLocation = (locationId: string): void => {
+    setSearchParams(
+      persistFilters({ location: [locationId], assignedTo: currentUserProviderId, status: ACTIVE_TASK_STATUSES })
+    );
+  };
+
   const [showCreateTaskDialog, setShowCreateTaskDialog] = useState(false);
   const onNewTaskClick = (): void => {
     setShowCreateTaskDialog(true);
@@ -263,7 +303,7 @@ export const Tasks: React.FC = () => {
       <Stack spacing={2}>
         <FormProvider {...methods}>
           <Paper>
-            <Stack direction="row" spacing={2} padding="8px">
+            <Stack direction="row" alignItems="flex-start" spacing={2} padding="8px">
               <LocationSelectInput name="location" label="Location" type="in-person" multiple limitTags={2} />
               <SelectInput
                 name="category"
@@ -283,12 +323,20 @@ export const Tasks: React.FC = () => {
                 options={Object.keys(TASK_STATUS_LABEL)}
                 getOptionLabel={(option) => TASK_STATUS_LABEL[option]}
               />
-              <RoundedButton variant="contained" onClick={onNewTaskClick} startIcon={<AddIcon />}>
+              <RoundedButton
+                variant="contained"
+                onClick={onNewTaskClick}
+                startIcon={<AddIcon />}
+                sx={{ flexShrink: 0 }}
+              >
                 New Task
               </RoundedButton>
             </Stack>
           </Paper>
         </FormProvider>
+        {myTasksInOtherLocations.length > 0 && (
+          <MyTasksInOtherLocationsHint locations={myTasksInOtherLocations} onSelect={showMyTasksInLocation} />
+        )}
         <Paper>
           <Box sx={{ position: 'relative' }}>
             {isTasksRefreshing && !isTasksLoading && (
@@ -390,12 +438,19 @@ export const Tasks: React.FC = () => {
                           )}
                         </TableCell>
                         <TableCell>
-                          <StatusChip
-                            status={TASK_STATUS_LABEL[task.status] ?? UNKNOWN}
-                            style={
-                              task.status === COMPLETED ? 'green' : task.status === 'in-progress' ? 'orange' : 'purple'
-                            }
-                          />
+                          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                            <StatusChip
+                              status={TASK_STATUS_LABEL[task.status] ?? UNKNOWN}
+                              style={
+                                task.status === COMPLETED
+                                  ? 'green'
+                                  : task.status === 'in-progress'
+                                  ? 'orange'
+                                  : 'purple'
+                              }
+                            />
+                            {task.overdue ? <StatusChip status="Overdue" style="orange" /> : null}
+                          </Stack>
                         </TableCell>
                         <TableCell>
                           <Stack direction="row" alignItems="center" spacing={1}>
@@ -405,6 +460,7 @@ export const Tasks: React.FC = () => {
                               currentUserId={currentUserProviderId}
                               onOpenNotes={() => setNotesTaskId(task.id)}
                             />
+                            {task.chat && <SupportChatTaskButton task={task} />}
                             <TaskActionButton task={task} />
                             {renderCompleteButton(task)}
                           </Stack>

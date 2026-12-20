@@ -3,6 +3,8 @@ import type { BillingInvoiceKind } from '../../../fhir/billing-invoice';
 import { SubscriberRelationship } from '../../../fhir/constants';
 import { CLAIM_ACCIDENT_TYPE, CODE_SYSTEM_CLAIM_TYPE_CODES } from '../../../helpers/rcm/constants';
 import type { PatientPaymentDTO } from '../../api/patient-payment-types';
+import type { PatientPaymentVisit } from '../../api/patient-payment-visits.types';
+import type { ListOutreachTasksResponse, OutreachTaskSummary } from '../../api/scheduled-outreach.types';
 import type {
   BillingInvoiceListStatus,
   EraClaimStatusCode,
@@ -158,12 +160,17 @@ export interface BillingProviderOption {
   };
   renders: boolean;
   bills: boolean;
+  isDefaultBillingProvider: boolean;
   isWorkingCopy: boolean;
   workingCopyReferenceResourceId?: string;
 }
 
 // Payer option from the Oystehr RCM service. id is the RCM payer id (used in payer URLs);
 // payerId is the clearinghouse payer id shown to users.
+// Whether an RCM payer accepts claim attachments: 'enrollment' means only after the provider enrolls.
+export const PAYER_ATTACHMENTS_SUPPORT_VALUES = ['yes', 'enrollment', 'no'] as const;
+export type PayerAttachmentsSupport = (typeof PAYER_ATTACHMENTS_SUPPORT_VALUES)[number];
+
 export interface BillingPayerOption {
   id: string;
   name: string;
@@ -171,6 +178,7 @@ export interface BillingPayerOption {
   alternateNames?: string[];
   alternatePayerIds?: string[];
   addresses?: Address[];
+  attachments?: PayerAttachmentsSupport;
 }
 
 // A diagnosis (ICD-10) or procedure (CPT/HCPCS) code option from terminology search.
@@ -192,6 +200,7 @@ export interface EraListItem {
   claimCount: number;
   matchedCount: number;
   unmatchedCount: number;
+  tags: string[];
 }
 
 // One adjudicated ERA service line (835 SVC loop), joined back to the submitted claim's line via
@@ -262,7 +271,7 @@ export interface EraClaimListItem {
   allowed: number;
   paid: number;
   posted: number;
-  patientResp: number;
+  patientResp: number | null;
   // CLP01 patient control number: the patient account number echoed back from the submitted claim
   patientAccountNumber: string;
   // the focal coverage's subscriber id (the same field the claim detail screen shows); '' when the
@@ -326,6 +335,7 @@ export interface EraDetailResponse {
   x12: string;
   claims: EraClaimListItem[];
   attachments: EraAttachment[];
+  tags: string[];
   // manual remits only: the remit as keyed in, and who keyed it
   manualEntry?: ManualEraEntry;
 }
@@ -353,7 +363,7 @@ export interface BillingClaimItem {
   billed: number;
   allowed: number;
   insurancePaid: number;
-  patientResp: number;
+  patientResp: number | null;
   patientPaid: number;
   writeOffsTotal: number;
   claimBalance: number;
@@ -419,9 +429,34 @@ export type BillingPatientAccountPayment = PatientPaymentDTO & {
   claimServiceDate?: string;
 };
 
+// a clinical visit of the patient a payment can be recorded against
+export type BillingPatientVisit = Pick<
+  PatientPaymentVisit,
+  'encounterId' | 'appointmentId' | 'visitDateISO' | 'serviceMode' | 'followUp' | 'locationName' | 'visitReason'
+>;
+
 export interface ListBillingPatientAccountPaymentsResponse {
   // newest first
   payments: BillingPatientAccountPayment[];
+  // every visit of the patient, newest first; payments are recorded against one of them
+  visits: BillingPatientVisit[];
+}
+
+// a saved card on a patient's or non-insurance payer's Stripe customer
+export interface BillingCard {
+  // Stripe PaymentMethod id
+  id: string;
+  brand: string;
+  lastFour: string;
+  expMonth: number;
+  expYear: number;
+  // the customer's default payment method
+  default: boolean;
+}
+
+export interface ListBillingPatientPaymentMethodsResponse {
+  // unexpired cards, the default first
+  cards: BillingCard[];
 }
 
 export interface GetBillingPatientAccountPaymentResponse {
@@ -443,6 +478,17 @@ export interface ClaimPatientPayment {
   method: string;
   description: string;
   checkNumber?: string;
+  status: string;
+  outcome?: string;
+}
+
+export interface ClaimNioPayment {
+  paymentNoticeId: string;
+  invoiceId: string;
+  paymentDate: string;
+  amount: number;
+  method: string;
+  reference?: string;
   status: string;
 }
 
@@ -522,8 +568,10 @@ export interface ClaimDetailResponse {
   patientDob: string;
   patientGender: string;
   patientId: string;
-  // Clinical Patient behind the claim's working copy (from its source identifier) — used to list coverages.
+  // Billing Patient the claim's working copy was made from (its source reference) — used to list coverages.
   patientOriginalId: string;
+  patientClinicalId: string;
+  patientFriendlyId: string;
   patientAddress: string;
   patientAddressParts: {
     line1: string;
@@ -562,6 +610,7 @@ export interface ClaimDetailResponse {
   quaternaryMemberId: string;
   quaternaryGroupNumber?: string;
   quaternaryPayerClaimControlNumber?: string;
+  medicareSecondaryReasonCode?: string;
   nonInsurancePayerFhirId: string;
   nonInsurancePayerName: string;
   renderingProviderId: string;
@@ -602,12 +651,14 @@ export interface ClaimDetailResponse {
     revenueCode: string;
     drug?: { ndc: string; quantity: number; units: string };
     orderingProvider?: { firstName: string; lastName: string; npi?: string; providerId?: string };
+    priorAuthorizationNumber?: string;
   }[];
   billed: number;
   allowed: number;
   insurancePaid: number;
-  patientResp: number;
+  patientResp: number | null;
   patientPaid: number;
+  nioPaid: number;
   writeOffsTotal: number;
   balance: number;
   adjudicated: boolean;
@@ -616,6 +667,7 @@ export interface ClaimDetailResponse {
   remits: ClaimRemit[];
   insurancePayments: ClaimInsurancePayment[];
   patientPayments: ClaimPatientPayment[];
+  nioPayments: ClaimNioPayment[];
   otherClaims: {
     id: string;
     status: string;
@@ -636,9 +688,10 @@ export interface ClaimDetailResponse {
   accidentType: CLAIM_ACCIDENT_TYPE[];
   accidentState: string;
   accidentDate: string;
+  priorAuthorizationNumber: string;
   attachments: ClaimAttachment[];
   writeOffs: ClaimWriteOff[];
-  invoices: BillingInvoiceSummary[];
+  invoices: ClaimInvoiceSummary[];
 }
 
 interface Paginated {
@@ -701,7 +754,7 @@ export interface PatientArClaimItem {
   billed: number;
   allowed: number;
   insurancePaid: number;
-  patientResp: number;
+  patientResp: number | null;
   patientPaid: number;
   balance: number;
   adjudicated: boolean;
@@ -1201,6 +1254,29 @@ export interface CreateBillingInvoiceResponse {
   smsSent?: boolean;
 }
 
+export type CheckBillingNioInvoiceResponse =
+  | {
+      invoiceable: true;
+    }
+  | {
+      invoiceable: false;
+      reason: string;
+    };
+
+export interface PreviewBillingNioInvoiceResponse {
+  pdfBase64: string;
+  recipient: {
+    id: string;
+    name: string;
+  };
+}
+
+export interface CreateBillingNioInvoiceResponse {
+  invoiceId: string;
+  invoiceNumber: string;
+  pdfUrl: string;
+}
+
 export interface BillingInvoiceSummary {
   id: string;
   status: BillingInvoiceListStatus;
@@ -1226,8 +1302,21 @@ export interface BillingInvoiceListItem extends BillingInvoiceSummary {
   pastDue?: boolean;
 }
 
+export interface ClaimInvoiceSummary extends BillingInvoiceSummary {
+  kind: BillingInvoiceKind;
+  pastDue: boolean;
+}
+
 export interface SearchBillingInvoicesResponse extends Paginated {
   invoices: BillingInvoiceListItem[];
+}
+
+export interface BillingOutreachTask extends OutreachTaskSummary {
+  invoice?: BillingInvoiceSummary & { claimId?: string };
+}
+
+export interface ListBillingOutreachTasksResponse extends Omit<ListOutreachTasksResponse, 'tasks'> {
+  tasks: BillingOutreachTask[];
 }
 
 export interface GetBillingInvoiceStatementResponse {
@@ -1249,17 +1338,41 @@ export interface BillingInvoiceClaimLine {
 }
 
 export interface BillingInvoicePayment {
-  paymentNoticeId: string;
+  paymentId: string;
   paymentDate: string;
   amount: number;
   method: string;
   reference?: string;
+  attachment?: {
+    fileName: string;
+    url: string;
+  };
+}
+
+export interface RecordBillingNioInvoicePaymentResponse {
+  paymentId: string;
+}
+
+export interface PresignBillingInvoicePaymentAttachmentResponse {
+  uploadUrl: string;
+  path: string;
+}
+
+export interface SetupBillingNioInvoiceCardResponse {
+  clientSecret: string;
+  // undefined for the platform account
+  stripeAccount?: string;
+}
+
+export interface ListBillingNioInvoicePaymentMethodsResponse {
+  cards: BillingCard[];
 }
 
 export interface BillingInvoiceDetail extends BillingInvoiceListItem {
   claims: BillingInvoiceClaimLine[];
   payments: BillingInvoicePayment[];
   pdfUrl?: string;
+  voidReason?: string;
 }
 
 export interface IssueBillingInvoiceNumberResponse {

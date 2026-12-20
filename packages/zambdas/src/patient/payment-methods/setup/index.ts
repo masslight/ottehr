@@ -4,6 +4,7 @@ import Stripe from 'stripe';
 import { getStripeAccountForAppointmentOrEncounter } from 'utils/lib/fhir/payments';
 import { PaymentMethodSetupZambdaOutput } from 'utils/lib/types/data/payment/payment-method-types';
 import { checkForStripeCustomerDeletedError, FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getAccountAndCoverageResourcesForPatient } from '../../../ehr/shared/harvest';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -37,12 +38,16 @@ export const index = wrapHandler('payment-setup', async (input: ZambdaInput): Pr
     oystehrClient
   ));
 
-  const stripeAccount = await getStripeAccountForAppointmentOrEncounter({ appointmentId }, oystehrClient);
+  const [stripeAccountResult, accountResourcesResult] = await Promise.allSettled([
+    getStripeAccountForAppointmentOrEncounter({ appointmentId }, oystehrClient),
+    getAccountAndCoverageResourcesForPatient(beneficiaryPatientId, oystehrClient),
+  ]);
+  const stripeAccount = settledValueOrThrow(stripeAccountResult);
+  const accountResources = settledValueOrThrow(accountResourcesResult);
   console.log('Using stripe account: ', stripeAccount);
 
   const stripeClient = getStripeClient(secrets);
 
-  const accountResources = await getAccountAndCoverageResourcesForPatient(beneficiaryPatientId, oystehrClient);
   const account: Account | undefined = accountResources.account;
 
   if (!account?.id) {

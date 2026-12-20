@@ -12,17 +12,17 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef, GridPaginationModel } from '@mui/x-data-grid-pro';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DataTableColumn, DataTablePaginationModel } from 'ui-components/lib/components/data-table/types';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { BILLING_CLAIM_TASK_FILTER_STATUSES } from 'utils/lib/types/data/billing/billing.constants';
 import { BillingClaimTaskItem, SearchBillingClaimTasksResponse } from 'utils/lib/types/data/billing/billing.types';
 import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { cancelBillingClaimTask, retryBillingClaimTask, searchBillingClaimTasks } from '../api/api';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { CopyButton } from '../components/CopyButton';
 import { DateRangeInput } from '../components/DateInput';
 import { useApiClients } from '../hooks/useAppClients';
@@ -89,7 +89,7 @@ export function CancelTaskButton({ taskId, onCanceled }: { taskId: string; onCan
   );
 }
 
-const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<BillingClaimTaskItem>[] =>
+const getColumns = (onRetried: () => void, onCanceled: () => void): DataTableColumn<BillingClaimTaskItem>[] =>
   (
     [
       {
@@ -142,10 +142,10 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
         headerName: 'Payers',
         minWidth: 180,
         flex: 1,
-        valueGetter: ({ row }) => row.payerNames.join(', ') || '—',
+        valueGetter: (_value, row) => row.payerNames.join(', ') || '—',
       },
-      { field: 'createdAt', headerName: 'Created', width: 170, valueFormatter: ({ value }) => formatDate(value) },
-      { field: 'updatedAt', headerName: 'Updated', width: 170, valueFormatter: ({ value }) => formatDate(value) },
+      { field: 'createdAt', headerName: 'Created', width: 170, valueFormatter: (value) => formatDate(value) },
+      { field: 'updatedAt', headerName: 'Updated', width: 170, valueFormatter: (value) => formatDate(value) },
       {
         field: 'error',
         headerName: 'Error',
@@ -169,12 +169,12 @@ const getColumns = (onRetried: () => void, onCanceled: () => void): GridColDef<B
             </Stack>
           ) : null,
       },
-    ] satisfies GridColDef<BillingClaimTaskItem>[]
+    ] satisfies DataTableColumn<BillingClaimTaskItem>[]
   ).map((column) => ({ ...column, sortable: false, filterable: false }));
 
 export default function ClaimCreationQueue(): ReactElement {
   const { oystehrZambda } = useApiClients();
-  const [pagination, setPagination] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
+  const [pagination, setPagination] = useState<DataTablePaginationModel>({ page: 0, pageSize: 25 });
   const [status, setStatus] = useState<BillingClaimTaskItem['status'] | ''>('');
   const [dates, setDates] = useState({ from: '', to: '' });
   const [patientText, setPatientText] = useState('');
@@ -320,7 +320,10 @@ export default function ClaimCreationQueue(): ReactElement {
         </Alert>
       )}
       <Box sx={{ height: 650, width: '100%' }}>
-        <DataGridPro
+        <BillingDataTable
+          // sort and hide columns from each header; this page has its own filters
+          columnMenu
+          disableColumnFilter
           rows={data?.tasks ?? []}
           columns={columns}
           rowCount={data?.total ?? 0}
@@ -330,11 +333,8 @@ export default function ClaimCreationQueue(): ReactElement {
           paginationModel={pagination}
           onPaginationModelChange={setPagination}
           pageSizeOptions={[25, 50, 100]}
-          disableRowSelectionOnClick
-          disableColumnFilter
-          getRowHeight={() => 'auto'}
-          slots={dataGridSlots()}
-          sx={{ ...dataGridSx, '& .MuiDataGrid-row': { cursor: 'default' } }}
+          rowHeight="auto"
+          sx={{ '& .DataTable-row': { cursor: 'default' } }}
         />
       </Box>
     </Stack>

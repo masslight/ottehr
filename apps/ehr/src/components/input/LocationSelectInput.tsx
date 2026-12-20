@@ -2,7 +2,7 @@ import { Location } from 'fhir/r4b';
 import { useEffect, useState } from 'react';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
-import { isLocationInPerson, isLocationVirtual } from 'utils/lib/fhir/location';
+import { getLocationLabel, isLocationInPerson, isLocationVirtual } from 'utils/lib/fhir/location';
 import { AutocompleteInput } from './AutocompleteInput';
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
   size?: 'small' | 'medium';
   type?: 'in-person' | 'virtual';
   dataTestId?: string;
+  disabled?: boolean;
 };
 
 export const LocationSelectInput: React.FC<Props> = ({
@@ -27,6 +28,7 @@ export const LocationSelectInput: React.FC<Props> = ({
   size,
   type,
   dataTestId,
+  disabled,
 }) => {
   const { oystehr } = useApiClients();
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -87,13 +89,7 @@ export const LocationSelectInput: React.FC<Props> = ({
       limitTags={limitTags}
       size={size}
       dataTestId={dataTestId}
+      disabled={disabled}
     />
   );
 };
-
-export function getLocationLabel(location: Location): string {
-  if (!location.name) {
-    return 'Unknown Location';
-  }
-  return location.address?.state ? `${location.address.state.toUpperCase()} - ${location.name}` : location.name;
-}

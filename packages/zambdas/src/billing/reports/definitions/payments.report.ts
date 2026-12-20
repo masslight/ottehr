@@ -20,7 +20,7 @@ import {
   extractClaimResponseAmounts,
   extractReportedCharge,
   fetchClaimResponsesByPaymentReconciliations,
-  sortClaimResponsesByRecency,
+  sortClaimResponsesByOldestFirst,
 } from '../../claim-amounts';
 import { eraPatientAccountNumber } from '../../era-remits';
 import { fhirName, getEraCheckNumber, resolvePayersByRef } from '../../shared';
@@ -204,7 +204,7 @@ async function computeInsurancePayments(
       payerId: refPayerIdOfEra ?? '',
       payerName: payerNameOfEra,
       checkAmount: era.paymentAmount?.value ?? 0,
-      claims: sortClaimResponsesByRecency(claimResponses).map((claimResponse) => {
+      claims: sortClaimResponsesByOldestFirst(claimResponses).map((claimResponse) => {
         const amounts = extractClaimResponseAmounts(claimResponse);
         const claimId = claimResponseClaimId(claimResponse);
         const matchedClaim = claimId ? partialClaimsById.get(claimId) : undefined;

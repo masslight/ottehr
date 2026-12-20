@@ -6,6 +6,7 @@ import { FormFieldsInputItem } from 'config-types/config/form-fields';
 import { DateTime } from 'luxon';
 import { evaluateFieldTriggers } from 'utils/lib/config-helpers/patient-record';
 import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { describe, expect, it } from 'vitest';
 import {
   createDynamicValidationResolver,
@@ -849,6 +850,22 @@ describe('patientRecordValidation', () => {
       expect(result.errors['responsible-party-email']).toBeDefined();
     });
 
+    it.each([
+      ['patient-relationship-to-insured-other', 'patient-relationship-to-insured', 'insurance'],
+      ['patient-relationship-to-insured-other-2', 'patient-relationship-to-insured-2', 'insurance'],
+      ['responsible-party-relationship-other', 'responsible-party-relationship', 'responsibleParty'],
+    ] as const)(
+      'should not require %s when %s is "Other"',
+      async (otherRelationshipKey, relationshipKey, sectionKey) => {
+        if (isSectionHidden(PATIENT_RECORD_CONFIG.FormFields[sectionKey])) return;
+
+        const resolver = createDynamicValidationResolver();
+
+        const withOther = await resolver({ [relationshipKey]: 'Other', [otherRelationshipKey]: '' });
+        expect(withOther.errors[otherRelationshipKey]).toBeUndefined();
+      }
+    );
+
     it('should validate required emergency contact fields normally', async () => {
       const ecSection = PATIENT_RECORD_CONFIG.FormFields.emergencyContact as any;
 
@@ -871,5 +888,21 @@ describe('patientRecordValidation', () => {
         expect(result.errors[field]).toBeDefined();
       });
     });
+  });
+});
+
+describe('patient address line 1 length', () => {
+  const resolver = createDynamicValidationResolver();
+
+  it('reports an address line 1 longer than eRx accepts', async () => {
+    const { errors } = await resolver({ 'patient-street-address': '1234 Extremely Long Boulevard Name Apt' });
+
+    expect(errors['patient-street-address']?.message).toBe(ADDRESS_LINE_1_TOO_LONG_MESSAGE);
+  });
+
+  it(`accepts an address line 1 of exactly ${ADDRESS_LINE_1_MAX_LENGTH} characters`, async () => {
+    const { errors } = await resolver({ 'patient-street-address': 'A'.repeat(ADDRESS_LINE_1_MAX_LENGTH) });
+
+    expect(errors['patient-street-address']).toBeUndefined();
   });
 });

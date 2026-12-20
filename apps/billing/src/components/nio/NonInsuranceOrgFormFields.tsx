@@ -44,6 +44,21 @@ export function NonInsuranceOrgFormFields(): ReactElement {
           Organization Address
         </Typography>
         <NioAddressFields prefix="address" />
+        <Controller
+          name="notes"
+          control={control}
+          render={({ field }) => (
+            <TextField
+              label="Notes"
+              size="small"
+              fullWidth
+              multiline
+              minRows={3}
+              value={field.value}
+              onChange={(e) => field.onChange(e.target.value)}
+            />
+          )}
+        />
         <CoversSection />
       </Box>
       <Box

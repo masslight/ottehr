@@ -8,6 +8,7 @@ import {
   DocumentReference,
   Patient,
   PaymentNotice,
+  PaymentReconciliation,
   Provenance,
   ProvenanceAgent,
 } from 'fhir/r4b';
@@ -106,6 +107,27 @@ describe('diffResources', () => {
       previousValue: '2000-01-01',
       newValue: null,
     });
+  });
+
+  it('records the group number, treating the payer-ID placeholder in the class value as no group number', () => {
+    const PAYER_URL = 'https://rcm-api.zapehr.com/v1/payer/60054';
+    const withClass = (value: string, payor = PAYER_URL): Coverage =>
+      coverage({ payor: [{ reference: payor }], class: [{ type: { coding: [{ code: 'plan' }] }, value }] });
+
+    // Placeholder (RCM payer ID) → real group number, e.g. a rule copying the member ID over.
+    expect(diffResources(withClass('60054'), withClass('WC-42'))).toEqual([
+      { field: 'groupNumber', label: 'Group Number', previousValue: null, newValue: 'WC-42' },
+    ]);
+    // Placeholder for a directly referenced payer Organization.
+    expect(
+      diffResources(undefined, withClass('org-1', 'Organization/org-1')).find((c) => c.field === 'groupNumber')
+    ).toBeUndefined();
+    // A coverage created with only the placeholder records no group number.
+    expect(diffResources(undefined, withClass('60054')).find((c) => c.field === 'groupNumber')).toBeUndefined();
+    // Genuine group number changes are recorded as-is.
+    expect(diffResources(withClass('GRP-1'), withClass('GRP-2'))).toEqual([
+      { field: 'groupNumber', label: 'Group Number', previousValue: 'GRP-1', newValue: 'GRP-2' },
+    ]);
   });
 
   it('prefers reference displays and compares reference fields by ref, not display', () => {
@@ -696,7 +718,7 @@ describe('diffResources payment notices', () => {
         field: 'status',
         label: 'Status',
         previousValue: null,
-        newValue: 'active',
+        newValue: 'Paid',
       },
     ]);
   });
@@ -709,6 +731,45 @@ describe('diffResources payment notices', () => {
         label: 'Refunded',
         previousValue: null,
         newValue: '$20.00',
+      },
+    ]);
+  });
+
+  it('records a Stripe refund settling as its own status change', () => {
+    const stripeRefund = (outcome: PaymentReconciliation['outcome']): PaymentNotice =>
+      notice({
+        amount: {
+          value: -20,
+          currency: 'USD',
+        },
+        contained: [
+          {
+            resourceType: 'PaymentReconciliation',
+            id: 'contained-reconciliation',
+            status: 'active',
+            created: '2026-10-01T12:00:00Z',
+            outcome,
+            paymentDate: '2026-10-01',
+            paymentAmount: {
+              value: -20,
+              currency: 'USD',
+            },
+          },
+        ],
+      });
+
+    expect(diffResources(undefined, stripeRefund('queued'))).toContainEqual({
+      field: 'status',
+      label: 'Status',
+      previousValue: null,
+      newValue: 'Refund pending',
+    });
+    expect(diffResources(stripeRefund('queued'), stripeRefund('complete'))).toEqual([
+      {
+        field: 'status',
+        label: 'Status',
+        previousValue: 'Refund pending',
+        newValue: 'Refunded',
       },
     ]);
   });
@@ -734,8 +795,8 @@ describe('diffResources payment notices', () => {
       {
         field: 'status',
         label: 'Status',
-        previousValue: 'active',
-        newValue: 'cancelled',
+        previousValue: 'Paid',
+        newValue: 'Cancelled',
       },
       {
         field: 'voidReason',

@@ -6,14 +6,17 @@ import { userMe } from 'utils/lib/auth/user-me.helper';
 import { isFollowupEncounter } from 'utils/lib/fhir/encounter';
 import {
   createCriticalUpdateTag,
+  CriticalUpdateBy,
   getAppointmentLockMetaTagOperations,
   getEncounterLockMetaTagOperations,
+  getStaffCriticalUpdateBy,
 } from 'utils/lib/fhir/helpers';
 import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
 import {
   UnlockAppointmentZambdaInputValidated,
   UnlockAppointmentZambdaOutput,
 } from 'utils/lib/types/api/unlock-appointment/unlock-appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { getSignatureProvenanceDeleteRequests } from '../../shared/deleteSignatureProvenances';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -46,16 +49,20 @@ export const performEffect = async (
 ): Promise<UnlockAppointmentZambdaOutput> => {
   const { appointmentId, encounterId, userToken, secrets } = params;
 
-  // Get the current user for tracking who unlocked the chart
-  const user = await userMe(userToken, secrets);
-  const unlockedByText = `Staff ${user?.email || `(${user?.id})`}`;
-
   // Annotation follow-ups have no own Appointment, so their lock lives on the Encounter.
   if (encounterId) {
-    const encounter = await oystehr.fhir.get<Encounter>({
-      resourceType: 'Encounter',
-      id: encounterId,
-    });
+    const [userResult, encounterResult, provenanceDeleteRequestsResult] = await Promise.allSettled([
+      userMe(userToken, secrets),
+      oystehr.fhir.get<Encounter>({
+        resourceType: 'Encounter',
+        id: encounterId,
+      }),
+      // Unlocking voids the recorded signature, so drop its Provenances; a re-sign then records a
+      // fresh signing time instead of surfacing the stale one on the regenerated visit note.
+      getSignatureProvenanceDeleteRequests(oystehr, [encounterId]),
+    ]);
+    const unlockedByText = getStaffCriticalUpdateBy(settledValueOrThrow(userResult));
+    const encounter = settledValueOrThrow(encounterResult);
 
     if (!encounter) {
       throw new Error(`Encounter with ID ${encounterId} not found`);
@@ -71,12 +78,8 @@ export const performEffect = async (
       patchOperations: [unlockOp],
     });
 
-    // Unlocking voids the recorded signature, so drop its Provenances; a re-sign then records a
-    // fresh signing time instead of surfacing the stale one on the regenerated visit note.
-    const provenanceDeleteRequests = await getSignatureProvenanceDeleteRequests(oystehr, [encounterId]);
-
     await oystehr.fhir.batch({
-      requests: [patchRequest, ...provenanceDeleteRequests],
+      requests: [patchRequest, ...settledValueOrThrow(provenanceDeleteRequestsResult)],
     });
 
     return {
@@ -88,10 +91,30 @@ export const performEffect = async (
     throw new Error('Either appointmentId or encounterId is required');
   }
 
-  const appointment = await oystehr.fhir.get<Appointment>({
-    resourceType: 'Appointment',
-    id: appointmentId,
-  });
+  const [userResult, appointmentResult, provenanceDeleteRequestsResult] = await Promise.allSettled([
+    userMe(userToken, secrets),
+    oystehr.fhir.get<Appointment>({
+      resourceType: 'Appointment',
+      id: appointmentId,
+    }),
+    // Unlocking voids the recorded signature, so drop its Provenances (on the visit encounter, not any
+    // follow-up encounters); a re-sign then records a fresh signing time instead of surfacing the stale
+    // one on the regenerated visit note.
+    oystehr.fhir
+      .search<Encounter>({
+        resourceType: 'Encounter',
+        params: [{ name: 'appointment', value: `Appointment/${appointmentId}` }],
+      })
+      .then((bundle) => {
+        const visitEncounterIds = bundle
+          .unbundle()
+          .filter((enc) => enc.id && !isFollowupEncounter(enc))
+          .map((enc) => enc.id!);
+        return getSignatureProvenanceDeleteRequests(oystehr, visitEncounterIds);
+      }),
+  ]);
+  const unlockedByText = getStaffCriticalUpdateBy(settledValueOrThrow(userResult));
+  const appointment = settledValueOrThrow(appointmentResult);
 
   if (!appointment) {
     throw new Error(`Appointment with ID ${appointmentId} not found`);
@@ -108,21 +131,9 @@ export const performEffect = async (
     patchOperations: [unlockOp],
   });
 
-  // Unlocking voids the recorded signature, so drop its Provenances (on the visit encounter, not any
-  // follow-up encounters); a re-sign then records a fresh signing time instead of surfacing the stale
-  // one on the regenerated visit note.
-  const encounters = (
-    await oystehr.fhir.search<Encounter>({
-      resourceType: 'Encounter',
-      params: [{ name: 'appointment', value: `Appointment/${appointmentId}` }],
-    })
-  ).unbundle();
-  const visitEncounterIds = encounters.filter((enc) => enc.id && !isFollowupEncounter(enc)).map((enc) => enc.id!);
-  const provenanceDeleteRequests = await getSignatureProvenanceDeleteRequests(oystehr, visitEncounterIds);
-
   // Execute the patch
   await oystehr.fhir.batch({
-    requests: [patchRequest, ...provenanceDeleteRequests],
+    requests: [patchRequest, ...settledValueOrThrow(provenanceDeleteRequestsResult)],
   });
 
   return {
@@ -132,7 +143,7 @@ export const performEffect = async (
 
 // Mutates the unlock operation in place to add/update a critical-update tag recording who unlocked the chart.
 // Depending on the resource's existing shape, the unlock op may replace /meta/tag, add /meta/tag, or add /meta.
-const applyCriticalUpdateTag = (unlockOp: Operation, updatedByText: string): void => {
+const applyCriticalUpdateTag = (unlockOp: Operation, updatedByText: CriticalUpdateBy): void => {
   if (!('value' in unlockOp)) {
     throw new Error('Unexpected unlock operation structure');
   }

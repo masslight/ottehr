@@ -12,7 +12,8 @@ const noteTags = (types: NOTE_TYPE[]): string =>
 /**
  * Provider notes of the requested types. Scope is decided per type on the server: the visit-specific lists
  * (intake, internal, addendum) come from this encounter only, the history-style types from every encounter
- * of the patient, which is how the progress note has always shown them.
+ * of the patient, so the screens that edit them can list earlier visits' notes. The visit note narrows them to
+ * this visit when it shows them (thisVisitNotes).
  */
 export const notesSection: ChartSectionDefinition<'notes'> = {
   section: 'notes',

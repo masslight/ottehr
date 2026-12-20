@@ -2,11 +2,11 @@
   "name": "utils",
   "private": true,
   "type": "module",
-  "version": "1.47.5",
+  "version": "1.49.21",
   "sideEffects": false,
   "engines": {
-    "node": ">=22.13.0",
-    "npm": ">=10.0.0"
+    "node": ">=26.0.0",
+    "npm": ">=11.0.0"
   },
   "scripts": {
     "start": "vite",

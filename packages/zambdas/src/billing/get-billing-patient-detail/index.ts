@@ -4,6 +4,7 @@ import { Claim, Patient } from 'fhir/r4b';
 import { GetPatientDetailInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { PatientDetailResponse } from 'utils/lib/types/data/billing/billing.types';
 import { hasReachedPatientAr } from 'utils/lib/types/data/billing/claim-status';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { fetchAllPages } from '../../shared/fhir';
 import { wrapHandler } from '../../shared/sentry';
@@ -11,6 +12,7 @@ import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {
   fetchClaimResponsesByClaimIds,
+  fetchNioPaidByClaimId,
   fetchPatientPaidByClaimId,
   summarizeClaimPayments,
   summarizePatientBalance,
@@ -43,9 +45,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 });
 
 async function performEffect(oystehr: Oystehr, params: GetPatientDetailParams): Promise<PatientDetailResponse> {
-  const patient = await fetchById<Patient>(oystehr, 'Patient', params.patientId);
-
-  const { claims, balance } = await fetchPatientClaims(oystehr, params.patientId);
+  const [patientResult, patientClaimsResult] = await Promise.allSettled([
+    fetchById<Patient>(oystehr, 'Patient', params.patientId),
+    fetchPatientClaims(oystehr, params.patientId),
+  ]);
+  const patient = settledValueOrThrow(patientResult);
+  const { claims, balance } = settledValueOrThrow(patientClaimsResult);
 
   const {
     clinicalId,
@@ -106,17 +111,19 @@ async function fetchPatientClaims(
     return bundle;
   }, 100);
 
-  const [payersByRef, claimResponsesByClaimId, patientPaidByClaimId, writeOffs] = await Promise.all([
+  const claimIds = claims.map((c) => c.id).filter(Boolean) as string[];
+  const [payersByRef, claimResponsesByClaimId, patientPaidByClaimId, writeOffs, nioPaidByClaimId] = await Promise.all([
     resolvePayersByRef(
       oystehr,
       claims.map((c) => c.insurer?.reference)
     ),
-    fetchClaimResponsesByClaimIds(oystehr, claims.map((c) => c.id).filter(Boolean) as string[]),
+    fetchClaimResponsesByClaimIds(oystehr, claimIds),
     fetchPatientPaidByClaimId({
       oystehr,
       claims,
     }),
-    fetchWriteOffsByClaimIds(oystehr, claims.map((c) => c.id).filter(Boolean) as string[]),
+    fetchWriteOffsByClaimIds(oystehr, claimIds),
+    fetchNioPaidByClaimId(oystehr, claimIds),
   ]);
 
   const summaries = claims.map((c) => {
@@ -125,7 +132,8 @@ async function fetchPatientClaims(
       claimResponsesByClaimId.get(c.id ?? '') ?? [],
       c.total?.value ?? 0,
       patientPaidByClaimId.get(c.id ?? '') ?? 0,
-      writeOffsTotal
+      writeOffsTotal,
+      nioPaidByClaimId.get(c.id ?? '') ?? 0
     );
   });
 

@@ -60,6 +60,8 @@ export const FHIR_IDENTIFIER_CODE_TAX_SS = 'SS';
 export const FHIR_IDENTIFIER_CODE_TAXONOMY = 'ZZ';
 export const FHIR_IDENTIFIER_CODE_STATE_LICENSE = 'SL';
 export const OYSTEHR_RCM_PAYER_ID_SYSTEM = 'https://identifiers.fhir.oystehr.com/rcm-payer-id';
+export const OYSTEHR_RCM_PAYER_CAPABILITY_ATTACHMENTS_URL =
+  'https://extensions.fhir.oystehr.com/rcm-payer-capability-attachments';
 export const FRIENDLY_PATIENT_ID_SYSTEM_BASE = 'https://identifiers.fhir.oystehr.com/friendly-patient-id';
 export const FHIR_AI_CHAT_CONSENT_CATEGORY_CODE = 'ai-chat';
 export const FHIR_HL7_ORG_VALUE_SET_BASE_URL = 'http://hl7.org/fhir/ValueSet';
@@ -810,6 +812,7 @@ export const BUCKET_NAMES = {
   CUSTOM_FOLDERS: 'patient-docs-custom-folders',
   MEDICAL_RECORD_EXPORTS: 'medical-record-exports',
   FAXES: 'faxes',
+  REFERRALS: 'referrals',
 } as const;
 
 export type BucketName = (typeof BUCKET_NAMES)[keyof typeof BUCKET_NAMES];
@@ -910,6 +913,13 @@ export const FOLDERS_CONFIG: ListConfig[] = [
     display: 'Faxes',
     documentTypeCode: FAX_PACKET_CODE,
   },
+  {
+    title: BUCKET_NAMES.REFERRALS,
+    display: 'Referrals',
+    // Literal rather than REFERRAL_FORM_DOC_REF_DOCTYPE.code: `./referral` imports `./radiology`, which imports
+    // this file, so importing it here would close an import cycle.
+    documentTypeCode: 'referral-form',
+  },
 ];
 
 // Relationships deliberately absent here fall back to 'other' at the call sites. 'Employee' is one:
@@ -1008,6 +1018,7 @@ export const OTTEHR_QUESTIONNAIRE_EXTENSION_KEYS = {
   infoText: `${PRIVATE_EXTENSION_BASE_URL}/information-text`,
   inputWidth: `${PRIVATE_EXTENSION_BASE_URL}/input-width`,
   minRows: `${PRIVATE_EXTENSION_BASE_URL}/text-min-rows`,
+  placeholder: `${PRIVATE_EXTENSION_BASE_URL}/placeholder`,
   preferredElement: `${PRIVATE_EXTENSION_BASE_URL}/preferred-element`,
   secondaryInfoText: `${PRIVATE_EXTENSION_BASE_URL}/information-text-secondary`,
   validateAgeOver: `${PRIVATE_EXTENSION_BASE_URL}/validate-age-over`,
@@ -1361,14 +1372,18 @@ export const OUTBOUND_DELIVERY_INPUT_CODES = {
   senderId: 'sender-id',
   senderDisplay: 'sender-display',
   senderOrganization: 'sender-organization',
-  faxPacketPageCount: 'fax-packet-page-count',
-  faxPacketParts: 'fax-packet-parts',
+  packetPageCount: 'fax-packet-page-count',
+  packetParts: 'fax-packet-parts',
+  basedOnVersion: 'based-on-version',
 } as const;
 export const OUTBOUND_DELIVERY_OUTPUT_SYSTEM = ottehrCodeSystemUrl('outbound-delivery-output');
 export const OUTBOUND_DELIVERY_OUTPUT_CODES = {
   communication: 'communication',
   error: 'error',
+  /** An emailed document link was opened; valueDateTime is when. */
+  linkOpened: 'link-opened',
 } as const;
+export const OUTBOUND_DELIVERY_LINK_OPENED_CLIENT_EXTENSION_URL = ottehrExtensionUrl('link-opened-client');
 export const OUTBOUND_DELIVERY_SOURCE_IDENTIFIER_SYSTEM = ottehrIdentifierSystem('outbound-delivery-source');
 export const OUTBOUND_DELIVERY_RETRY_IDENTIFIER_SYSTEM = ottehrIdentifierSystem('outbound-delivery-retry');
 export const OUTBOUND_DELIVERY_CLAIM_IDENTIFIER_SYSTEM = ottehrIdentifierSystem('outbound-delivery-claim');

@@ -58,7 +58,7 @@ import { useApiClients } from '../hooks/useAppClients';
 import { useMergedServiceCategories } from '../hooks/useMergedServiceCategories';
 import { useServiceCategoryAbbreviationResolver } from '../hooks/useServiceCategoryAbbreviation';
 import { useDeletedFreeFormEncountersStore } from '../state/deleted-free-form-encounters.store';
-import DeleteDialog from './dialogs/DeleteDialog';
+import { AppDialog } from './dialogs/AppDialog';
 import { FreeFormEncounterRow, FreeFormSaveSession } from './FreeFormEncounterRow';
 import GoToButton from './GoToButton';
 import {
@@ -302,8 +302,7 @@ export const PatientEncountersGrid: FC<PatientEncountersGridProps> = (props) => 
     }
 
     if (hideNoShow) {
-      // not sure why all virtual visits are kept but keeping this pre-existing logic
-      visits = visits.filter((item) => item.serviceMode === ServiceMode.virtual || item.status !== 'no show');
+      visits = visits.filter((item) => item.status !== 'no show');
     }
 
     if (serviceCategory !== 'all') {
@@ -869,16 +868,15 @@ export const PatientEncountersGrid: FC<PatientEncountersGridProps> = (props) => 
         onRowsPerPageChange={handleChangeRowsPerPage}
       />
 
-      <DeleteDialog
+      <AppDialog
+        variant="destructive"
         open={freeFormToDelete !== null}
-        handleClose={closeDeleteFreeFormDialog}
-        handleDelete={() => void confirmDeleteFreeForm()}
-        title="Delete Free Form"
-        description="Are you sure you want to delete this form? This action cannot be undone."
-        closeButtonText="Keep"
-        deleteButtonText="Delete"
-        loadingDelete={deletingFreeForm}
-      />
+        onClose={closeDeleteFreeFormDialog}
+        title="Delete free form"
+        primary={{ label: 'Delete Free Form', onClick: () => void confirmDeleteFreeForm(), loading: deletingFreeForm }}
+      >
+        Are you sure you want to delete this form? This action cannot be undone.
+      </AppDialog>
     </Paper>
   );
 };
