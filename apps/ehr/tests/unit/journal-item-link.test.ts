@@ -6,7 +6,13 @@ import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
-import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
+import {
+  ERX_TASK,
+  FAX_TASK,
+  MANUAL_TASK,
+  PATIENT_REQUEST_TASK,
+  RADIOLOGY_TASK,
+} from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { journalItemLink, summarizeItems, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
 import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
