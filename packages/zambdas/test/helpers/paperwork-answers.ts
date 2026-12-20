@@ -106,7 +106,7 @@ const answerForLeaf = (
       return [
         {
           valueAttachment: {
-            url: 'https://example.com/integration-test-attachment.pdf',
+            url: 'https://project-api.zapehr.com/v1/z3/test-bucket/integration-test-attachment.pdf',
             contentType: 'application/pdf',
             title: 'integration-test-attachment.pdf',
             creation: DateTime.now().toUTC().toISO()!,

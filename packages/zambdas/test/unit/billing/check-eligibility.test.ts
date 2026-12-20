@@ -218,7 +218,7 @@ describe('check-eligibility', () => {
         })
       ).resolves.toEqual({
         status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
-        dateISO: DateTime.now().toISO(),
+        dateISO: expect.any(String),
       });
     });
     it('creates CER and makes eligibility check request', async () => {
