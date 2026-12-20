@@ -142,7 +142,7 @@ describe('The task menu a to-do opens', () => {
     await openRow();
     const menu = await openMenu('Call about culture results');
     expect(menu).toHaveTextContent('Assigned to Ana Rivera');
-    expect(items(menu)).toEqual(['Go to task', 'Internal notes', 'Complete', 'Unassign', 'Assign to someone else']);
+    expect(items(menu)).toEqual(['Go to task', 'Task notes', 'Complete', 'Unassign', 'Assign to someone else']);
     // The Tasks page's Go to task: the visit, or the Patient Record when the task has no visit.
     expect(item(menu, 'Go to task')).toHaveAttribute('href', '/patient/pat-ida');
     expect(item(menu, 'Complete')).not.toHaveAttribute('aria-disabled');
@@ -152,7 +152,7 @@ describe('The task menu a to-do opens', () => {
     await openRow();
     const menu = await openMenu('Call about refill');
     expect(menu).toHaveTextContent('Unassigned');
-    expect(items(menu)).toEqual(['Go to task', 'Internal notes', 'Complete', 'Assign me', 'Assign to someone else']);
+    expect(items(menu)).toEqual(['Go to task', 'Task notes', 'Complete', 'Assign me', 'Assign to someone else']);
     expect(item(menu, 'Complete')).not.toHaveAttribute('aria-disabled');
   });
 
@@ -173,7 +173,7 @@ describe('The task menu a to-do opens', () => {
   it("starts a text task's menu with Text and the Tasks page's Patient Record", async () => {
     await openRow();
     const menu = await openMenu('Reply to text');
-    expect(items(menu).slice(0, 3)).toEqual(['Text', 'Patient Record', 'Internal notes']);
+    expect(items(menu).slice(0, 3)).toEqual(['Text', 'Patient Record', 'Task notes']);
     expect(item(menu, 'Patient Record')).toHaveAttribute('href', '/patient/pat-ida');
   });
 

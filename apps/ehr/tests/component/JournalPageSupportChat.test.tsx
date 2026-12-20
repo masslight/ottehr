@@ -120,7 +120,7 @@ describe('JournalPage Support Chat request', () => {
     );
     await userEvent.click(screen.getByText('Prescription Refill for Ava Doe 11/06/2026'));
     const names = screen.getAllByRole('menuitem').map((el) => el.textContent);
-    expect(names.slice(0, 3)).toEqual(['Support Chat', 'eRX', 'Internal notes']);
+    expect(names.slice(0, 3)).toEqual(['Support Chat', 'eRX', 'Task notes']);
     expect(screen.getByRole('menuitem', { name: 'eRX' }).getAttribute('target')).toBe('_blank');
   });
 });
