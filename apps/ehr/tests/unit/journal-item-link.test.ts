@@ -6,7 +6,7 @@ import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
 import { REFERRAL_TASK } from 'utils/lib/types/api/referrals/referrals.types';
 import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
-import { FAX_TASK, MANUAL_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
+import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK, RADIOLOGY_TASK } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
 import { journalItemLink, summarizeItems, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
 import { fhirTaskToTask } from '../../src/features/visits/in-person/hooks/useTasks';
@@ -196,7 +196,19 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
   });
 });
 
-describe('taskMenuAction names the Tasks page button', () => {
+describe("taskMenuAction offers the Tasks page's button", () => {
+  it('offers Go to task only for a task made with New Task, as the Tasks page does', () => {
+    expect(taskMenuAction(item({ category: MANUAL_TASK.category.other }))).toEqual({
+      label: 'Go to task',
+      href: '/in-person/appt-1',
+    });
+    // The Tasks page builds Go to task only for "New Task" categories; a result, a Support Chat request or the
+    // eRX task gets its own button from its own ticket, and none until then.
+    expect(taskMenuAction(item({ category: PATIENT_REQUEST_TASK.category }))).toBeUndefined();
+    expect(taskMenuAction(item({ category: LAB_ORDER_TASK.category }))).toBeUndefined();
+    expect(taskMenuAction(item({ category: ERX_TASK.category }))).toBeUndefined();
+  });
+
   it("offers the eRX notifications task's Open DoseSpot, which opens no page", () => {
     expect(taskMenuAction(item({ kind: 'erx', label: 'Check eRX notifications' }))).toEqual({
       label: 'Open DoseSpot',
