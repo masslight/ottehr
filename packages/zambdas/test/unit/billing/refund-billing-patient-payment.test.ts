@@ -40,6 +40,11 @@ vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.f
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
 vi.mock('../../../src/shared/chart-data', () => ({ chartDataResourceHasMetaTagByCode: vi.fn() }));
+// pin off so invoke('candid') is not blocked by the candid+customOrgs guard
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('utils/lib/ottehr-config/feature-flags')>();
+  return { ...actual, FEATURE_FLAGS_CONFIG: { ...actual.FEATURE_FLAGS_CONFIG, customOrganizationsEnabled: false } };
+});
 
 // ── Imports ────────────────────────────────────────────────────────────────────
 
