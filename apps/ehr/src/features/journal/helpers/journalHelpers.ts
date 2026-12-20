@@ -183,6 +183,9 @@ export const taskMenuAction = (item: JournalItem): TaskMenuAction | undefined =>
       return button(item.code === FAX_TASK.code.matchInboundFax && !item.faxFiled ? 'Match' : VIEW_FAX);
     case 'task': {
       if (item.category === DME_TASK.category) return button('Go to Order');
+      // The Tasks page builds Go to task only for tasks made with New Task; a result, a Support Chat request or the
+      // eRX task gets its own button from its own ticket.
+      if (!item.category?.startsWith('manual')) return undefined;
       // A manual task has "Go to task" only when the Tasks page builds it a link.
       const taskLink = getManualTaskLink({
         category: item.category ?? '',

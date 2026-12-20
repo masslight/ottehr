@@ -1,8 +1,9 @@
 import { DME_TASK } from 'utils/lib/types/api/dme.types';
 import { JournalItem } from 'utils/lib/types/api/provider-journal.types';
-import { FAX_TASK, MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
+import { LAB_ORDER_TASK } from 'utils/lib/types/data/labs/labs.constants';
+import { ERX_TASK, FAX_TASK, MANUAL_TASK, PATIENT_REQUEST_TASK } from 'utils/lib/types/data/tasks/types';
 import { describe, expect, it } from 'vitest';
-import { journalItemLink } from '../../src/features/journal/helpers/journalHelpers';
+import { journalItemLink, taskMenuAction } from '../../src/features/journal/helpers/journalHelpers';
 
 const item = (overrides: Partial<JournalItem>): JournalItem => ({
   id: 'task-1',
@@ -46,5 +47,19 @@ describe('journalItemLink opens the same page as the Tasks page', () => {
     const fax = item({ kind: 'fax', appointmentId: undefined, patientId: undefined, communicationId: 'comm-1' });
     expect(journalItemLink({ ...fax, code: FAX_TASK.code.matchInboundFax })).toBe('/inbound-fax/comm-1/match');
     expect(journalItemLink({ ...fax, code: FAX_TASK.code.reviewInboundFax })).toBe('/tasks');
+  });
+});
+
+describe("taskMenuAction offers the Tasks page's button", () => {
+  it('offers Go to task only for a task made with New Task, as the Tasks page does', () => {
+    expect(taskMenuAction(item({ category: MANUAL_TASK.category.other }))).toEqual({
+      label: 'Go to task',
+      href: '/in-person/appt-1',
+    });
+    // The Tasks page builds Go to task only for "New Task" categories; a result, a Support Chat request or the
+    // eRX task gets its own button from its own ticket, and none until then.
+    expect(taskMenuAction(item({ category: PATIENT_REQUEST_TASK.category }))).toBeUndefined();
+    expect(taskMenuAction(item({ category: LAB_ORDER_TASK.category }))).toBeUndefined();
+    expect(taskMenuAction(item({ category: ERX_TASK.category }))).toBeUndefined();
   });
 });

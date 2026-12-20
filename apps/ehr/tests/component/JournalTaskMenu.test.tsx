@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { GetProviderJournalResponse, JournalItem } from 'utils/lib/types/api/provider-journal.types';
+import { MANUAL_TASK } from 'utils/lib/types/data/tasks/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JournalPage } from '../../src/features/journal/pages/JournalPage';
 
@@ -13,6 +14,7 @@ const callTask = (id: string, label: string, assigneeId?: string, assignedTo?: s
   id,
   taskId: id,
   kind: 'task',
+  category: MANUAL_TASK.category.patientFollowUp,
   label,
   when: 'assigned',
   since: new Date().toISOString(),
@@ -44,6 +46,7 @@ const journal: GetProviderJournalResponse = {
           id: 't-general',
           taskId: 't-general',
           kind: 'task',
+          category: MANUAL_TASK.category.other,
           label: 'Review outside records',
           when: 'assigned',
           since: new Date().toISOString(),
