@@ -24,7 +24,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../../helpers/integration-test-seed-data-setup';
-import { InvokedZambdaResponse, invokeZambdaHandler } from '../../helpers/invoke-zambda-handler';
+import { InvokedZambdaResponse, invokeZambdaHandler, loadZambdaSecrets } from '../../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -75,7 +75,10 @@ describe('refund-billing-patient-payment', () => {
   };
 
   const refund = (body: Record<string, unknown>): Promise<InvokedZambdaResponse<RefundPatientPaymentResponse>> =>
-    invokeZambdaHandler<RefundPatientPaymentResponse>(index, body, { token: billingAdminToken });
+    invokeZambdaHandler<RefundPatientPaymentResponse>(index, body, {
+      token: billingAdminToken,
+      secrets: { ...loadZambdaSecrets(), BILLING_INTEGRATION: 'all' },
+    });
 
   const fetchNotice = (id: string): Promise<PaymentNotice> =>
     oystehr.fhir.get<PaymentNotice>({ resourceType: 'PaymentNotice', id });

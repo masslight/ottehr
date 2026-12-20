@@ -14,7 +14,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
-import { invokeZambdaHandler } from '../helpers/invoke-zambda-handler';
+import { invokeZambdaHandler, loadZambdaSecrets } from '../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -95,7 +95,7 @@ describe('sub-send-claim', () => {
     const { statusCode, output } = await invokeZambdaHandler<{
       taskStatus: string;
       statusReason: { text?: string };
-    }>(index, task, { token });
+    }>(index, task, { token, secrets: { ...loadZambdaSecrets(), BILLING_INTEGRATION: 'candid' } });
 
     expect(statusCode).toBe(200);
     expect(output.taskStatus).toBe('completed');

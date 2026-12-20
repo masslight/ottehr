@@ -190,7 +190,7 @@ describe('sub-patient-payment-candid-sync-and-receipt', () => {
     const { statusCode, output } = await invokeZambdaHandler<{
       taskStatus: string;
       statusReason: { text?: string };
-    }>(index, task, { token });
+    }>(index, task, { token, secrets: { ...loadZambdaSecrets(), BILLING_INTEGRATION: 'all' } });
 
     expect(statusCode).toBe(200);
     expect(output.taskStatus).toBe('completed');

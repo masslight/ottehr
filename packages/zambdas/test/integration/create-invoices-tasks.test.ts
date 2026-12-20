@@ -13,7 +13,7 @@ import {
   insertInPersonAppointmentBase,
   setupIntegrationTest,
 } from '../helpers/integration-test-seed-data-setup';
-import { invokeZambdaHandler } from '../helpers/invoke-zambda-handler';
+import { invokeZambdaHandler, loadZambdaSecrets } from '../helpers/invoke-zambda-handler';
 
 vi.hoisted(() => vi.resetModules());
 
@@ -94,7 +94,14 @@ describe('create-invoices-tasks', () => {
   });
 
   it('creates a ready invoice task for the encounter of an invoiceable Candid claim', async () => {
-    const { statusCode, output } = await invokeZambdaHandler<{ message: string }>(index, {}, { token });
+    const { statusCode, output } = await invokeZambdaHandler<{ message: string }>(
+      index,
+      {},
+      {
+        token,
+        secrets: { ...loadZambdaSecrets(), BILLING_INTEGRATION: 'candid' },
+      }
+    );
 
     expect(statusCode).toBe(200);
     expect(output).toEqual({ message: 'Successfully created tasks for encounters' });
