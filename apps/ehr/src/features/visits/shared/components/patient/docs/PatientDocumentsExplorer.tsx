@@ -34,6 +34,7 @@ import {
   DocumentTableActionType,
   isDocumentSendable,
   PatientDocumentsExplorerTable,
+  unsendableAttachmentNames,
 } from './PatientDocumentsExplorerTable';
 import { UploadDocumentDialog, UploadDocumentMode } from './UploadDocumentDialog';
 import { VisitFilterAutocomplete } from './VisitFilterAutocomplete';
@@ -64,12 +65,18 @@ export type PatientDocumentsPickerOptions = {
   onSelectionChange: (selectedIds: string[], documentsById: ReadonlyMap<string, PatientDocumentInfo>) => void;
 };
 
-/** What the open send dialog is sending, and whether it came from the table's selection (cleared once queued). */
+/**
+ * What the open send dialog is sending. A send from the table's selection keeps the ids that were selected
+ * when it started: once it is queued the selection is cleared, but only if it is still that selection.
+ */
 type DocumentsSendRequest = {
   documentIds: string[];
   items: PacketDocumentListItem[];
-  fromSelection: boolean;
+  sentSelection?: DataTableRowId[];
 };
+
+const isSameSelection = (a: DataTableRowId[], b: DataTableRowId[]): boolean =>
+  a.length === b.length && a.every((id) => b.includes(id));
 
 const isDocumentOfVisit = (document: PatientDocumentInfo, visit: DocumentVisitRef): boolean =>
   (!!document.encounterId && document.encounterId === visit.encounterId) ||
@@ -231,10 +238,13 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
         : undefined,
     [sendRequest, patientId]
   );
-  const sentFromSelection = sendRequest?.fromSelection ?? false;
+  const sentSelection = sendRequest?.sentSelection;
+  // The dialog can be closed and a new selection made while a send is still queuing; this callback belongs to
+  // the send that started it, so it leaves any other selection alone.
   const handleSendQueued = useCallback(() => {
-    if (sentFromSelection) setSelectedDocumentIds([]);
-  }, [sentFromSelection]);
+    if (!sentSelection) return;
+    setSelectedDocumentIds((current) => (isSameSelection(current, sentSelection) ? [] : current));
+  }, [sentSelection]);
   const sendDocumentsController = useSendDocuments(packetSource, { onQueued: handleSendQueued });
   const { open: openSendDialog, isOpen: isSendDialogOpen } = sendDocumentsController;
 
@@ -243,13 +253,13 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   }, [isSendDialogOpen]);
 
   const startSend = useCallback(
-    (selected: PatientDocumentInfo[], fromSelection: boolean): void => {
-      const plan = planDocumentsSend(selected, isDocumentSendable);
+    (selected: PatientDocumentInfo[], sentSelection?: DataTableRowId[]): void => {
+      const plan = planDocumentsSend(selected, isDocumentSendable, unsendableAttachmentNames);
       if (plan.status === 'blocked') {
-        enqueueSnackbar(plan.message, { variant: fromSelection && selected.length === 0 ? 'default' : 'error' });
+        enqueueSnackbar(plan.message, { variant: sentSelection && selected.length === 0 ? 'default' : 'error' });
         return;
       }
-      setSendRequest({ documentIds: plan.documentIds, items: plan.items, fromSelection });
+      setSendRequest({ documentIds: plan.documentIds, items: plan.items, sentSelection });
       openSendDialog();
     },
     [openSendDialog]
@@ -268,7 +278,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const handleDocumentSend = useCallback(
     (documentId: string): void => {
       const document = documents?.find((candidate) => candidate.id === documentId);
-      if (document) startSend([document], false);
+      if (document) startSend([document]);
     },
     [documents, startSend]
   );
@@ -276,7 +286,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const handleSendSelectedDocuments = useCallback((): void => {
     startSend(
       (documents ?? []).filter((document) => selectedDocumentIds.includes(document.id)),
-      true
+      selectedDocumentIds
     );
   }, [documents, selectedDocumentIds, startSend]);
 

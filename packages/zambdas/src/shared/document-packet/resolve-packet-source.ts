@@ -76,7 +76,7 @@ export const resolveDocumentPacketPlan = async (args: {
   secrets: Secrets | null;
   source: DocumentPacketSource;
   /**
-   * Whether any recipient gets the merged PDF. Only a Docs-table send acts on `false`: its email recipients get
+   * Whether any recipient gets the merged PDF. Only a `documents` send acts on `false`: its email recipients get
    * a zip of the originals, so with no fax recipient it skips rendering and merging altogether. Defaults to `true`.
    */
   needsPdf?: boolean;
@@ -349,7 +349,9 @@ const resolvePatientDocuments = async (args: {
  * Documents chosen in the Docs table, sent as one section behind one cover sheet. When every document
  * belongs to the same visit the packet is filed with that visit, and its office is who the recipient
  * contacts; a selection spanning visits (or including a visit-less document) is filed on the patient.
- * Email recipients get the original files as an archive, so the downloaded files are kept.
+ * Email recipients of a `documents` send get the original files as an archive, so the downloaded files are
+ * kept. A `document` send is the single-row request the Docs table made before it could send a selection;
+ * tasks queued that way still email the PDF they were queued for.
  */
 const resolveDocuments = async (args: {
   oystehr: Oystehr;
@@ -360,6 +362,7 @@ const resolveDocuments = async (args: {
   needsPdf: boolean;
 }): Promise<DocumentPacketPlan> => {
   const { oystehr, token, sourceType, patientId, documentReferenceIds, needsPdf } = args;
+  const emailsArchive = sourceType === 'documents';
 
   const documents = await getPacketSourceDocuments(oystehr, patientId, documentReferenceIds);
   const parts = collectDocumentsParts(documents);
@@ -383,20 +386,25 @@ const resolveDocuments = async (args: {
             subject,
             parts,
             budget: createDocumentPacketByteBudget(sourceType),
-            keepOriginals: true,
-            renderPdf: needsPdf,
+            ...(emailsArchive ? { keepOriginals: true, renderPdf: needsPdf } : {}),
           }),
         ]
       : [],
     listResources,
-    emailFormat: 'zip',
+    ...(emailsArchive ? { emailFormat: 'zip' as const } : {}),
   };
   if (!visit || visit.patient?.id !== patientId) return plan;
+
+  // A document that names no encounter (an intake upload names only the Appointment) belongs to the
+  // Appointment's main encounter. An Appointment can also carry follow-up encounters, which the Docs table
+  // shows as separate visits, so documents from the main visit and a follow-up are filed on the patient.
+  const encounterIds = new Set(documents.map((document) => getDocumentEncounterId(document) ?? visit.encounter.id));
+  if (encounterIds.size !== 1) return plan;
 
   return {
     ...plan,
     appointmentId: visit.appointment.id,
-    encounterId: getSharedValue(documents.map(getDocumentEncounterId)) ?? visit.encounter.id,
+    encounterId: [...encounterIds][0],
     location: visit.location,
     timezone: visit.timezone,
   };
@@ -404,6 +412,9 @@ const resolveDocuments = async (args: {
 
 const getDocumentEncounterId = (document: DocumentReference): string | undefined =>
   getIdFromReference(document.context?.encounter?.[0]?.reference, 'Encounter');
+
+const getRelatedAppointmentId = (document: DocumentReference): string | undefined =>
+  document.context?.related?.map((reference) => getIdFromReference(reference.reference, 'Appointment')).find(Boolean);
 
 /** The one value every entry has, or undefined when any entry lacks it or two differ. */
 const getSharedValue = (values: (string | undefined)[]): string | undefined => {
@@ -413,35 +424,50 @@ const getSharedValue = (values: (string | undefined)[]): string | undefined => {
 
 /**
  * The visit all the documents belong to, if they share one. EHR uploads name only the encounter; intake
- * documents name only the Appointment, in `context.related`. Each encounter is looked up once.
+ * documents name only the Appointment, in `context.related`. The encounters are looked up in one search.
  */
 const getSharedDocumentVisit = async (
   oystehr: Oystehr,
   documents: DocumentReference[]
 ): Promise<FullAppointmentResourcePackage | undefined> => {
-  const encounterAppointments = new Map<string, Promise<string | undefined>>();
-  const appointmentIdOf = (document: DocumentReference): Promise<string | undefined> => {
-    const related = document.context?.related
-      ?.map((reference) => getIdFromReference(reference.reference, 'Appointment'))
-      .find(Boolean);
-    if (related) return Promise.resolve(related);
+  const encounterIds = [
+    ...new Set(
+      documents
+        .filter((document) => !getRelatedAppointmentId(document))
+        .map(getDocumentEncounterId)
+        .filter((id): id is string => !!id)
+    ),
+  ];
+  const encounterAppointments = await getEncounterAppointmentIds(oystehr, encounterIds);
+  const appointmentIdOf = (document: DocumentReference): string | undefined => {
+    const related = getRelatedAppointmentId(document);
+    if (related) return related;
     const encounterId = getDocumentEncounterId(document);
-    if (!encounterId) return Promise.resolve(undefined);
-    if (!encounterAppointments.has(encounterId)) {
-      encounterAppointments.set(encounterId, getEncounterAppointmentId(oystehr, encounterId));
-    }
-    return encounterAppointments.get(encounterId)!;
+    return encounterId ? encounterAppointments.get(encounterId) : undefined;
   };
 
-  const appointmentId = getSharedValue(await Promise.all(documents.map(appointmentIdOf)));
+  const appointmentId = getSharedValue(documents.map(appointmentIdOf));
   return appointmentId ? getAppointmentAndRelatedResources(oystehr, appointmentId, true) : undefined;
 };
 
-const getEncounterAppointmentId = async (oystehr: Oystehr, encounterId: string): Promise<string | undefined> => {
-  const [encounter] = (
-    await oystehr.fhir.search<Encounter>({ resourceType: 'Encounter', params: [{ name: '_id', value: encounterId }] })
+/** The Appointment each encounter belongs to, keyed by encounter id; an encounter naming none is left out. */
+const getEncounterAppointmentIds = async (oystehr: Oystehr, encounterIds: string[]): Promise<Map<string, string>> => {
+  const appointments = new Map<string, string>();
+  if (encounterIds.length === 0) return appointments;
+  const encounters = (
+    await oystehr.fhir.search<Encounter>({
+      resourceType: 'Encounter',
+      params: [
+        { name: '_id', value: encounterIds.join(',') },
+        { name: '_count', value: String(encounterIds.length) },
+      ],
+    })
   ).unbundle();
-  return getIdFromReference(encounter?.appointment?.[0]?.reference, 'Appointment');
+  for (const encounter of encounters) {
+    const appointmentId = getIdFromReference(encounter.appointment?.[0]?.reference, 'Appointment');
+    if (encounter.id && appointmentId) appointments.set(encounter.id, appointmentId);
+  }
+  return appointments;
 };
 
 const buildVisitSubject = (visitResources: {

@@ -8,7 +8,11 @@ interface SelectedDocumentsListProps {
   documents: PacketDocumentListItem[];
 }
 
-/** The files a Docs-table send carries, in packet order; files that cannot be sent are greyed out with the reason. */
+/**
+ * The files a Docs-table send carries, in packet order. A document that cannot be sent is marked with a muted
+ * icon and the reason; a sent document names any of its files that are left out. The text itself keeps the
+ * theme's readable colours.
+ */
 export const SelectedDocumentsList: FC<SelectedDocumentsListProps> = ({ documents }) => {
   const theme = useTheme();
   const sentCount = documents.filter((document) => !document.excludedReason).length;
@@ -25,16 +29,32 @@ export const SelectedDocumentsList: FC<SelectedDocumentsListProps> = ({ document
             disableGutters
             data-testid={`${dataTestIds.sendDocumentsDialog.documentListItem}-${document.id}`}
             data-excluded={document.excludedReason ? 'true' : undefined}
-            sx={{ opacity: document.excludedReason ? 0.5 : 1 }}
           >
             <ListItemIcon sx={{ minWidth: 32 }}>
-              <InsertDriveFileOutlinedIcon fontSize="small" />
+              <InsertDriveFileOutlinedIcon
+                fontSize="small"
+                sx={{ color: document.excludedReason ? theme.palette.action.disabled : undefined }}
+              />
             </ListItemIcon>
             <ListItemText
               primary={document.name}
-              secondary={document.excludedReason}
-              primaryTypographyProps={{ variant: 'body2', sx: { wordBreak: 'break-word' } }}
-              secondaryTypographyProps={{ variant: 'caption' }}
+              secondary={
+                document.excludedReason ??
+                (document.omittedFileNames?.length
+                  ? `Not sent (file type not supported): ${document.omittedFileNames.join(', ')}`
+                  : undefined)
+              }
+              primaryTypographyProps={{
+                variant: 'body2',
+                sx: {
+                  wordBreak: 'break-word',
+                  color: document.excludedReason ? theme.palette.text.secondary : theme.palette.text.primary,
+                },
+              }}
+              secondaryTypographyProps={{
+                variant: 'caption',
+                sx: { color: theme.palette.text.secondary, wordBreak: 'break-word' },
+              }}
             />
           </ListItem>
         ))}

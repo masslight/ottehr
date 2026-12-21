@@ -60,6 +60,39 @@ describe('archiveEntryName', () => {
     expect(archiveEntryName(original('   ', { contentType: 'application/pdf' }), 0, 1)).toBe('1 - Document.pdf');
   });
 
+  it('names the file by its real format when the stored type is wrong', () => {
+    const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00]);
+
+    expect(archiveEntryName(original('card.png', { contentType: 'image/png', bytes: jpegBytes }), 0, 1)).toBe(
+      '1 - card.png.jpg'
+    );
+    expect(archiveEntryName(original('card', { contentType: 'image/png', bytes: jpegBytes }), 0, 1)).toBe(
+      '1 - card.jpg'
+    );
+  });
+
+  it('names a JPEG as a JPEG even when its metadata contains "%PDF"', () => {
+    const jpegWithPdfText = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, ...Buffer.from('%PDF-1.7 in XMP')]);
+
+    expect(
+      archiveEntryName(original('Insurance card', { contentType: 'image/jpeg', bytes: jpegWithPdfText }), 0, 1)
+    ).toBe('1 - Insurance card.jpg');
+  });
+
+  it('fits the whole name in 255 UTF-8 bytes without splitting a character', () => {
+    // 90 three-byte characters: within the 120-character cap, but 270 bytes on their own.
+    const name = archiveEntryName(original('診'.repeat(90), { contentType: 'application/pdf' }), 9, 10);
+
+    expect(Buffer.byteLength(name, 'utf8')).toBeLessThanOrEqual(255);
+    expect(name.startsWith('10 - 診')).toBe(true);
+    expect(name.endsWith('診.pdf')).toBe(true);
+    expect(name).not.toContain('\uFFFD');
+  });
+
+  it('leaves a short multi-byte title whole', () => {
+    expect(archiveEntryName(original('Résumé', { contentType: 'application/pdf' }), 0, 1)).toBe('1 - Résumé.pdf');
+  });
+
   it('keeps two files with the same title apart', () => {
     const names = toArchiveEntries([original('Scan.pdf'), original('Scan.pdf')]).map((entry) => entry.name);
 
@@ -103,6 +136,22 @@ describe('uploadDocumentArchive', () => {
     expect(pdfInfo.title).toBe(pdfInfo.uploadURL.split('/').pop());
     expect([appointmentId, encounterId]).toEqual(['appointment-1', 'encounter-1']);
     expect(result).toEqual({ pdfInfo, documentReference: { resourceType: 'DocumentReference', id: 'docref-zip' } });
+  });
+
+  it('gives the upload the time budget it was handed, and none when unset', async () => {
+    const args = {
+      oystehr: {} as any,
+      token: 'token',
+      secrets: null,
+      originals: [original('a.pdf')],
+      patientId: 'patient-1',
+      listResources: [],
+    };
+
+    await uploadDocumentArchive({ ...args, timeBudgetMs: 45_000 });
+    await uploadDocumentArchive(args);
+
+    expect(mockStreamZipToPresignedUrl.mock.calls.map(([input]) => input.timeBudgetMs)).toEqual([45_000, undefined]);
   });
 
   it('creates no DocumentReference when the upload fails', async () => {

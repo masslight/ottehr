@@ -34,13 +34,6 @@ export type MimeType = (typeof MIME_TYPES)[keyof typeof MIME_TYPES];
  * a PDF, re-encoding) must go by the bytes instead of the label.
  */
 export function detectMimeTypeFromBytes(bytes: Uint8Array): MimeType | undefined {
-  // The PDF header may legally appear after a short binary preamble, but must be within the first 1024 bytes.
-  const pdfHeaderEnd = Math.min(bytes.length - 3, 1024);
-  for (let index = 0; index < pdfHeaderEnd; index++) {
-    if (bytes[index] === 0x25 && bytes[index + 1] === 0x50 && bytes[index + 2] === 0x44 && bytes[index + 3] === 0x46) {
-      return MIME_TYPES.PDF;
-    }
-  }
   if (
     bytes.length >= 8 &&
     bytes[0] === 0x89 &&
@@ -56,6 +49,15 @@ export function detectMimeTypeFromBytes(bytes: Uint8Array): MimeType | undefined
   }
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return MIME_TYPES.JPEG;
+  }
+  // Checked after the image signatures, which sit at offset 0: this scan looks anywhere in the first 1024
+  // bytes, so it would otherwise take an image whose metadata happens to contain "%PDF" for a PDF. The PDF
+  // header may legally appear after a short binary preamble, but must be within the first 1024 bytes.
+  const pdfHeaderEnd = Math.min(bytes.length - 3, 1024);
+  for (let index = 0; index < pdfHeaderEnd; index++) {
+    if (bytes[index] === 0x25 && bytes[index + 1] === 0x50 && bytes[index + 2] === 0x44 && bytes[index + 3] === 0x46) {
+      return MIME_TYPES.PDF;
+    }
   }
   return undefined;
 }

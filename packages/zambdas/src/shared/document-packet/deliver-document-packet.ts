@@ -66,9 +66,14 @@ export const deliverDocumentPacket = async (args: {
   senderUserId: string;
   organizationId: string;
   recipients: DocumentPacketRecipient[];
+  /**
+   * Epoch ms by which the archive upload must finish, leaving the caller time to send to the remaining
+   * recipients and record the results. The upload is unbounded when unset.
+   */
+  archiveDeadlineAt?: number;
 }): Promise<DocumentPacketRecipientResult[]> => {
   const { oystehr, token, secrets, plan, organization, senderPractitioner, senderUserId } = args;
-  const { organizationId, recipients } = args;
+  const { organizationId, recipients, archiveDeadlineAt } = args;
 
   const { patient, appointmentId, encounterId } = plan;
   const patientId = patient.id!;
@@ -156,6 +161,7 @@ export const deliverDocumentPacket = async (args: {
             appointmentId,
             encounterId,
             listResources,
+            timeBudgetMs: archiveDeadlineAt === undefined ? undefined : Math.max(0, archiveDeadlineAt - Date.now()),
           });
         }
         uploaded = await archiveUpload;

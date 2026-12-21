@@ -22,6 +22,12 @@ describe('detectMimeTypeFromBytes', () => {
     ).toBe(MIME_TYPES.PDF);
   });
 
+  it('takes an image for an image even when its first kilobyte contains "%PDF"', () => {
+    const metadata = Array.from(Buffer.from('xmp: exported from %PDF-1.7 source'));
+    expect(detectMimeTypeFromBytes(bytes(...JPEG_SOI, ...metadata))).toBe(MIME_TYPES.JPEG);
+    expect(detectMimeTypeFromBytes(bytes(...PNG_SIGNATURE, ...metadata))).toBe(MIME_TYPES.PNG);
+  });
+
   it('goes by the bytes, not by the name the file was stored under', () => {
     // The exact staging failure: a JPEG uploaded as "insurance-card-front-2.png". The url-derived
     // label says PNG; only the bytes know better.

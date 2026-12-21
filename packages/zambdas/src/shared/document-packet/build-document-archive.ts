@@ -5,7 +5,7 @@ import { DocumentReference, List } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { BUCKET_NAMES } from 'utils/lib/fhir/constants';
 import { Secrets } from 'utils/lib/secrets';
-import { getMimeType, MIME_TYPES } from 'utils/lib/utils/file';
+import { detectMimeTypeFromBytes, getMimeType, MIME_TYPES } from 'utils/lib/utils/file';
 import { streamZipToPresignedUrl, ZipEntry } from '../medical-record-export/zip-stream';
 import { makeDocumentPacketDocumentReference } from '../pdf/make-document-packet-document-reference';
 import { PdfInfo } from '../pdf/pdf-utils';
@@ -24,6 +24,23 @@ const EXTENSION_BY_MIME_TYPE: Record<string, string> = {
 // eslint-disable-next-line no-control-regex
 const UNSAFE_FILE_NAME_CHARACTERS = /[\u0000-\u001f\u007f<>:"/\\|?*]/g;
 const MAX_TITLE_LENGTH = 120;
+/** The longest file name, in UTF-8 bytes, that common filesystems (ext4, APFS, NTFS) accept for one path component. */
+const MAX_ENTRY_NAME_BYTES = 255;
+
+const utf8Length = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/** The longest prefix of `text` that fits in `maxBytes` of UTF-8, never splitting a code point. */
+const truncateToUtf8Bytes = (text: string, maxBytes: number): string => {
+  let result = '';
+  let bytes = 0;
+  for (const codePoint of text) {
+    const size = utf8Length(codePoint);
+    if (bytes + size > maxBytes) break;
+    result += codePoint;
+    bytes += size;
+  }
+  return result;
+};
 
 const extensionOf = (name: string | undefined): string | undefined => {
   const match = name?.match(/\.([a-z0-9]{1,5})$/i);
@@ -36,11 +53,15 @@ const isSameFormat = (a: string, b: string): boolean =>
 
 /**
  * The name a file gets inside the archive: its position in the packet, so the files list in packet order and
- * never collide, then its title, then the extension of the stored file. A title that already ends in that
- * extension ("Visit Note.pdf") is not given it twice.
+ * never collide, then its title, then the extension of the file's real format. The format is read from the
+ * bytes first, because the stored content type is derived from the file name and can be wrong (a JPEG saved
+ * as "card.png"). A title that already ends in that extension ("Visit Note.pdf") is not given it twice. The
+ * whole name fits in 255 UTF-8 bytes, so it can be extracted on any common filesystem.
  */
 export const archiveEntryName = (original: DocumentPacketOriginal, index: number, total: number): string => {
+  const detectedType = detectMimeTypeFromBytes(original.bytes);
   const extension =
+    (detectedType ? EXTENSION_BY_MIME_TYPE[detectedType] : undefined) ??
     (original.contentType ? EXTENSION_BY_MIME_TYPE[original.contentType] : undefined) ??
     extensionOf(original.z3Url) ??
     extensionOf(original.title);
@@ -51,7 +72,11 @@ export const archiveEntryName = (original: DocumentPacketOriginal, index: number
     title = title.slice(0, -(titleExtension.length + 1)).trim() || 'Document';
   }
   if (title.length > MAX_TITLE_LENGTH) title = title.slice(0, MAX_TITLE_LENGTH).trim();
-  return `${position} - ${title}${extension ? `.${extension}` : ''}`;
+  const prefix = `${position} - `;
+  const suffix = extension ? `.${extension}` : '';
+  const titleBudget = MAX_ENTRY_NAME_BYTES - utf8Length(prefix) - utf8Length(suffix);
+  if (utf8Length(title) > titleBudget) title = truncateToUtf8Bytes(title, titleBudget).trim() || 'Document';
+  return `${prefix}${title}${suffix}`;
 };
 
 export const toArchiveEntries = (originals: DocumentPacketOriginal[]): ZipEntry[] =>
@@ -76,8 +101,11 @@ export async function uploadDocumentArchive(args: {
   appointmentId?: string;
   encounterId?: string;
   listResources: List[];
+  /** How long streaming the archive to Z3 may take; past it the upload is abandoned. Unbounded when unset. */
+  timeBudgetMs?: number;
 }): Promise<{ pdfInfo: PdfInfo; documentReference: DocumentReference; pageCount?: number }> {
-  const { oystehr, token, secrets, originals, patientId, appointmentId, encounterId, listResources } = args;
+  const { oystehr, token, secrets, originals, patientId, appointmentId, encounterId, listResources, timeBudgetMs } =
+    args;
   if (originals.length === 0) throw new Error('A document archive needs at least one file');
 
   // Unique per send for the same reason as the PDF packet's name: it doubles as the DocumentReference title,
@@ -90,6 +118,7 @@ export async function uploadDocumentArchive(args: {
     entries: toArchiveEntries(originals),
     uploadUrl: presignedUploadUrl,
     contentType: getMimeType(fileName) ?? MIME_TYPES.ZIP,
+    timeBudgetMs,
   });
 
   const pdfInfo: PdfInfo = { title: fileName, uploadURL };

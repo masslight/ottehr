@@ -35,12 +35,13 @@ vi.mock('src/features/send-documents/ui/SendDocumentsDialog', () => ({
     documents,
   }: {
     title?: string;
-    documents?: { id: string; excludedReason?: string }[];
+    documents?: { id: string; excludedReason?: string; omittedFileNames?: string[] }[];
   }) => (
     <div
       data-testid="send-documents-dialog"
       data-title={title}
       data-documents={JSON.stringify(documents?.map((item) => [item.id, Boolean(item.excludedReason)]) ?? [])}
+      data-omitted={JSON.stringify(documents?.map((item) => item.omittedFileNames ?? []) ?? [])}
     />
   ),
 }));
@@ -91,6 +92,8 @@ vi.mock('src/features/visits/shared/components/patient/docs/PatientDocumentsExpl
     ActionDelete: 'ActionDelete',
   },
   isDocumentSendable: (document: { docName: string }) => !document.docName.endsWith('.zip'),
+  unsendableAttachmentNames: (document: { docName: string }) =>
+    document.docName.includes(' & ') ? [document.docName.split(' & ')[1]] : [],
   PatientDocumentsExplorerTable: ({ documentTableActions, selectedDocumentIds, onSelectedDocumentIdsChange }: any) => (
     <>
       <button
@@ -166,6 +169,38 @@ describe('PatientDocumentsExplorerPage fax action', () => {
     act(() => mockOnQueued?.());
 
     expect(screen.getByTestId('selected-count')).toHaveTextContent('0');
+  });
+
+  it('leaves a new selection alone when an earlier send is queued after the dialog closed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Select three' }));
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
+    const queuedEarlierSend = mockOnQueued;
+    await user.click(screen.getByRole('button', { name: 'Select archive' }));
+    act(() => queuedEarlierSend?.());
+
+    expect(screen.getByTestId('selected-count')).toHaveTextContent('1');
+  });
+
+  it("lists a sent document's files that will be left out", async () => {
+    mockDocuments = [
+      document(DOCUMENT_ID, 'Visit Note.pdf & data.xml', '2026-05-02T00:00:00.000Z'),
+      document(OLDER_DOCUMENT_ID, 'PhotoID.png', '2026-05-01T00:00:00.000Z'),
+      document(ARCHIVE_ID, 'Medical Record.zip', '2026-04-01T00:00:00.000Z'),
+    ];
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Select three' }));
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
+
+    expect(JSON.parse(screen.getByTestId('send-documents-dialog').getAttribute('data-omitted')!)).toEqual([
+      [],
+      [],
+      ['data.xml'],
+    ]);
   });
 
   it('asks for a selection instead of opening an empty dialog', async () => {

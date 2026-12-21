@@ -76,7 +76,8 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   const tooManyVisits = selectedAppointmentIds.length > DOCUMENT_PACKET_MAX_VISITS;
   const { included, excluded } = documentLabelGroups(preview?.documents ?? []);
   const isReferral = sourceType === 'referral';
-  const emailsZip = sourceType === 'documents' || sourceType === 'document';
+  // Only a selection from the Docs table is emailed as a zip; every other source emails the PDF.
+  const emailsZip = sourceType === 'documents';
   const managesPcp = Boolean(preview) && !isReferral;
   const sendEnabled =
     canSend(recipients, preview ? included.length > 0 : true) && visitSelectionValid && !tooManyVisits;

@@ -23,6 +23,12 @@ import { wrapTaskHandler } from '../helpers';
 
 let cachedM2MToken: string | undefined;
 
+/**
+ * How long, from the start of the invocation, the email archive may take to reach Z3. The zambda times out at
+ * 300 s; the rest is kept for faxing the remaining recipients and writing the results to the Task.
+ */
+const ARCHIVE_UPLOAD_DEADLINE_MS = 210_000;
+
 const ensureM2MToken = async (secrets: Secrets | null): Promise<string> => {
   cachedM2MToken = await checkOrCreateM2MClientToken(cachedM2MToken ?? '', secrets);
   return cachedM2MToken;
@@ -76,6 +82,7 @@ export const index = wrapTaskHandler(
   'sub-send-document-packet',
   async (input, oystehr) => {
     const { task, secrets } = input;
+    const archiveDeadlineAt = Date.now() + ARCHIVE_UPLOAD_DEADLINE_MS;
 
     try {
       const payload = readPayload(task);
@@ -105,6 +112,7 @@ export const index = wrapTaskHandler(
         senderUserId: payload.senderUserId,
         organizationId,
         recipients: payload.recipients,
+        archiveDeadlineAt,
       });
 
       await savePcpIfRequested(payload.recipients, plan.patient, oystehr);

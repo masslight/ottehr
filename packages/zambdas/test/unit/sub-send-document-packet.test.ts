@@ -204,6 +204,21 @@ describe('sub-send-document-packet', () => {
     }
   );
 
+  it('gives delivery a deadline for the email archive that leaves time before the zambda times out', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(5_000_000);
+    mockResolveDocumentPacketPlan.mockResolvedValue({ patient: { resourceType: 'Patient', id: 'patient-1' } });
+    mockDeliverDocumentPacket.mockResolvedValue([]);
+    try {
+      await runHandler(task);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+
+    const [{ archiveDeadlineAt }] = mockDeliverDocumentPacket.mock.calls[0] as any;
+    expect(archiveDeadlineAt - 5_000_000).toBeGreaterThan(0);
+    expect(archiveDeadlineAt - 5_000_000).toBeLessThan(300_000);
+  });
+
   it('marks a referral Sent only as the version its packet was built from', async () => {
     const referralPayload: DocumentPacketTaskPayload = {
       ...payload,

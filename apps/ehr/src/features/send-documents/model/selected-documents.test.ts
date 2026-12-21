@@ -52,6 +52,28 @@ describe('planDocumentsSend', () => {
     });
   });
 
+  it('orders by instant, as the server does, so mixed UTC offsets still read oldest first', () => {
+    const plan = planDocumentsSend(
+      [doc('later', '2026-05-01T01:00:00-05:00'), doc('earlier', '2026-05-01T03:00:00Z')],
+      isSendable
+    );
+
+    expect(plan).toMatchObject({ status: 'ok', documentIds: ['earlier', 'later'] });
+  });
+
+  it("names a sent document's files that will be left out", () => {
+    const plan = planDocumentsSend([doc('mixed'), doc('plain')], isSendable, (document) =>
+      document.id === 'mixed' ? ['data.xml'] : []
+    );
+
+    expect(plan).toMatchObject({
+      status: 'ok',
+      documentIds: ['mixed', 'plain'],
+      items: [{ id: 'mixed', omittedFileNames: ['data.xml'] }, { id: 'plain' }],
+    });
+    expect(plan.status === 'ok' && plan.items[1]).not.toHaveProperty('omittedFileNames');
+  });
+
   it('refuses a selection with nothing it can send', () => {
     expect(planDocumentsSend([doc('archive', undefined, 'a.zip')], isSendable)).toEqual({
       status: 'blocked',

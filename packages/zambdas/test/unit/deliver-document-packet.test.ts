@@ -494,6 +494,24 @@ describe('deliverDocumentPacket for a Docs-table send (zip by email)', () => {
     ]);
   });
 
+  it('gives the archive upload the time left before its deadline, and no limit without one', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await deliverDocumentPacket(
+        deliverArgs([{ email: 'a@example.com' }], { plan: zipPlan(), archiveDeadlineAt: 1_090_000 })
+      );
+      await deliverDocumentPacket(deliverArgs([{ email: 'a@example.com' }], { plan: zipPlan() }));
+      // A deadline already passed leaves no time at all, rather than a negative budget.
+      await deliverDocumentPacket(
+        deliverArgs([{ email: 'a@example.com' }], { plan: zipPlan(), archiveDeadlineAt: 900_000 })
+      );
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+
+    expect(mockUploadDocumentArchive.mock.calls.map(([input]) => input.timeBudgetMs)).toEqual([90_000, undefined, 0]);
+  });
+
   it('refuses to fax a packet that was prepared without its PDF', async () => {
     const withoutPdf = zipPlan();
     withoutPdf.sections[0] = { ...withoutPdf.sections[0], bytes: new Uint8Array(), pageCount: 0, withoutPdf: true };

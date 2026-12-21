@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   GetDocumentPacketPreviewOutput,
@@ -294,12 +294,12 @@ describe('SendDocumentsDialog validation', () => {
 });
 
 describe('SendDocumentsForm for documents chosen in the Docs table', () => {
-  const renderDocumentsForm = (): void => {
+  const renderDocumentsForm = (sourceType: UseSendDocumentsResult['sourceType'] = 'documents'): void => {
     const controller: UseSendDocumentsResult = {
       isOpen: true,
       open: vi.fn(),
       close: vi.fn(),
-      sourceType: 'documents',
+      sourceType,
       isLoadingPreview: false,
       previewError: false,
       isSending: false,
@@ -313,7 +313,7 @@ describe('SendDocumentsForm for documents chosen in the Docs table', () => {
           documents={[
             { id: 'doc-1', name: 'PhotoID.png' },
             { id: 'doc-2', name: 'Medical Record.zip', excludedReason: 'This file type cannot be faxed or emailed' },
-            { id: 'doc-3', name: 'Visit Note.pdf' },
+            { id: 'doc-3', name: 'Visit Note.pdf & data.xml', omittedFileNames: ['data.xml'] },
           ]}
         />
       </QueryClientProvider>
@@ -329,7 +329,11 @@ describe('SendDocumentsForm for documents chosen in the Docs table', () => {
       screen
         .getAllByTestId(new RegExp(`^${dataTestIds.sendDocumentsDialog.documentListItem}-doc-`))
         .map((item) => item.textContent)
-    ).toEqual(['PhotoID.png', 'Medical Record.zipThis file type cannot be faxed or emailed', 'Visit Note.pdf']);
+    ).toEqual([
+      'PhotoID.png',
+      'Medical Record.zipThis file type cannot be faxed or emailed',
+      'Visit Note.pdf & data.xmlNot sent (file type not supported): data.xml',
+    ]);
     expect(screen.getByTestId(`${dataTestIds.sendDocumentsDialog.documentListItem}-doc-2`)).toHaveAttribute(
       'data-excluded',
       'true'
@@ -344,6 +348,27 @@ describe('SendDocumentsForm for documents chosen in the Docs table', () => {
     await user.click(screen.getByRole('radio', { name: 'Email' }));
 
     expect(screen.getByTestId(`${dataTestIds.sendDocumentsDialog.emailNote}-0`)).toHaveTextContent(/\.zip/);
+  });
+
+  it('keeps the text of a greyed-out file at full opacity, so its reason stays readable', () => {
+    renderDocumentsForm();
+
+    const excluded = screen.getByTestId(`${dataTestIds.sendDocumentsDialog.documentListItem}-doc-2`);
+    for (let element: HTMLElement | null = excluded; element; element = element.parentElement) {
+      expect(getComputedStyle(element).opacity).not.toBe('0.5');
+    }
+    expect(getComputedStyle(within(excluded).getByText('This file type cannot be faxed or emailed')).opacity).not.toBe(
+      '0.5'
+    );
+  });
+
+  it('says nothing about a zip for a single-document request, which is still emailed as a PDF', async () => {
+    const user = userEvent.setup();
+    renderDocumentsForm('document');
+
+    await user.click(screen.getByRole('radio', { name: 'Email' }));
+
+    expect(screen.queryByTestId(`${dataTestIds.sendDocumentsDialog.emailNote}-0`)).toBeNull();
   });
 
   it('says nothing about a zip when a visit is emailed as a PDF', async () => {

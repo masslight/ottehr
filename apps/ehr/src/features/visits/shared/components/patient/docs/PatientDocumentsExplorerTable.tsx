@@ -24,7 +24,7 @@ import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { stripFileExtension } from 'src/helpers/files.helper';
 import { formatISOStringToDateAndTime } from 'src/helpers/formatDateTime';
-import { DownloadDocumentOptions, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
+import { DownloadDocumentOptions, PatientDocumentAttachment, PatientDocumentInfo } from 'src/hooks/useGetPatientDocs';
 import { PatientVisitOption, usePatientVisitOptions } from 'src/hooks/usePatientVisitOptions';
 import { DataTable } from 'ui-components/lib/components/data-table/DataTable';
 import { DataTableColumn, DataTableRowId } from 'ui-components/lib/components/data-table/types';
@@ -233,10 +233,20 @@ export const isDocumentSendable = (docInfo: PatientDocumentInfo): boolean => {
   // Judged on the stored attachment, exactly as the server judges it when the fax is built — a
   // display title is not a MIME type, and offering an action the server will drop is worse than
   // hiding one it would have accepted.
-  return (docInfo.attachments ?? []).some((attachment) =>
-    isFaxableAttachment({ url: attachment.z3Url, contentType: attachment.contentType })
-  );
+  return (docInfo.attachments ?? []).some(isSendableAttachment);
 };
+
+const isSendableAttachment = (attachment: PatientDocumentAttachment): boolean =>
+  isFaxableAttachment({ url: attachment.z3Url, contentType: attachment.contentType });
+
+/**
+ * The files of a sendable row the server leaves out of the fax and the zip, by the same rule as
+ * `isDocumentSendable`, so the send dialog can say they will not go.
+ */
+export const unsendableAttachmentNames = (docInfo: PatientDocumentInfo): string[] =>
+  (docInfo.attachments ?? [])
+    .filter((attachment) => !isSendableAttachment(attachment))
+    .map((attachment) => attachment.title || attachment.fileNameFromUrl || 'Untitled file');
 
 /**
  * The visit a document was filed against: appointment date/time on top, visit id below. Documents

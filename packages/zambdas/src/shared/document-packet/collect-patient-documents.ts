@@ -3,7 +3,7 @@ import { DocumentReference } from 'fhir/r4b';
 import { Secrets } from 'utils/lib/secrets';
 import { MedicalRecordDateRange } from 'utils/lib/types/data/get-patient-medical-record.types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
-import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
+import { compareDocumentFiledDates } from 'utils/lib/utils/document-filed-order';
 import { getFileNameFromUrl, getMimeType, isFaxableAttachment } from 'utils/lib/utils/file';
 import {
   collectPatientRecordAttachments,
@@ -29,9 +29,9 @@ const toParts = (documents: DocumentReference[]): DocumentPacketPart[] =>
       contentType: attachment.contentType ?? getMimeType(attachment.url),
     }));
 
-/** Oldest first, so the packet reads in the order the record was created. */
+/** Oldest first, so the packet reads in the order the record was created; undated documents go last. */
 const byDateAscending = (a: DocumentReference, b: DocumentReference): number =>
-  (a.date ?? '').localeCompare(b.date ?? '');
+  compareDocumentFiledDates(a.date, b.date);
 
 /** Every faxable document on file for the patient — the same set the record archive collects. */
 export const collectMedicalRecordParts = async (
@@ -41,6 +41,18 @@ export const collectMedicalRecordParts = async (
 ): Promise<DocumentPacketPart[]> => {
   const documents = await getPatientRecordDocuments(oystehr, patientId, dateRange);
   return toParts([...documents].sort(byDateAscending));
+};
+
+/** Refuses a document that is not the patient's, or that is a generated packet or export. */
+const assertPacketSourceDocument = (document: DocumentReference, patientId: string): void => {
+  if (document.subject?.reference !== `Patient/${patientId}`) {
+    throw INVALID_INPUT_ERROR('The requested document does not belong to this patient');
+  }
+  if (isFaxPacket(document) || isMedicalRecordExport(document)) {
+    throw INVALID_INPUT_ERROR(
+      'Generated medical record exports and sent packets cannot be used as packet source documents'
+    );
+  }
 };
 
 /** One document, after confirming it is the patient's. */
@@ -53,35 +65,41 @@ export const getPacketSourceDocument = async (
     resourceType: 'DocumentReference',
     id: documentReferenceId,
   });
-  if (document.subject?.reference !== `Patient/${patientId}`) {
-    throw INVALID_INPUT_ERROR('The requested document does not belong to this patient');
-  }
-  if (isFaxPacket(document) || isMedicalRecordExport(document)) {
-    throw INVALID_INPUT_ERROR(
-      'Generated medical record exports and sent packets cannot be used as packet source documents'
-    );
-  }
+  assertPacketSourceDocument(document, patientId);
   return document;
 };
 
 export const collectDocumentParts = (document: DocumentReference): DocumentPacketPart[] => toParts([document]);
 
-/** How many selected documents are read at once. */
-const SOURCE_DOCUMENT_LOOKUP_CONCURRENCY = 5;
-
 /**
- * Documents chosen in the Docs table, each confirmed to be the patient's and not a generated packet or
- * export. Returned oldest first, so the packet reads in the order the record was created; documents with
- * the same date keep the order they were requested in.
+ * Documents chosen in the Docs table, read in one search, each confirmed to be the patient's and not a
+ * generated packet or export. Returned oldest first, so the packet reads in the order the record was created;
+ * documents with the same date keep the order they were requested in.
  */
 export const getPacketSourceDocuments = async (
   oystehr: Oystehr,
   patientId: string,
   documentReferenceIds: string[]
 ): Promise<DocumentReference[]> => {
-  const documents = await mapWithConcurrency(documentReferenceIds, SOURCE_DOCUMENT_LOOKUP_CONCURRENCY, (id) =>
-    getPacketSourceDocument(oystehr, patientId, id)
-  );
+  const uniqueIds = [...new Set(documentReferenceIds)];
+  if (uniqueIds.length === 0) return [];
+  const found = (
+    await oystehr.fhir.search<DocumentReference>({
+      resourceType: 'DocumentReference',
+      params: [
+        { name: '_id', value: uniqueIds.join(',') },
+        { name: '_count', value: String(uniqueIds.length) },
+      ],
+    })
+  ).unbundle();
+  const byId = new Map(found.map((document) => [document.id, document]));
+  // Built from the request rather than the search result, whose order FHIR does not promise.
+  const documents = documentReferenceIds.map((id) => {
+    const document = byId.get(id);
+    if (!document) throw INVALID_INPUT_ERROR('The requested document was not found');
+    assertPacketSourceDocument(document, patientId);
+    return document;
+  });
   // Array.prototype.sort is stable, so equal dates keep the requested order.
   return [...documents].sort(byDateAscending);
 };

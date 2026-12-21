@@ -90,17 +90,26 @@ const oystehr = {
     get: vi.fn(({ resourceType, id }: { resourceType: string; id: string }) =>
       Promise.resolve(resourceType === 'Patient' ? patient : resourcesById[id] ?? documentsById[id])
     ),
-    search: vi.fn(({ resourceType }: { resourceType: string }) =>
-      Promise.resolve({
-        unbundle: () =>
-          resourceType === 'Appointment'
-            ? visitSearchResults
-            : resourceType === 'Encounter'
-            ? encounterSearchResults
-            : searchResults,
-        link: [],
-      } as unknown as never)
-    ),
+    search: vi.fn(({ resourceType, params }: { resourceType: string; params?: { name: string; value: string }[] }) => {
+      const ids = params?.find((param) => param.name === '_id')?.value.split(',');
+      const results = (): unknown[] => {
+        if (resourceType === 'Appointment') return visitSearchResults;
+        if (resourceType === 'Encounter') {
+          return ids
+            ? encounterSearchResults.filter((encounter: any) => ids.includes(encounter.id))
+            : encounterSearchResults;
+        }
+        // Returned in reverse, since a FHIR search does not promise to keep the order of the ids it was given.
+        if (resourceType === 'DocumentReference' && ids) {
+          return ids
+            .map((id) => documentsById[id])
+            .filter(Boolean)
+            .reverse();
+        }
+        return searchResults;
+      };
+      return Promise.resolve({ unbundle: results, link: [] } as unknown as never);
+    }),
   },
 } as unknown as Oystehr;
 
@@ -368,6 +377,23 @@ describe('resolveDocumentPacketPlan', () => {
     expect(mockGetAppointmentAndRelatedResources).not.toHaveBeenCalled();
   });
 
+  it('emails a single-document request the PDF it was queued for, not a zip', async () => {
+    documentsById = { 'doc-1': docRef('doc-1', 'https://z3.example/doc-1.pdf') };
+
+    const plan = await resolveDocumentPacketPlan({
+      oystehr,
+      token: 'token',
+      secrets: null,
+      source: { type: 'document', patientId: PATIENT_ID, documentReferenceId: 'doc-1' },
+      needsPdf: false,
+    });
+
+    expect(plan.emailFormat).toBeUndefined();
+    const [args] = mockBuildDocumentPacketSection.mock.calls[0];
+    expect(args.renderPdf).toBeUndefined();
+    expect(args.keepOriginals).toBeUndefined();
+  });
+
   it("files an intake document with the Appointment it names, and takes that visit's office", async () => {
     documentsById = {
       'doc-1': docRef('doc-1', 'https://z3.example/consent.pdf', {
@@ -548,6 +574,97 @@ describe('resolveDocumentPacketPlan', () => {
       // The documents name different encounters (one names none), so the visit's own encounter is used.
       expect(plan.encounterId).toBe('encounter-appointment-1');
       expect(plan.location).toEqual({ resourceType: 'Location', id: 'location-1' });
+    });
+
+    it('files the packet on the patient when the documents come from a visit and its follow-up', async () => {
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/intake.pdf', {
+          context: { related: [{ reference: 'Appointment/appointment-1' }] },
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/follow-up.pdf', {
+          context: { encounter: [{ reference: 'Encounter/encounter-follow-up' }] },
+        }),
+      };
+      encounterSearchResults = [
+        {
+          resourceType: 'Encounter',
+          id: 'encounter-follow-up',
+          status: 'finished',
+          class: { code: 'VR' },
+          type: buildFollowupEncounterType('annotation'),
+          appointment: [{ reference: 'Appointment/appointment-1' }],
+        },
+      ];
+
+      const plan = await resolve(documents(['doc-1', 'doc-2']));
+
+      // One Appointment, but the Docs table shows the main visit and the follow-up as two visits.
+      expect(plan.appointmentId).toBeUndefined();
+      expect(plan.encounterId).toBeUndefined();
+      expect(plan.location).toBeUndefined();
+    });
+
+    it('reads the documents in one search and their encounters in another', async () => {
+      const encounter = (id: string): any => ({
+        resourceType: 'Encounter',
+        id,
+        status: 'finished',
+        class: { code: 'ACUTE' },
+        appointment: [{ reference: 'Appointment/appointment-1' }],
+      });
+      documentsById = {
+        'doc-1': docRef('doc-1', 'https://z3.example/a.pdf', {
+          context: { encounter: [{ reference: 'Encounter/encounter-1' }] },
+        }),
+        'doc-2': docRef('doc-2', 'https://z3.example/b.pdf', {
+          context: { encounter: [{ reference: 'Encounter/encounter-2' }] },
+        }),
+        'doc-3': docRef('doc-3', 'https://z3.example/c.pdf', {
+          context: { encounter: [{ reference: 'Encounter/encounter-1' }] },
+        }),
+      };
+      encounterSearchResults = [encounter('encounter-1'), encounter('encounter-2')];
+
+      await resolve(documents(['doc-1', 'doc-2', 'doc-3']));
+
+      const searches = vi.mocked(oystehr.fhir.search).mock.calls.map(([args]: any) => args);
+      expect(searches.filter((args) => args.resourceType === 'DocumentReference')).toEqual([
+        expect.objectContaining({
+          params: expect.arrayContaining([{ name: '_id', value: 'doc-1,doc-2,doc-3' }]),
+        }),
+      ]);
+      expect(searches.filter((args) => args.resourceType === 'Encounter')).toEqual([
+        expect.objectContaining({
+          params: expect.arrayContaining([{ name: '_id', value: 'encounter-1,encounter-2' }]),
+        }),
+      ]);
+      expect(oystehr.fhir.get).not.toHaveBeenCalledWith(expect.objectContaining({ resourceType: 'DocumentReference' }));
+    });
+
+    it('refuses the whole send when a document no longer exists', async () => {
+      documentsById = { 'doc-1': docRef('doc-1', 'https://z3.example/a.pdf') };
+
+      await expect(resolve(documents(['doc-1', 'doc-gone']))).rejects.toEqual(
+        expect.objectContaining({ message: expect.stringContaining('was not found') })
+      );
+      expect(mockBuildDocumentPacketSection).not.toHaveBeenCalled();
+    });
+
+    it('orders by instant, not by date text, and puts undated documents last, as the dialog lists them', async () => {
+      documentsById = {
+        'doc-undated': docRef('doc-undated', 'https://z3.example/undated.pdf', { date: undefined }),
+        // 01:00 at UTC-05:00 is 06:00 UTC, after the 03:00 UTC document, though its text sorts first.
+        'doc-later': docRef('doc-later', 'https://z3.example/later.pdf', { date: '2026-05-01T01:00:00-05:00' }),
+        'doc-earlier': docRef('doc-earlier', 'https://z3.example/earlier.pdf', { date: '2026-05-01T03:00:00Z' }),
+      };
+
+      await resolve(documents(['doc-undated', 'doc-later', 'doc-earlier']));
+
+      expect(mockBuildDocumentPacketSection.mock.calls[0][0].parts.map((part: any) => part.z3Url)).toEqual([
+        'https://z3.example/earlier.pdf',
+        'https://z3.example/later.pdf',
+        'https://z3.example/undated.pdf',
+      ]);
     });
 
     it('files the packet on the patient when the documents span visits', async () => {
