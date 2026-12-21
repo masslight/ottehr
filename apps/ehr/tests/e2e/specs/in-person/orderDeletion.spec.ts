@@ -326,9 +326,7 @@ test.describe('Order Deletion - Happy Path', () => {
         await orderMedicationPage.editMedicationCard.enterDose(MEDICATION_DOSE);
         await orderMedicationPage.editMedicationCard.selectUnits(MEDICATION_UNITS);
         await orderMedicationPage.editMedicationCard.selectRoute(MEDICATION_ROUTE);
-
-        // Wait for Ordered By field to load
-        await orderMedicationPage.editMedicationCard.waitForLoadOrderedBy();
+        await orderMedicationPage.editMedicationCard.selectFirstNonEmptyOrderedBy();
 
         // Click save button
         await orderMedicationPage.clickOrderMedicationButton();

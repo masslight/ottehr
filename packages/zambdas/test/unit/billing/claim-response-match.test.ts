@@ -1,10 +1,14 @@
 import Oystehr from '@oystehr/sdk';
 import { Claim, ClaimResponse } from 'fhir/r4b';
 import { describe, expect, it, Mock, vi } from 'vitest';
-import { performEffect as matchClaimResponse } from '../../../src/billing/match-claim-response';
-import { performEffect as unmatchClaimResponse } from '../../../src/billing/unmatch-claim-response';
+import * as matchZambda from '../../../src/billing/match-claim-response';
+import * as unmatchZambda from '../../../src/billing/unmatch-claim-response';
 import { claimHistoryEntries, provenanceChanges, TEST_AGENT } from './claim-history-fixtures';
 import { claimResponse } from './era-fixtures';
+
+vi.mock('utils/lib/auth/user-me.helper', () => ({
+  userMe: vi.fn(async () => ({ profile: 'Practitioner/user-id' })),
+}));
 
 vi.mock('../../../src/billing/era-write', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -87,6 +91,18 @@ function makeClient(stored: ClaimResponse): { oystehr: Oystehr; transaction: Moc
   };
 }
 
+const matchClaimResponse = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof matchZambda.complexValidation>[1]
+): Promise<ClaimResponse> =>
+  matchZambda.performEffect(oystehr, await matchZambda.complexValidation(oystehr, params, 'Bearer test-token'));
+
+const unmatchClaimResponse = async (
+  oystehr: Oystehr,
+  params: Parameters<typeof unmatchZambda.complexValidation>[1]
+): Promise<ClaimResponse> =>
+  unmatchZambda.performEffect(oystehr, await unmatchZambda.complexValidation(oystehr, params, 'Bearer test-token'));
+
 const historyOf = (transaction: Mock): ReturnType<typeof claimHistoryEntries> =>
   claimHistoryEntries(transaction.mock.calls[0][0].requests);
 
@@ -104,7 +120,6 @@ describe('match-claim-response', () => {
       claimId: 'c2',
       claimResponseId: 'cr-1',
       secrets: null,
-      agent: TEST_AGENT,
     });
 
     expect(claimTargets(transaction)).toEqual(['Claim/c2']);
@@ -134,7 +149,6 @@ describe('match-claim-response', () => {
       claimId: 'c2',
       claimResponseId: 'cr-1',
       secrets: null,
-      agent: TEST_AGENT,
     });
 
     const [patch] = transaction.mock.calls[0][0].requests;
@@ -166,7 +180,6 @@ describe('match-claim-response', () => {
       claimId: 'c2',
       claimResponseId: 'cr-1',
       secrets: null,
-      agent: TEST_AGENT,
     });
 
     expect(claimTargets(transaction)).toEqual(['Claim/c1', 'Claim/c2']);
@@ -190,7 +203,6 @@ describe('unmatch-claim-response', () => {
     await unmatchClaimResponse(oystehr, {
       claimResponseId: 'cr-1',
       secrets: null,
-      agent: TEST_AGENT,
     });
 
     expect(claimTargets(transaction)).toEqual(['Claim/c1']);
@@ -208,7 +220,6 @@ describe('unmatch-claim-response', () => {
     await unmatchClaimResponse(oystehr, {
       claimResponseId: 'cr-1',
       secrets: null,
-      agent: TEST_AGENT,
     });
 
     expect(historyOf(transaction)).toEqual([]);

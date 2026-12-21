@@ -12,7 +12,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ReactElement } from 'react';
+import { ReactElement, useEffect, useMemo } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
 import { InputMask } from 'ui-components/lib/components/InputMask';
 import { isNPIValidWithChecksum } from 'utils/lib/helpers/helpers';
@@ -316,6 +316,42 @@ function ProviderLicenseFields(): ReactElement {
               <></>
             )}
           </FormControl>
+        )}
+      />
+    </Box>
+  );
+}
+
+export function ProviderDefaultBillingProviderFields(): ReactElement {
+  const { control, getFieldState, setValue, watch } = useFormContext<ProviderForm>();
+  const bills = watch('bills');
+  useEffect(() => {
+    if (!bills) setValue('isDefaultBillingProvider', false);
+  }, [bills, setValue]);
+  const isDefaultBillingProvider = watch('isDefaultBillingProvider');
+  const showDefaultChangeWarning = useMemo(() => {
+    return isDefaultBillingProvider === true && getFieldState('isDefaultBillingProvider').isDirty;
+  }, [isDefaultBillingProvider, getFieldState]);
+  return (
+    <Box>
+      <Controller
+        name="isDefaultBillingProvider"
+        control={control}
+        render={({ field }) => (
+          <>
+            <FormControlLabel
+              control={<Switch checked={field.value} onChange={(_event, checked) => field.onChange(checked)} />}
+              label="Default billing provider for eligibility checks"
+              disabled={!bills}
+            />
+            {showDefaultChangeWarning ? (
+              <FormHelperText variant="standard">
+                Note: this billing provider will become the default billing provider used for eligibility checks.
+              </FormHelperText>
+            ) : (
+              <></>
+            )}
+          </>
         )}
       />
     </Box>

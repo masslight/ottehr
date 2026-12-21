@@ -23,7 +23,8 @@ const versionConflict = (): Oystehr.OystehrFHIRError =>
 
 const mockUpdate = vi.fn();
 const mockSearch = vi.fn();
-const oystehr = { fhir: { update: mockUpdate, search: mockSearch } } as unknown as Oystehr;
+const mockGet = vi.fn();
+const oystehr = { fhir: { update: mockUpdate, search: mockSearch, get: mockGet } } as unknown as Oystehr;
 
 const writeAddingEntry = (): Promise<List> =>
   writeCustomFoldersCatalog({
@@ -38,7 +39,9 @@ describe('writeCustomFoldersCatalog', () => {
     vi.useFakeTimers();
     mockUpdate.mockReset();
     mockSearch.mockReset();
-    mockSearch.mockImplementation(async () => ({ unbundle: () => [catalogAt('2')] }));
+    mockGet.mockReset();
+    mockSearch.mockImplementation(async () => ({ unbundle: () => [catalogAt('1')] }));
+    mockGet.mockImplementation(async () => catalogAt('2'));
   });
 
   afterEach(() => {
@@ -54,6 +57,17 @@ describe('writeCustomFoldersCatalog', () => {
     await expect(write).resolves.toMatchObject({ meta: { versionId: '2' } });
     expect(mockUpdate).toHaveBeenCalledTimes(2);
     expect(mockUpdate.mock.calls[1][1]).toEqual({ optimisticLockingVersionId: '2' });
+  });
+
+  it('re-reads the conflicting catalog by id, since a search can still return the version that conflicted', async () => {
+    mockUpdate.mockRejectedValueOnce(versionConflict()).mockImplementation(async (list: List) => list);
+
+    const write = writeAddingEntry();
+    await vi.runAllTimersAsync();
+
+    await expect(write).resolves.toMatchObject({ meta: { versionId: '2' } });
+    expect(mockGet).toHaveBeenCalledWith({ resourceType: 'List', id: 'catalog' });
+    expect(mockSearch).not.toHaveBeenCalled();
   });
 
   it('answers 409 with a retryable message instead of a 500 when every attempt conflicts', async () => {
@@ -74,8 +88,9 @@ describe('writeCustomFoldersCatalog', () => {
   // saved, instead of re-applying a change that was only valid for the catalog it first read.
   it('re-runs mutate on the refetched catalog and stops when its rules reject that catalog', async () => {
     const takenByConcurrentWriter = { statusCode: 409, message: 'A folder named "X" already exists' };
-    mockSearch.mockImplementation(async () => ({
-      unbundle: () => [{ ...catalogAt('2'), entry: [{ item: { display: 'X', identifier: { value: 'custom-x' } } }] }],
+    mockGet.mockImplementation(async () => ({
+      ...catalogAt('2'),
+      entry: [{ item: { display: 'X', identifier: { value: 'custom-x' } } }],
     }));
     mockUpdate.mockRejectedValueOnce(versionConflict()).mockImplementation(async (list: List) => list);
 
@@ -104,6 +119,7 @@ describe('writeCustomFoldersCatalog', () => {
 
     await expect(writeAddingEntry()).rejects.toBe(serverError);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockGet).not.toHaveBeenCalled();
     expect(mockSearch).not.toHaveBeenCalled();
   });
 });

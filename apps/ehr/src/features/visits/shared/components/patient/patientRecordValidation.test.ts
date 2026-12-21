@@ -6,6 +6,7 @@ import { FormFieldsInputItem } from 'config-types/config/form-fields';
 import { DateTime } from 'luxon';
 import { evaluateFieldTriggers } from 'utils/lib/config-helpers/patient-record';
 import { PATIENT_RECORD_CONFIG } from 'utils/lib/ottehr-config/patient-record';
+import { ADDRESS_LINE_1_MAX_LENGTH, ADDRESS_LINE_1_TOO_LONG_MESSAGE } from 'utils/lib/validation/constants';
 import { describe, expect, it } from 'vitest';
 import {
   createDynamicValidationResolver,
@@ -887,5 +888,21 @@ describe('patientRecordValidation', () => {
         expect(result.errors[field]).toBeDefined();
       });
     });
+  });
+});
+
+describe('patient address line 1 length', () => {
+  const resolver = createDynamicValidationResolver();
+
+  it('reports an address line 1 longer than eRx accepts', async () => {
+    const { errors } = await resolver({ 'patient-street-address': '1234 Extremely Long Boulevard Name Apt' });
+
+    expect(errors['patient-street-address']?.message).toBe(ADDRESS_LINE_1_TOO_LONG_MESSAGE);
+  });
+
+  it(`accepts an address line 1 of exactly ${ADDRESS_LINE_1_MAX_LENGTH} characters`, async () => {
+    const { errors } = await resolver({ 'patient-street-address': 'A'.repeat(ADDRESS_LINE_1_MAX_LENGTH) });
+
+    expect(errors['patient-street-address']).toBeUndefined();
   });
 });

@@ -24,6 +24,7 @@ interface ReferralsPanelProps {
   encounterId?: string;
   appointmentId?: string;
   diagnosisQuickPicks?: ReferralDiagnosis[];
+  onDiagnosesAdded?: (diagnoses: ReferralDiagnosis[]) => void;
   newReferralHeader?: ReactNode;
   children: (list: ReferralListState) => ReactNode;
 }
@@ -37,6 +38,7 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
   encounterId,
   appointmentId,
   diagnosisQuickPicks,
+  onDiagnosesAdded,
   newReferralHeader,
   children,
 }) => {
@@ -101,6 +103,7 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
               encounterId={encounterId}
               appointmentId={appointmentId}
               diagnosisQuickPicks={diagnosisQuickPicks}
+              onDiagnosesAdded={onDiagnosesAdded}
               onSaved={(saved) => {
                 setAdding(false);
                 setExpandedId(saved.id);

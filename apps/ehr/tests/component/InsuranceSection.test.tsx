@@ -609,6 +609,12 @@ describe('InsuranceSection — eligibility date of service', () => {
     expect(getDateOfServiceLabel('2026-01-01', '2026-01-01T12:00:00.000Z')).toBeUndefined();
     expect(getDateOfServiceLabel(undefined, '2026-01-01T12:00:00.000Z')).toBeUndefined();
   });
+
+  it('compares the date of service with the check day in the given timezone', () => {
+    const checkedAt = '2026-12-11T05:30:00.000Z'; // Dec 11 in New York, Dec 10 in Los Angeles
+    expect(getDateOfServiceLabel('2026-12-10', checkedAt, 'America/New_York')).toBe('DOS 12/10/2026');
+    expect(getDateOfServiceLabel('2026-12-10', checkedAt, 'America/Los_Angeles')).toBeUndefined();
+  });
 });
 
 describe('InsuranceSection — eligibility recheck', () => {

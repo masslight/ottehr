@@ -4,6 +4,7 @@ import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, QuestionnaireResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
+import { throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
@@ -110,17 +111,28 @@ const performEffect = async (
   const [patchedPaperwork] = await updatePaperworkAndAppointment();
 
   const patientId = patchedPaperwork?.subject?.reference?.replace('Patient/', '') ?? '';
-  try {
-    await createAuditEvent(AuditableZambdaEndpoints.submitPaperwork, oystehr, input, patientId, secrets);
-  } catch (e) {
-    console.log('error writing audit event', JSON.stringify(e, null, 2));
-    captureException(e);
-  }
-
-  if (createReviewTaskAndPdf) {
-    console.log('entering createReviewTaskAndPdf');
-    await handleReviewTaskAndPdf({ questionnaireResponse: patchedPaperwork, oystehr, secrets, oystehrToken: token });
-  }
+  const postSubmitResults = await Promise.allSettled([
+    (async () => {
+      try {
+        await createAuditEvent(AuditableZambdaEndpoints.submitPaperwork, oystehr, input, patientId, secrets);
+      } catch (e) {
+        console.log('error writing audit event', JSON.stringify(e, null, 2));
+        captureException(e);
+      }
+    })(),
+    (async () => {
+      if (createReviewTaskAndPdf) {
+        console.log('entering createReviewTaskAndPdf');
+        await handleReviewTaskAndPdf({
+          questionnaireResponse: patchedPaperwork,
+          oystehr,
+          secrets,
+          oystehrToken: token,
+        });
+      }
+    })(),
+  ]);
+  throwIfAnyRejected(postSubmitResults);
 
   return patchedPaperwork;
 };

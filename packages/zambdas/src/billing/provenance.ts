@@ -102,6 +102,7 @@ import {
   fhirName,
   formatAddress,
   getClaimBillType,
+  getClaimRenderingProvider,
   getClaimService,
   getClaimSupportingInfo,
   getClaimType,
@@ -112,6 +113,8 @@ import {
   isInstitutionalClaim,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  readClaimItemPriorAuthorizationNumber,
+  readClaimPriorAuthorizationNumber,
   sortClaimInsurance,
 } from './shared';
 
@@ -184,6 +187,14 @@ function joinOrderingProviders(claim: Claim): string {
   return lines.some(Boolean) ? lines.join('; ') : '';
 }
 
+function joinLinePriorAuthorizationNumbers(claim: Claim): string {
+  return (claim.item ?? [])
+    .map((item) => ({ item, number: readClaimItemPriorAuthorizationNumber(claim, item) }))
+    .filter(({ number }) => number)
+    .map(({ item, number }) => `Line ${item.sequence}: ${number}`)
+    .join('; ');
+}
+
 function projectClaim(claim: Claim): FieldProjection[] {
   const institutional = claim.type != null && isInstitutionalClaim(claim);
   const out: FieldProjection[] = [
@@ -197,7 +208,7 @@ function projectClaim(claim: Claim): FieldProjection[] {
       value: formatClaimStatusValue(field, values[field.key]),
     });
   }
-  const rendering = claim.careTeam?.[0]?.provider;
+  const rendering = getClaimRenderingProvider(claim);
   const sortedInsurance = sortClaimInsurance(claim);
   out.push(
     { field: 'diagnoses', label: 'Diagnoses', value: joinDiagnoses(claim) },
@@ -312,6 +323,16 @@ function projectClaim(claim: Claim): FieldProjection[] {
       field: 'orderingProviders',
       label: 'Ordering Providers',
       value: joinOrderingProviders(claim),
+    },
+    {
+      field: 'priorAuthorizationNumber',
+      label: 'Prior Authorization Number',
+      value: readClaimPriorAuthorizationNumber(claim) ?? '',
+    },
+    {
+      field: 'linePriorAuthorizationNumbers',
+      label: 'Service Line Prior Authorization Numbers',
+      value: joinLinePriorAuthorizationNumbers(claim),
     },
     {
       field: 'medicareSecondaryReason',

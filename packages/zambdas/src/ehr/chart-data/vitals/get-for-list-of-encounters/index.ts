@@ -2,12 +2,14 @@ import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Appointment, Encounter, Observation, Patient, Practitioner } from 'fhir/r4b';
 import { chunkThings } from 'utils/lib/fhir/chat';
+import { VitalsSchema } from 'utils/lib/helpers/vitals/config-schema';
 import { convertVitalsListToMap } from 'utils/lib/helpers/vitals/utils';
 import {
   GetVitalsForListOfEncountersRequestPayload,
   GetVitalsForListOfEncountersResponseData,
 } from 'utils/lib/types/api/chart-data/get-vitals.types';
 import { FHIR_RESOURCE_NOT_FOUND, INVALID_INPUT_ERROR, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
@@ -41,8 +43,7 @@ const performEffect = async (
   input: EffectInput,
   oystehr: Oystehr
 ): Promise<GetVitalsForListOfEncountersResponseData> => {
-  const { encounters, patientsById } = input;
-  const vitalsAlertConfig = await getVitalsEngineConfig(oystehr);
+  const { encounters, patientsById, vitalsAlertConfig } = input;
 
   const { observationsByEncounter, practitioners } = await fetchVitalsForEncounters(
     encounters.map((encounter) => encounter.id),
@@ -143,12 +144,27 @@ interface EncounterWithIdAndPatientId extends Encounter {
   patientId: string;
 }
 
-interface EffectInput {
+interface EncountersInput {
   encounters: EncounterWithIdAndPatientId[];
   patientsById: Record<string, Patient>;
 }
 
+interface EffectInput extends EncountersInput {
+  vitalsAlertConfig: VitalsSchema;
+}
+
 const complexValidation = async (input: InputParameters, oystehr: Oystehr): Promise<EffectInput> => {
+  const [encountersInputResult, vitalsAlertConfigResult] = await Promise.allSettled([
+    validateEncounters(input, oystehr),
+    getVitalsEngineConfig(oystehr),
+  ]);
+  return {
+    ...settledValueOrThrow(encountersInputResult),
+    vitalsAlertConfig: settledValueOrThrow(vitalsAlertConfigResult),
+  };
+};
+
+const validateEncounters = async (input: InputParameters, oystehr: Oystehr): Promise<EncountersInput> => {
   // Add any complex validation logic here if needed
   const { encounterIds } = input;
   const resourcesFound = (
