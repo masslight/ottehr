@@ -23,10 +23,15 @@ import {
   Sentence,
   TextBlank,
 } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
+import {
+  QuickPickSearchMenu,
+  quickPickSearchMenuPaperSx,
+} from 'src/features/visits/shared/components/QuickPickSearchMenu';
 import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
 import { BASE_ROUTE_OPTIONS, VACCINE_SITE_OPTIONS } from 'src/shared/utils/options';
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
+import { CVX_VACCINES } from 'utils/lib/types/data/immunization/cvx-vaccines.generated';
 import {
   ImmunizationOrder,
   InputImmunizationOrderAdministrationDetails,
@@ -41,7 +46,6 @@ import {
   manufacturerBlank,
   pickDate,
 } from './immunizationForm';
-import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
 
 export const SAVE_QUICK_PICK_LABEL = 'Save as quick pick';
 
@@ -49,6 +53,8 @@ const UNIT_OPTIONS = BASE_UNIT_OPTIONS.map((option) => ({ value: option.value, l
 const ROUTE_OPTIONS = BASE_ROUTE_OPTIONS.map((option) => ({ value: option.code, label: option.name }));
 const LOCATION_BLANK_OPTIONS = VACCINE_SITE_OPTIONS.map((option) => ({ value: option.code, label: option.name }));
 const SAVED_LOCATION = 'saved';
+
+const VACCINES = CVX_VACCINES.map((vaccine) => ({ id: vaccine.cvx, name: vaccine.name }));
 
 const toDate = (value: string | undefined): DateTime | null => (value ? DateTime.fromISO(value) : null);
 
@@ -204,24 +210,35 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             title="Immunization"
             // The menu's own field says "Immunization".
             hideTitle
-            paperSx={immunizationMenuPaperSx(Boolean(quickPicks))}
+            paperSx={quickPickSearchMenuPaperSx(Boolean(quickPicks))}
             value={details.medication?.name || undefined}
             need
             readOnly={readOnly}
             dataTestId={dataTestIds.orderVaccinePage.vaccine}
           >
             {(close) => (
-              <ImmunizationMenu
-                quickPicks={quickPicks}
+              <QuickPickSearchMenu
+                label="Immunization"
+                itemsHeading="Vaccines"
+                noItemsText="No vaccines match"
+                items={VACCINES.map((medication) => ({
+                  key: medication.id,
+                  label: medication.name,
+                  onSelect: () => {
+                    pickVaccine(medication);
+                    close();
+                  },
+                }))}
+                quickPicks={quickPicks?.map((quickPick, index) => ({
+                  key: quickPick.id ?? `${quickPick.name}-${index}`,
+                  label: quickPick.name,
+                  searchTerms: quickPick.vaccine?.name ? [quickPick.vaccine.name] : undefined,
+                  onSelect: () => {
+                    onQuickPick(quickPick);
+                    close();
+                  },
+                }))}
                 quickPicksLoading={quickPicksLoading}
-                onQuickPick={(quickPick) => {
-                  onQuickPick(quickPick);
-                  close();
-                }}
-                onVaccine={(medication) => {
-                  pickVaccine(medication);
-                  close();
-                }}
               />
             )}
           </PopoverBlank>
