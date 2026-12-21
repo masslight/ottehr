@@ -338,9 +338,11 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
       : scheduleOverlapWarnings(
           provider.name,
           draft[i],
+          // The other schedules as they'd be saved: their unsaved edits too, since Save saves them together.
           schedules
-            .filter((s) => s !== schedule)
-            .map((s) => ({ label: scheduleLabel(s), ranges: rangesOn(s, dates[i]) }))
+            .map((s, k) => ({ label: scheduleLabel(s), ranges: mergeRanges(drafts[k][i]), k }))
+            .filter(({ k }) => k !== scheduleIndex)
+            .map(({ label, ranges }) => ({ label, ranges }))
         ).map((w) => `${formatShortDate(dates[i])}: ${w}`)
   );
 

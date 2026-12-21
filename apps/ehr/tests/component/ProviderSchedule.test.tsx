@@ -1285,6 +1285,17 @@ describe('Overlapping schedules at one location', () => {
     const saved = api.saveProviderHours.mock.calls.map((c: any[]) => c[1].scheduleId);
     expect(saved).toEqual([provider.schedules[0].scheduleId, provider.schedules[1].scheduleId]);
   });
+
+  it("week editor warns about an overlap with the other schedule's unsaved edits", async () => {
+    const provider = nairSplit();
+    const second = scheduleLabel(provider.schedules[1]);
+    wrap(<WeekHoursPanel provider={provider} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
+    // Unsaved: the first schedule now ends at 11:00, then the second starts at 10:30.
+    await typeTime(screen.getAllByLabelText('End')[0], '11:00 AM');
+    await userEvent.click(screen.getByRole('button', { name: second }));
+    await typeTime(screen.getAllByLabelText('Start')[0], '10:30 AM');
+    expect(await screen.findByText(/Nov 19: Overlaps Priya Nair's .* hours \(10:30 AM – 11:00 AM\)\./)).toBeTruthy();
+  });
 });
 
 describe('Times in the browser’s timezone', () => {
