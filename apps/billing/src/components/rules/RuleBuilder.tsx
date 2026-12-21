@@ -16,7 +16,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ReactElement, ReactNode, Ref } from 'react';
+import { ReactElement, ReactNode, Ref, useId } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { otherColors } from 'utils/lib/theme/billing-palette';
 import {
@@ -683,11 +683,13 @@ function ProviderOrSourceInput({
   catalog: FieldCatalogType;
 } & ValueInputValidationProps): ReactElement {
   const source: ProviderSourceSelectValue = value && typeof value === 'object' ? value.source : EXACT_PROVIDER_SOURCE;
+  const sourceLabelId = useId();
   return (
     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <FormControl size="small" sx={{ minWidth: 220 }}>
-        <InputLabel>Provider source</InputLabel>
+        <InputLabel id={sourceLabelId}>Provider source</InputLabel>
         <Select
+          labelId={sourceLabelId}
           label="Provider source"
           value={source}
           inputRef={source !== EXACT_PROVIDER_SOURCE ? inputRef : undefined}
