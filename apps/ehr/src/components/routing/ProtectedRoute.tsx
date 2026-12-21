@@ -14,7 +14,8 @@ export const ProtectedRoute: FC<ProtectedRouteProps> = (props: ProtectedRoutePro
   }
 
   if (!isAuthenticated && !isLoading) {
-    loginWithRedirect().catch((error) => {
+    // Returns the user to the page they were trying to access (e.g. an embedded link)
+    loginWithRedirect({ appState: { returnTo: window.location.pathname + window.location.search } }).catch((error) => {
       throw new Error(`Error calling loginWithRedirect Auth0 ${error}`);
     });
   }

@@ -5,10 +5,11 @@ import { Box, Button, Divider, Stack, Typography } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { enqueueSnackbar } from 'notistack';
 import { FC } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { GET_TASKS_KEY } from 'src/features/visits/in-person/hooks/useTasks';
 import { useCancelMatchUnsolicitedResultTask } from 'src/features/visits/shared/stores/appointment/appointment.queries';
 import { ExternalLabsStatus, LAB_ORDER_UPDATE_RESOURCES_EVENTS } from 'utils/lib/types/data/labs/labs.types';
+import { useExternalLabsUrls } from '../../embed/externalLabsUrls';
 
 interface FinalCardViewProps {
   isUnsolicited: boolean;
@@ -31,6 +32,8 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
 }) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { id: appointmentIdFromUrl } = useParams();
+  const { isEmbed, listUrl } = useExternalLabsUrls();
   const openPdf = (url: string | null | undefined): void => {
     if (url) {
       window.open(url, '_blank');
@@ -53,7 +56,8 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
               queryClient.invalidateQueries({ queryKey: [GET_TASKS_KEY], exact: false }),
               queryClient.invalidateQueries({ queryKey: ['get unsolicited results resources'], exact: false }),
             ]);
-            navigate('/tasks');
+            // Embed routes have no tasks screen, so they stay on the lab list.
+            navigate(isEmbed && appointmentIdFromUrl ? listUrl(appointmentIdFromUrl) : '/tasks');
           },
           onError: (error) => {
             console.error('Cancel task failed:', error);

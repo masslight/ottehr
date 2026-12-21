@@ -56,6 +56,7 @@ import { ExternalSelectedTests } from '../components/create/ExternalSelectedTest
 import { LabBreadcrumbs } from '../components/labs-orders/LabBreadcrumbs';
 import { LabOrderLoading } from '../components/labs-orders/LabOrderLoading';
 import { LabsAutocomplete } from '../components/LabsAutocomplete';
+import { useExternalLabsUrls } from '../embed/externalLabsUrls';
 
 interface CreateExternalLabOrdersProps {
   appointmentID?: string;
@@ -75,6 +76,7 @@ export const CreateExternalLabOrder: React.FC<CreateExternalLabOrdersProps> = ({
   const navigate = useNavigate();
   const { id: appointmentIdFromUrl } = useParams();
   const isInlineFlow = useIsInlineFlow();
+  const { isEmbed } = useExternalLabsUrls();
   const exit = onFinished ?? ((): void => navigate(`/in-person/${appointmentIdFromUrl}/external-lab-orders`));
   const [error, setError] = useState<(string | ReactElement)[] | undefined>(undefined);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -348,11 +350,19 @@ export const CreateExternalLabOrder: React.FC<CreateExternalLabOrdersProps> = ({
         const errorMessage = [sdkError.message];
         if (sdkError.code === APIErrorCode.MISSING_WC_INFO_FOR_LABS) {
           setError([
-            <>
-              Information necessary to submit labs is missing. Please navigate to{' '}
-              <Link to={`/visit/${appointmentIdFromUrl}`}>visit details</Link> and complete all Worker's Compensation
-              Information.
-            </>,
+            isEmbed ? (
+              // Embed routes have no visit details screen to link to.
+              <>
+                Information necessary to submit labs is missing. Please complete all Worker's Compensation Information
+                for this visit.
+              </>
+            ) : (
+              <>
+                Information necessary to submit labs is missing. Please navigate to{' '}
+                <Link to={`/visit/${appointmentIdFromUrl}`}>visit details</Link> and complete all Worker's Compensation
+                Information.
+              </>
+            ),
           ]);
         } else if (sdkError.code === 500) {
           setError(['Internal Server Error']);

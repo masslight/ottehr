@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import { replaceUrlKeepingRouterState } from './helpers/misc.helper';
+import { replaceUrlAndNotifyRouter, replaceUrlKeepingRouterState } from './helpers/misc.helper';
 
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
 
@@ -57,7 +57,11 @@ root.render(
           connection: import.meta.env.VITE_APP_OYSTEHR_CONNECTION_NAME,
         }}
         cacheLocation="localstorage"
-        onRedirectCallback={(appState) => replaceUrlKeepingRouterState(appState?.returnTo || window.location.pathname)}
+        onRedirectCallback={(appState) =>
+          appState?.returnTo
+            ? replaceUrlAndNotifyRouter(appState.returnTo)
+            : replaceUrlKeepingRouterState(window.location.pathname)
+        }
       >
         <ErrorBoundary
           onError={(error, errorInfo) => {

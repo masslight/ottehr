@@ -13,6 +13,15 @@ export const replaceUrlKeepingRouterState = (url: string): void => {
 };
 
 /**
+ * Moves to `url` when the router is already mounted, e.g. returning to the page that needed sign-in.
+ * replaceState alone changes the address bar but not React Router, which only re-reads the URL on popstate.
+ */
+export const replaceUrlAndNotifyRouter = (url: string): void => {
+  replaceUrlKeepingRouterState(url);
+  window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+};
+
+/**
  * Returns a copy of an object with empty string properties and empty object properties removed.
  */
 export function cleanupProperties(object: any): any | undefined {

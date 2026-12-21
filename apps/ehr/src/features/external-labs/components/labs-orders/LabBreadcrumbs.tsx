@@ -2,6 +2,7 @@ import { FC, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { BaseBreadcrumbs } from 'src/components/BaseBreadcrumbs';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useExternalLabsUrls } from '../../embed/externalLabsUrls';
 
 interface LabBreadcrumbsProps {
   sectionName: string;
@@ -10,13 +11,18 @@ interface LabBreadcrumbsProps {
 
 export const LabBreadcrumbs: FC<LabBreadcrumbsProps> = ({ sectionName, children }) => {
   const { id: appointmentIdFromUrl } = useParams();
+  const { isEmbed, listUrl } = useExternalLabsUrls();
 
   const baseCrumb = useMemo(
     () => ({
       label: 'External Labs',
-      path: appointmentIdFromUrl ? `/in-person/${appointmentIdFromUrl}/external-lab-orders` : null,
+      path: appointmentIdFromUrl
+        ? isEmbed
+          ? listUrl(appointmentIdFromUrl)
+          : `/in-person/${appointmentIdFromUrl}/external-lab-orders`
+        : null,
     }),
-    [appointmentIdFromUrl]
+    [appointmentIdFromUrl, isEmbed, listUrl]
   );
 
   return (

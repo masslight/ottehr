@@ -12,12 +12,23 @@ import { useAppointmentData } from 'src/features/visits/shared/stores/appointmen
 import { LabOrderListPageDTO } from 'utils/lib/types/data/labs/labs.types';
 import { useRefreshNoteSummaries } from './useRefreshNoteSummaries';
 
-type ExternalLabsInlineView = { name: 'list' } | { name: 'create' } | { name: 'details'; serviceRequestId: string };
+export type ExternalLabsInlineView =
+  | { name: 'list' }
+  | { name: 'create' }
+  | { name: 'details'; serviceRequestId: string };
 
 const ITEMS_PER_PAGE = 100;
 
-export const ExternalLabsInlineFlow: FC = () => {
-  const [view, setView] = useState<ExternalLabsInlineView>({ name: 'list' });
+interface ExternalLabsInlineFlowProps {
+  /** Controls the screen shown, e.g. from the URL on embed routes. Without it the flow keeps its own state. */
+  view?: ExternalLabsInlineView;
+  onViewChange?: (view: ExternalLabsInlineView) => void;
+}
+
+export const ExternalLabsInlineFlow: FC<ExternalLabsInlineFlowProps> = ({ view: controlledView, onViewChange }) => {
+  const [localView, setLocalView] = useState<ExternalLabsInlineView>({ name: 'list' });
+  const view = controlledView ?? localView;
+  const setView = onViewChange ?? setLocalView;
   const { encounter } = useAppointmentData();
   const encounterId = encounter?.id;
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
@@ -29,11 +40,14 @@ export const ExternalLabsInlineFlow: FC = () => {
   const goToList = useCallback((): void => {
     setView({ name: 'list' });
     refreshSummaries();
-  }, [refreshSummaries]);
+  }, [setView, refreshSummaries]);
 
-  const openOrder = useCallback((labOrderData: LabOrderListPageDTO): void => {
-    setView({ name: 'details', serviceRequestId: labOrderData.serviceRequestId });
-  }, []);
+  const openOrder = useCallback(
+    (labOrderData: LabOrderListPageDTO): void => {
+      setView({ name: 'details', serviceRequestId: labOrderData.serviceRequestId });
+    },
+    [setView]
+  );
 
   if (view.name === 'create') {
     return <CreateExternalLabOrder onFinished={goToList} />;

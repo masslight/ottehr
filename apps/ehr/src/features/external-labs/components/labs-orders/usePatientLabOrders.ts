@@ -2,7 +2,7 @@ import type Oystehr from '@oystehr/sdk';
 import { DateTime } from 'luxon';
 import { ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { getExternalLabOrdersUrl, withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
+import { withEncounterIdParam } from 'src/features/visits/in-person/routing/helpers';
 import { DEFAULT_LABS_ITEMS_PER_PAGE, EMPTY_PAGINATION } from 'utils/lib/types/data/labs/labs.constants';
 import {
   DeleteLabOrderZambdaInput,
@@ -22,6 +22,7 @@ import { tryFormatDateToISO } from 'utils/lib/utils/date';
 import { deleteLabOrder, getExternalLabOrders, updateLabOrderResources } from '../../../../api/api';
 import { useApiClients } from '../../../../hooks/useAppClients';
 import { useDeleteCommonLabOrderDialog } from '../../../common/useDeleteCommonLabOrderDialog';
+import { useExternalLabsUrls } from '../../embed/externalLabsUrls';
 
 type OystehrSdkError = Oystehr.OystehrSdkError;
 
@@ -66,6 +67,7 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
   const { oystehrZambda } = useApiClients();
   const navigate = useNavigate();
   const { id: appointmentIdFromUrl } = useParams();
+  const { listUrl } = useExternalLabsUrls();
   const [urlSearchParams] = useSearchParams();
   const encounterIdParam = urlSearchParams.get('encounterId');
   const [labOrders, setLabOrders] = useState<LabOrderDTO<SearchBy>[]>([]);
@@ -281,10 +283,10 @@ export const usePatientLabOrders = <SearchBy extends LabOrdersSearchBy>(
 
       const targetAppointmentId = appointmentIdFromUrl || appointmentId;
       if (targetAppointmentId) {
-        navigate(withEncounterIdParam(getExternalLabOrdersUrl(targetAppointmentId), encounterIdParam));
+        navigate(withEncounterIdParam(listUrl(targetAppointmentId), encounterIdParam));
       }
     },
-    [oystehrZambda, setSearchParams, navigate, appointmentIdFromUrl, encounterIdParam]
+    [oystehrZambda, setSearchParams, navigate, appointmentIdFromUrl, encounterIdParam, listUrl]
   );
 
   const saveSpecimenDate = useCallback(

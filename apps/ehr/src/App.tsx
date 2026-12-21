@@ -1,7 +1,7 @@
 import { TabContext } from '@mui/lab';
-import { CssBaseline } from '@mui/material';
+import { Box, CssBaseline, Typography } from '@mui/material';
 import { SnackbarProvider } from 'notistack';
-import { lazy, ReactElement, Suspense, useState } from 'react';
+import { FC, lazy, PropsWithChildren, ReactElement, Suspense, useEffect, useState } from 'react';
 import { useIdleTimer } from 'react-idle-timer';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import AdHocReport from 'src/features/report-builder/page/ReportBuilderPage';
@@ -70,7 +70,14 @@ import { QuestionnaireDetail } from './features/visits/telemed/components/admin/
 import { QuestionnaireNew } from './features/visits/telemed/components/admin/questionnaires/QuestionnaireNew';
 import RadiologyQuickPickDetailPage from './features/visits/telemed/components/admin/RadiologyQuickPickDetailPage';
 import { useApiClients } from './hooks/useAppClients';
+import {
+  clearEmbedSessionEnd,
+  EmbedSessionEnd,
+  readEmbedSessionEnd,
+  useEndEmbedSession,
+} from './hooks/useEndEmbedSession';
 import useEvolveUser from './hooks/useEvolveUser';
+import { isEmbedPath, useIsEmbedRoute } from './hooks/useIsEmbedRoute';
 import { PRIMARY_EHR_STAFF_ROLES } from './hooks/useNavigationQuickPicks';
 import AddEmployeePage from './pages/AddEmployeePage';
 import AddPatient from './pages/AddPatient';
@@ -107,6 +114,22 @@ setupSentry({
 });
 
 const InPersonRoutingLazy = lazy(() => import('./features/visits/in-person/routing/InPersonRouting'));
+const EmbedRoutingLazy = lazy(() => import('./features/external-labs/embed/EmbedRouting'));
+
+const HiddenOnEmbedRoutes: FC<PropsWithChildren> = ({ children }) => (useIsEmbedRoute() ? null : <>{children}</>);
+
+const EMBED_SESSION_MESSAGES: Record<EmbedSessionEnd, string> = {
+  idle: 'Your session has ended. Close this page and relaunch it to continue.',
+  signedOut: "You've signed out of Ottehr. You can close this page.",
+} as const;
+
+const EmbedSessionMessage: FC<{ text: string }> = ({ text }) => (
+  <Box sx={{ display: 'flex', justifyContent: 'center', pt: 8 }}>
+    <Typography variant="body1" color="text.secondary">
+      {text}
+    </Typography>
+  </Box>
+);
 
 export const showEnvironmentBanner = import.meta.env.VITE_APP_ENV !== 'production';
 
@@ -117,8 +140,23 @@ function App(): ReactElement {
   const currentTab = useNavStore((state) => state.currentTab) || 'Tracking Board';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [timeLeft, setTimeLeft] = useState(60);
+  // After an embed session ends (idle timeout or "Sign out of Ottehr"), show a closing message
+  // instead of the app. Otherwise the app would see a signed-out user and jump to the sign-in page.
+  const [embedSessionEnd] = useState(readEmbedSessionEnd);
+  const endEmbedSession = useEndEmbedSession();
+
+  useEffect(() => {
+    // Shown once: a reload of this tab starts over with a normal sign-in.
+    clearEmbedSessionEnd();
+  }, []);
 
   const handleOnIdle = (): void => {
+    if (isEmbedPath(window.location.pathname)) {
+      // A full Oystehr logout, like the rest of Ottehr, so the next launch in this browser asks for a sign-in.
+      // It returns to a closing message rather than /logout's sign-in page.
+      endEmbedSession('idle');
+      return;
+    }
     window.location.href = '/logout';
   };
 
@@ -147,6 +185,15 @@ function App(): ReactElement {
 
   const roleUnknown = !currentUser || !currentUser.hasRole(PRIMARY_EHR_STAFF_ROLES);
 
+  if (embedSessionEnd) {
+    return (
+      <CustomThemeProvider>
+        <CssBaseline />
+        <EmbedSessionMessage text={EMBED_SESSION_MESSAGES[embedSessionEnd]} />
+      </CustomThemeProvider>
+    );
+  }
+
   return (
     <CustomThemeProvider>
       <CssBaseline />
@@ -157,19 +204,31 @@ function App(): ReactElement {
         timeoutInSeconds={timeLeft}
       />
       <ConfirmDialogHost />
-      {showEnvironmentBanner && (
-        <>
-          <Banner
-            text={`${import.meta.env.VITE_APP_ENV?.toUpperCase()} environment`}
-            icon="warning"
-            iconSize="medium"
-            bgcolor="info.main"
-            color="info.contrast"
-          />
-        </>
-      )}
       <BrowserRouter>
+        {showEnvironmentBanner && (
+          <HiddenOnEmbedRoutes>
+            <Banner
+              text={`${import.meta.env.VITE_APP_ENV?.toUpperCase()} environment`}
+              icon="warning"
+              iconSize="medium"
+              bgcolor="info.main"
+              color="info.contrast"
+            />
+          </HiddenOnEmbedRoutes>
+        )}
         <Routes>
+          <Route
+            path="/embed/:id/*"
+            element={
+              <ProtectedRoute
+                showWhenAuthenticated={
+                  <Suspense fallback={<LoadingScreen />}>
+                    <EmbedRoutingLazy />
+                  </Suspense>
+                }
+              />
+            }
+          />
           <Route
             path="/in-person/:id/*"
             element={
@@ -352,23 +411,27 @@ function App(): ReactElement {
           </Route>
           <Route path="/test-error" element={<TestErrorPage />} />
         </Routes>
-        <CommandPaletteRegistrations />
-        <CommandPalette />
-        <CommandPaletteCreateTask />
-        <CommandPaletteUploadDocument />
-        <CommandPalettePhraseDialog />
+        <HiddenOnEmbedRoutes>
+          <CommandPaletteRegistrations />
+          <CommandPalette />
+          <CommandPaletteCreateTask />
+          <CommandPaletteUploadDocument />
+          <CommandPalettePhraseDialog />
+        </HiddenOnEmbedRoutes>
         <SnackbarProvider
           maxSnack={5}
           autoHideDuration={6000}
           Components={{ medicalRecordExport: MedicalRecordExportSnackbar }}
         />
-        {!roleUnknown && <MedicalRecordExportWatcher />}
-        {FEATURE_FLAGS.EMPLOYEE_CHAT_ENABLED && (
-          <>
-            <EmployeeChatManager />
-            <EmployeeChatDrawer />
-          </>
-        )}
+        <HiddenOnEmbedRoutes>
+          {!roleUnknown && <MedicalRecordExportWatcher />}
+          {FEATURE_FLAGS.EMPLOYEE_CHAT_ENABLED && (
+            <>
+              <EmployeeChatManager />
+              <EmployeeChatDrawer />
+            </>
+          )}
+        </HiddenOnEmbedRoutes>
       </BrowserRouter>
     </CustomThemeProvider>
   );
