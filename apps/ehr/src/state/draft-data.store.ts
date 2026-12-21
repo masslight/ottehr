@@ -78,7 +78,7 @@ type CreateProcedureDraft = Partial<ProcedurePageState & GenericStateDraft>;
 type CreateNursingOrderDraft = Partial<CreateNursingOrderInput & GenericStateDraft>;
 type CreateImmunizationOrderDraft = Partial<
   InputImmunizationOrderDetails &
-    GenericStateDraft & { administrationDetails: InputImmunizationOrderAdministrationDetails }
+    GenericStateDraft & { administrationDetails: InputImmunizationOrderAdministrationDetails; lotDetailsFor: string }
 >;
 type CreateInHouseMedicationOrderDraft = Partial<MedicationData & GenericStateDraft>;
 export type CreateDmeOrderDraft = Partial<DmeOrderFormValues & GenericStateDraft>;

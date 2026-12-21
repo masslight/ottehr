@@ -22,6 +22,7 @@ export interface ImmunizationFormValues {
   administrationDetails: InputImmunizationOrderAdministrationDetails;
   /** What a date or time blank shows while it is still being typed; the saved value stays as it was. */
   unfinishedDates?: Partial<Record<DateBlank, DateTime>>;
+  lotDetailsFor?: string;
 }
 
 export const EMPTY_ADMINISTRATION_DETAILS: InputImmunizationOrderAdministrationDetails = {
@@ -73,6 +74,7 @@ export const immunizationFormFromOrder = (order: ImmunizationOrder): Immunizatio
   return {
     details: { ...details, manufacturer: manufacturerName(details.manufacturer, order.administrationDetails?.mvx) },
     administrationDetails: { ...EMPTY_ADMINISTRATION_DETAILS, ...administrationDetails },
+    lotDetailsFor: order.administrationDetails?.lot?.trim() || undefined,
   };
 };
 
@@ -105,7 +107,10 @@ export const applyImmunizationQuickPick = (
       ...(replacesVaccine && { lot: '', expDate: '', ndc: '', mvx: '' }),
       cptCodes: quickPick.cptCodes ?? [],
     },
-    ...(replacesVaccine && { unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']) }),
+    ...(replacesVaccine && {
+      unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
+      lotDetailsFor: undefined,
+    }),
   };
 };
 
@@ -295,19 +300,20 @@ export const pickLot = (values: ImmunizationFormValues, lot: InventoryLot): Immu
       mvx: listed?.mvx ?? '',
     },
     unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
+    lotDetailsFor: lot.lotNumber,
   };
 };
 
 export const typeLot = (values: ImmunizationFormValues, lot: string, lots: InventoryLot[]): ImmunizationFormValues => {
-  const overPicked = lots.some((listed) => isPickedLot(values, listed));
+  const detailsFor = values.lotDetailsFor ?? lots.find((listed) => isPickedLot(values, listed))?.lotNumber;
+  if (detailsFor === undefined || lot.trim() === detailsFor.trim()) {
+    return { ...values, administrationDetails: { ...values.administrationDetails, lot } };
+  }
   return {
     ...values,
-    details: overPicked ? { ...values.details, manufacturer: '' } : values.details,
-    administrationDetails: {
-      ...values.administrationDetails,
-      ...(overPicked ? { expDate: '', ndc: '', mvx: '' } : {}),
-      lot,
-    },
+    details: { ...values.details, manufacturer: '' },
+    administrationDetails: { ...values.administrationDetails, expDate: '', ndc: '', mvx: '', lot },
+    lotDetailsFor: undefined,
   };
 };
 

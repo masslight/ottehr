@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // ─── Mocks (must come before component imports) ─────────────────────────────
 
@@ -93,11 +93,14 @@ vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store',
   }),
 }));
 
-const { lotsQueries } = vi.hoisted(() => ({ lotsQueries: [] as unknown[] }));
+const { lotsQueries, lotsOnHand } = vi.hoisted(() => ({
+  lotsQueries: [] as unknown[],
+  lotsOnHand: { data: undefined as unknown[] | undefined },
+}));
 vi.mock('src/features/admin/inventory/inventory.queries', () => ({
   useInventoryLotsOnHand: (query: unknown) => {
     lotsQueries.push(query);
-    return { data: undefined };
+    return { data: lotsOnHand.data };
   },
 }));
 
@@ -443,5 +446,133 @@ describe('ImmunizationOrderCreateEdit — quick picks wait for the vaccine catal
     expect(screen.getByText(VACCINE_CATALOG_FAILED_MESSAGE)).toBeInTheDocument();
     expect(paletteItems()).toEqual([]);
     expect(pendingQuickPick().ready).toBe(false);
+  });
+});
+
+describe('ImmunizationOrderCreateEdit — a lot picked from Inventory, in the draft', () => {
+  const stockLot = (lotNumber: string, expirationDate: string): Record<string, unknown> => ({
+    id: `lot-${lotNumber}`,
+    catalogMedicationId: 'catalog-115',
+    locationId: 'loc-1',
+    lotNumber,
+    expirationDate,
+    ndc: '58160-0842-11',
+    manufacturer: 'GlaxoSmithKline',
+    mvx: 'SKB',
+    fundingSource: 'private',
+    onHand: 1,
+    unit: 'dose',
+    status: 'active',
+  });
+  const A1 = stockLot('A1', '2099-01-31');
+  const B2 = stockLot('B2', '2099-06-30');
+  type User = ReturnType<typeof userEvent.setup>;
+  const draft = (): ReturnType<ReturnType<typeof useImmunizationOrderStore.getState>['getDraft']> =>
+    useImmunizationOrderStore.getState().getDraft('enc-1');
+  const lotBlank = (): HTMLElement => screen.getByTestId(dataTestIds.vaccineDetailsPage.lotNumber);
+  const openAdministration = (user: User): Promise<void> =>
+    user.click(screen.getByTestId(dataTestIds.orderVaccinePage.administrationToggle));
+  const pickLot = async (user: User, lotNumber: string): Promise<void> => {
+    await user.click(lotBlank());
+    await user.click(screen.getByRole('option', { name: new RegExp(`^Lot ${lotNumber}`) }));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    createUpdateOrder.mockResolvedValue({ orderId: 'order-new' });
+    accessibility.isAppointmentReadOnly = false;
+    catalog.state = LOADED;
+    useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
+    lotsOnHand.data = [A1, B2];
+  });
+
+  afterEach(() => {
+    lotsOnHand.data = undefined;
+  });
+
+  it.each([
+    [
+      'while other lots are',
+      [B2],
+      async (user: User): Promise<HTMLElement> => {
+        await user.click(lotBlank());
+        return screen.getByRole('textbox', { name: "Or type a lot that isn't listed" });
+      },
+    ],
+    ['while no lot is', [], async (): Promise<HTMLElement> => lotBlank()],
+  ])(
+    "a lot typed over the lot picked in a restored draft drops that lot's details once, when it is no longer on hand %s",
+    async (_case, onHand, lotInput) => {
+      const user = userEvent.setup();
+      const { unmount } = render(<ImmunizationOrderCreateEdit />);
+      await pickVaccine(user, 'Tdap');
+      await openAdministration(user);
+      await pickLot(user, 'A1');
+      expect(draft()).toMatchObject({
+        manufacturer: 'GlaxoSmithKline',
+        administrationDetails: { lot: 'A1', expDate: '2099-01-31', ndc: '58160-0842-11', mvx: 'SKB' },
+        lotDetailsFor: 'A1',
+      });
+      unmount();
+      lotsOnHand.data = onHand;
+
+      render(<ImmunizationOrderCreateEdit />);
+      await openAdministration(user);
+      const input = await lotInput(user);
+      await user.clear(input);
+      await user.type(input, 'Z9{Enter}');
+
+      expect(draft().administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
+      expect(draft().manufacturer).toBe('');
+      expect(draft().lotDetailsFor).toBeUndefined();
+
+      await user.type(screen.getByTestId(dataTestIds.vaccineDetailsPage.ndcCode), '12345-6789-01');
+      await user.type(await lotInput(user), '8');
+
+      expect(draft().administrationDetails).toMatchObject({ lot: 'Z98', ndc: '12345-6789-01' });
+    }
+  );
+
+  it('records the lot picked last, and no lot once a quick pick changes the vaccine', async () => {
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+    await pickVaccine(user, 'MMR');
+    await openAdministration(user);
+
+    await pickLot(user, 'A1');
+    expect(draft().lotDetailsFor).toBe('A1');
+    await pickLot(user, 'B2');
+    expect(draft().lotDetailsFor).toBe('B2');
+
+    await user.click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+    await user.click(
+      within(screen.getByRole('listbox', { name: 'Quick picks' })).getByRole('option', { name: 'Adult booster' })
+    );
+
+    expect(draft()).toMatchObject({ medication: TDAP, administrationDetails: { lot: '' } });
+    expect(draft().lotDetailsFor).toBeUndefined();
+  });
+
+  it('restores the lot a draft was filled from without sending it with the order', async () => {
+    useImmunizationOrderStore.getState().setDraft('enc-1', {
+      medication: TDAP,
+      dose: '0.5',
+      units: 'ml',
+      administrationDetails: { lot: 'A1', expDate: '2099-01-31', ndc: '58160-0842-11', mvx: 'SKB' },
+      lotDetailsFor: 'A1',
+    });
+    const user = userEvent.setup();
+    render(<ImmunizationOrderCreateEdit />);
+
+    await user.click(orderButton());
+
+    await waitFor(() => expect(createUpdateOrder).toHaveBeenCalledTimes(1));
+    expect(createUpdateOrder.mock.calls[0][0].details).toEqual({
+      medication: TDAP,
+      dose: '0.5',
+      units: 'ml',
+      orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
+    });
+    expect(JSON.stringify(createUpdateOrder.mock.calls[0][0])).not.toContain('lotDetailsFor');
   });
 });

@@ -98,10 +98,11 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   const initialForm = (): ImmunizationFormValues => {
     const empty = emptyImmunizationForm();
     if (!isCreating) return empty;
-    const { administrationDetails, hasNavigatedAway: _hasNavigatedAway, ...details } = draft;
+    const { administrationDetails, hasNavigatedAway: _hasNavigatedAway, lotDetailsFor, ...details } = draft;
     return {
       details: { ...empty.details, ...details },
       administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
+      lotDetailsFor,
     };
   };
   const [entered, setEntered] = useState<ImmunizationFormValues>(initialForm);
@@ -132,7 +133,11 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
 
   useEffect(() => {
     if (!isCreating || !encounterId || !dirty || isOrderSaved) return;
-    setDraft(encounterId, { ...values.details, administrationDetails: draftAdministrationDetails(values) });
+    setDraft(encounterId, {
+      ...values.details,
+      administrationDetails: draftAdministrationDetails(values),
+      lotDetailsFor: values.lotDetailsFor,
+    });
   }, [isCreating, encounterId, dirty, isOrderSaved, values, setDraft]);
 
   const { data: ordersResponse, isLoading: isOrderLoading } = useGetImmunizationOrders({ orderId });

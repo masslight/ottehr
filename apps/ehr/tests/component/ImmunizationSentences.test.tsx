@@ -4,6 +4,7 @@ import { DateTime, Settings } from 'luxon';
 import { ReactNode, useState } from 'react';
 import { vaccineSiteLocations } from 'utils/lib/types/api/medication-administration.types';
 import { MVX_MANUFACTURERS } from 'utils/lib/types/data/immunization/mvx-manufacturers.generated';
+import { ImmunizationOrder } from 'utils/lib/types/data/immunization/types';
 import { findCvxVaccine } from 'utils/lib/types/data/immunization/vaccine-lookup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -42,6 +43,7 @@ vi.mock('src/components/input/CptCodesInput', () => ({
 import { dataTestIds } from '../../src/constants/data-test-ids';
 import {
   emptyImmunizationForm,
+  immunizationFormFromOrder,
   ImmunizationFormValues,
 } from '../../src/features/immunization/components/immunizationForm';
 import {
@@ -781,6 +783,7 @@ describe('ImmunizationSentences - the lot from stock', () => {
         mvx: 'SKB',
       },
       unfinishedDates: {},
+      lotDetailsFor: 'B2',
     });
     expect(lotBlank()).toHaveTextContent('B2');
   });
@@ -799,6 +802,54 @@ describe('ImmunizationSentences - the lot from stock', () => {
     expect(saved().administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
     expect(saved().details.manufacturer).toBe('');
   });
+
+  it.each([
+    [
+      'while other lots are',
+      'loc-1',
+      async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+        await user.click(lotBlank());
+        return screen.getByRole('textbox', { name: "Or type a lot that isn't listed" });
+      },
+    ],
+    ['while no lot is', 'loc-2', async (): Promise<HTMLElement> => lotBlank()],
+  ])(
+    "a lot typed over a saved order's lot that is no longer on hand drops what came with that lot %s",
+    async (_case, locationId, lotInput) => {
+      inventory.lots['catalog-115@loc-2'] = [];
+      const order: ImmunizationOrder = {
+        id: 'order-1',
+        status: 'pending',
+        encounterId: 'enc-1',
+        details: {
+          medication: TDAP_IN_CATALOG,
+          dose: '0.5',
+          units: 'ml',
+          manufacturer: SKB.name,
+          orderedProvider: { id: 'prov-1', name: 'Dr. Test' },
+          orderedDateTime: '2026-11-09T10:00:00Z',
+        },
+        administrationDetails: {
+          lot: 'C3',
+          expDate: '2099-03-31',
+          ndc: '58160-0842-11',
+          mvx: 'SKB',
+          cvx: '115',
+          administeredProvider: { id: '', name: '' },
+          administeredDateTime: '',
+        },
+      };
+      const { saved } = renderWithState(immunizationFormFromOrder(order), { locationId });
+      const user = userEvent.setup();
+
+      const input = await lotInput(user);
+      await user.clear(input);
+      await user.type(input, 'Z9');
+
+      expect(saved().administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
+      expect(saved().details.manufacturer).toBe('');
+    }
+  );
 
   it("asks for the other vaccine's lots once the vaccine is changed, and keeps the lot details", async () => {
     const { saved } = renderWithState(ordered({ lot: 'A1' }), { locationId: 'loc-1' });

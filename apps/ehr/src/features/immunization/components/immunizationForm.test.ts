@@ -717,6 +717,7 @@ describe('pickLot and typeLot', () => {
         mvx: 'SKB',
       },
       unfinishedDates: {},
+      lotDetailsFor: 'A1',
     });
   });
 
@@ -758,6 +759,67 @@ describe('pickLot and typeLot', () => {
     });
   });
 
+  describe("a saved order's lot", () => {
+    const savedOrder: ImmunizationOrder = {
+      id: 'order-1',
+      status: 'pending',
+      encounterId: 'enc-1',
+      details: {
+        ...ORDERABLE,
+        medication: CATALOG_TDAP,
+        orderedDateTime: '2026-11-09T10:00:00Z',
+        manufacturer: SKB.name,
+      },
+      administrationDetails: {
+        lot: 'A1',
+        expDate: '2027-07-31',
+        ndc: '58160-0842-52',
+        mvx: 'SKB',
+        cvx: '115',
+        administeredProvider: { id: '', name: '' },
+        administeredDateTime: '',
+      },
+    };
+    const EXPIRATION = DateTime.fromISO('2028-02-29');
+
+    it.each([
+      ['still on hand', [stockLot()]],
+      ['no longer on hand, while another lot is', [stockLot({ id: 'lot-b2', lotNumber: 'B2' })]],
+      ['no longer on hand, and no lot is', []],
+    ])('a lot typed over it drops its expiration date, NDC, MVX code and manufacturer when it is %s', (_case, lots) => {
+      const typed = typeLot(immunizationFormFromOrder(savedOrder), 'Z9', lots);
+
+      expect(typed.details.manufacturer).toBe('');
+      expect(typed.administrationDetails).toMatchObject({ lot: 'Z9', expDate: '', ndc: '', mvx: '' });
+    });
+
+    it('drops them once: what is entered while the new lot is typed stays', () => {
+      const started = typeLot(immunizationFormFromOrder(savedOrder), 'Z', []);
+      const dated = pickDate(started, 'expDate', EXPIRATION);
+
+      expect(typeLot(dated, 'Z9', []).administrationDetails).toMatchObject({ lot: 'Z9', expDate: '2028-02-29' });
+    });
+
+    it('keeps them when its number is typed again unchanged', () => {
+      const saved = immunizationFormFromOrder(savedOrder);
+
+      expect(typeLot(saved, 'A1', [])).toEqual(saved);
+    });
+
+    it('is not one a new lot drops details for once a quick pick for another vaccine has cleared it', () => {
+      const saved = immunizationFormFromOrder(savedOrder);
+      const replaced = applyImmunizationQuickPick(
+        saved,
+        { name: 'MMR', vaccine: { id: '03', name: 'MMR' } },
+        true,
+        CATALOG
+      );
+      const dated = pickDate(replaced, 'expDate', EXPIRATION);
+
+      expect(typeLot(dated, 'M1', []).administrationDetails).toMatchObject({ lot: 'M1', expDate: '2028-02-29' });
+    });
+  });
+
   it('takes a lot saved with the time of its expiration date, as the earlier form saved it, as that listed lot', () => {
     const lots = [stockLot()];
     const saved = { ...pickLot(typing, lots[0]) };
@@ -767,6 +829,7 @@ describe('pickLot and typeLot', () => {
   });
 
   it.each([
+    ['an empty lot', '', '2026-01-01'],
     ['a typed lot', 'L-42', '2026-01-01'],
     ['a listed lot number with another expiration date', 'A1', '2026-01-01'],
   ])('a lot typed over %s changes only the lot number', (_case, lot, expDate) => {

@@ -143,7 +143,7 @@ const LotBlank: FC<{
         <TextBlank
           label="lot number"
           value={values.administrationDetails.lot}
-          onChange={(lot) => onChange({ ...values, administrationDetails: { ...values.administrationDetails, lot } })}
+          onChange={(lot) => onChange(typeLot(values, lot, []))}
           readOnly={readOnly || isLoading}
           need={need}
           dataTestId={isLoading ? undefined : dataTestIds.vaccineDetailsPage.lotNumber}
