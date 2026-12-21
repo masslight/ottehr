@@ -2473,21 +2473,6 @@ describe('referring / ordering / supervising providers', () => {
     expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-old');
   });
 
-  it('reads a saved role that still points at the rendering working copy as its source', () => {
-    const m = withRendering();
-    m.claim.careTeam!.push({
-      sequence: 3,
-      provider: { reference: 'Practitioner/rendering-copy' },
-      role: {
-        coding: [
-          { system: 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-referring-provider-type', code: DN },
-        ],
-      },
-    });
-
-    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-src');
-  });
-
   it('replaces an existing member of the role, and an empty value removes it', () => {
     const m = withRendering();
     m.claim.careTeam!.push({

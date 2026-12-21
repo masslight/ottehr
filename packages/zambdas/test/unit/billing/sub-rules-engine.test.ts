@@ -1942,7 +1942,7 @@ describe('sub-rules-engine loadCareTeamRoleProviders', () => {
   const claimWith = (careTeam: NonNullable<Claim['careTeam']>): Claim =>
     ({ resourceType: 'Claim', id: 'claim-1', careTeam }) as Claim;
 
-  it("loads the working copies role members point at, skipping provider-page practitioners and rendering's copy", async () => {
+  it('loads the working copies role members point at, skipping provider-page practitioners', async () => {
     const batch = vi
       .fn()
       .mockResolvedValue(batchResponse([practitioner('referring-copy', true), practitioner('doc-picked', false)]));
@@ -1951,10 +1951,9 @@ describe('sub-rules-engine loadCareTeamRoleProviders', () => {
       { sequence: 1, provider: { reference: 'Practitioner/rendering-copy' } },
       roleMember(3, 'DN', 'Practitioner/referring-copy'),
       roleMember(4, 'DK', 'Practitioner/doc-picked'),
-      roleMember(5, 'DQ', 'Practitioner/rendering-copy'),
     ]);
 
-    const providers = await loadCareTeamRoleProviders(oystehr, claim, 'rendering-copy');
+    const providers = await loadCareTeamRoleProviders(oystehr, claim);
 
     expect(Object.keys(providers ?? {})).toEqual(['referring']);
     expect(providers?.referring?.id).toBe('referring-copy');
@@ -1962,18 +1961,18 @@ describe('sub-rules-engine loadCareTeamRoleProviders', () => {
     const url: string = batch.mock.calls[0][0].requests[0].url;
     expect(url).toContain('referring-copy');
     expect(url).toContain('doc-picked');
-    expect(url).not.toContain('rendering-copy');
+    expect(url).not.toContain('rendering-copy'); // the rendering member has no role
   });
 
-  it('skips the lookup when no role member points at a practitioner other than rendering', async () => {
+  it('skips the lookup when no role member points at a practitioner', async () => {
     const batch = vi.fn();
     const oystehr = { fhir: { batch } } as unknown as Oystehr;
     const claim = claimWith([
       { sequence: 1, provider: { reference: 'Practitioner/rendering-copy' } },
-      roleMember(3, 'DN', 'Practitioner/rendering-copy'),
+      roleMember(3, 'DN', 'urn:uuid:not-yet-created'),
     ]);
 
-    await expect(loadCareTeamRoleProviders(oystehr, claim, 'rendering-copy')).resolves.toBeUndefined();
+    await expect(loadCareTeamRoleProviders(oystehr, claim)).resolves.toBeUndefined();
     expect(batch).not.toHaveBeenCalled();
   });
 });

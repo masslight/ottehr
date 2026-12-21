@@ -694,8 +694,7 @@ const readCareTeamRoleRef = (m: RulesEngineClaimModel, role: ClaimCareTeamRole):
   if (copy?.id && (ref === `urn:uuid:${copy.id}` || ref === `Practitioner/${copy.id}`)) {
     return copySourceRef(copy) ?? ref;
   }
-  const renderingRef = getClaimRenderingCareTeamMember(m.claim)?.provider?.reference;
-  return (ref === renderingRef && copySourceRef(m.renderingProvider)) || ref;
+  return ref;
 };
 
 const careTeamRoleReaders = (): Record<string, FieldReader> =>

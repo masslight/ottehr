@@ -632,20 +632,19 @@ async function loadClaimModel(oystehr: Oystehr, claimId: string): Promise<RulesE
     billingProvider: graph.billingProvider,
     serviceFacility: graph.serviceFacility,
     subscribers: graph.subscribers,
-    careTeamRoleProviders: await loadCareTeamRoleProviders(oystehr, graph.claim, graph.renderingProvider?.id),
+    careTeamRoleProviders: await loadCareTeamRoleProviders(oystehr, graph.claim),
   };
 }
 
 export async function loadCareTeamRoleProviders(
   oystehr: Oystehr,
-  claim: Claim,
-  renderingProviderId: string | undefined
+  claim: Claim
 ): Promise<RulesEngineClaimModel['careTeamRoleProviders']> {
   const idsByRole = new Map<ClaimCareTeamRole, string>();
   for (const role of Object.keys(CLAIM_CARE_TEAM_ROLE_CODE) as ClaimCareTeamRole[]) {
     const reference = getClaimCareTeamRoleMember(claim, role)?.provider?.reference;
     const id = reference?.startsWith('Practitioner/') ? reference.slice('Practitioner/'.length) : undefined;
-    if (id && id !== renderingProviderId) idsByRole.set(role, id);
+    if (id) idsByRole.set(role, id);
   }
   if (!idsByRole.size) return undefined;
   const ids = [...new Set(idsByRole.values())];
