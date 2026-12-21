@@ -977,14 +977,26 @@ export function setClaimCareTeamRoleProvider(
   role: ClaimCareTeamRole,
   provider: Reference | undefined
 ): void {
-  const others = (claim.careTeam ?? []).filter((member) => !careTeamMemberHasRole(member, role));
+  const careTeam = claim.careTeam ?? [];
+  const existing = careTeam.find((member) => careTeamMemberHasRole(member, role));
   if (!provider) {
+    if (!existing) return;
+    const others = careTeam.filter((member) => member !== existing);
     claim.careTeam = others.length ? others : undefined;
+    claim.item = claim.item?.map((item) => {
+      if (!item.careTeamSequence?.includes(existing.sequence)) return item;
+      const sequences = item.careTeamSequence.filter((sequence) => sequence !== existing.sequence);
+      return { ...item, careTeamSequence: sequences.length ? sequences : undefined };
+    });
     return;
   }
-  const sequence = Math.max(2, ...others.map((member) => member.sequence)) + 1;
+  if (existing) {
+    claim.careTeam = careTeam.map((member) => (member === existing ? { ...member, provider } : member));
+    return;
+  }
+  const sequence = Math.max(2, ...careTeam.map((member) => member.sequence)) + 1;
   claim.careTeam = [
-    ...others,
+    ...careTeam,
     {
       sequence,
       provider,
