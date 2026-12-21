@@ -27,7 +27,11 @@ export class DischargeDialog {
 
   async verifyReviewAndSignDefaults(): Promise<void> {
     const signProgressNote = this.checkboxInput(dataTestIds.dischargeDialog.signProgressNoteCheckbox);
-    await expect(signProgressNote).toBeEnabled();
+    try {
+      await expect(signProgressNote).toBeEnabled();
+    } catch (error) {
+      throw new Error(`${(error as Error).message}\nMissing & Warnings: ${await this.missingInformation()}`);
+    }
     await expect(signProgressNote).not.toBeChecked();
 
     const supervisorApproval = this.checkbox(dataTestIds.dischargeDialog.supervisorApprovalCheckbox);
@@ -72,6 +76,12 @@ export class DischargeDialog {
 
   checkbox(testId: string): Locator {
     return this.#dialog.getByTestId(testId);
+  }
+
+  private async missingInformation(): Promise<string> {
+    const card = this.#dialog.page().getByTestId(dataTestIds.progressNotePage.missingCard);
+    if ((await card.count()) === 0) return 'the Review & Sign page shows no Missing & Warnings card';
+    return ((await card.first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
   }
 
   checkboxInput(testId: string): Locator {

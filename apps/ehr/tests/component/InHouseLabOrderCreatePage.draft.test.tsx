@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DataEntryTestItem } from 'utils/lib/types/data/in-house/in-house.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCreateInHouseLabStore } from '../../src/state/draft-data.store';
 
@@ -85,7 +86,7 @@ vi.mock('../../src/features/in-house-labs/components/create/InHouseSelectedTestT
 }));
 
 vi.mock('../../src/features/in-house-labs/components/create/InHouseLabSelect', () => ({
-  InHouseLabSelect: () => <div />,
+  InHouseLabSelect: vi.fn(() => <div />),
 }));
 
 vi.mock('../../src/features/in-house-labs/components/InHouseLabsBreadcrumbs', () => ({
@@ -98,6 +99,7 @@ vi.mock('../../src/api/api', () => ({
 }));
 
 // ── component import comes after all vi.mock calls ──────────────────────────
+import { InHouseLabSelect } from '../../src/features/in-house-labs/components/create/InHouseLabSelect';
 import { InHouseLabOrderCreatePage } from '../../src/features/in-house-labs/pages/InHouseLabOrderCreatePage';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
@@ -177,6 +179,22 @@ describe('InHouseLabOrderCreatePage — draft store', () => {
 
       const notesCard = screen.getByTestId('notes-card');
       expect(notesCard).toHaveAttribute('data-value', 'Run fasting panel');
+    });
+  });
+
+  describe('test picker', () => {
+    it('gets the same selected names on every re-render, so a refresh cannot reset choices made in the open picker', () => {
+      useCreateInHouseLabStore.getState().setDraft(ENCOUNTER_ID, {
+        testItems: [{ name: 'Rapid Strep' } as DataEntryTestItem],
+      });
+
+      const { rerender } = renderPage();
+      rerender(<InHouseLabOrderCreatePage />);
+
+      const selectedNames = vi.mocked(InHouseLabSelect).mock.calls.map(([props]) => props.selectedTestNames);
+      expect(selectedNames.length).toBeGreaterThan(1);
+      expect(new Set(selectedNames).size).toBe(1);
+      expect(selectedNames[0]).toEqual(['Rapid Strep']);
     });
   });
 

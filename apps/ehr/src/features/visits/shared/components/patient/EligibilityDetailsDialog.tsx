@@ -49,6 +49,8 @@ interface EligibilityDetailsDialogProps {
   simpleStatus?: EligibilityCheckSimpleStatus;
   errorDetails?: EligibilityError[];
   rawErrorResponse?: any;
+  /** IANA timezone the check time is shown in; the browser's when absent. */
+  timezone?: string;
 }
 
 interface DetailItem {
@@ -72,19 +74,21 @@ const getStatusDisplay = (status: InsuranceEligibilityCheckStatus): { text: stri
 };
 
 /** "DOS MM/dd/yyyy" when a check was run for a date of service other than the day it was run, else undefined. */
-export const getDateOfServiceLabel = (servicedDate: string | undefined, checkedAtISO: string): string | undefined => {
+export const getDateOfServiceLabel = (
+  servicedDate: string | undefined,
+  checkedAtISO: string,
+  timezone?: string
+): string | undefined => {
   if (!servicedDate) return undefined;
   const serviced = DateTime.fromISO(servicedDate);
-  if (!serviced.isValid || serviced.toISODate() === DateTime.fromISO(checkedAtISO).toISODate()) return undefined;
+  if (!serviced.isValid || serviced.toISODate() === DateTime.fromISO(checkedAtISO).setZone(timezone).toISODate())
+    return undefined;
   return `DOS ${serviced.toFormat('MM/dd/yyyy')}`;
 };
 
-const formatDate = (dateISO: string): string => {
-  try {
-    return new Date(dateISO).toLocaleString();
-  } catch {
-    return dateISO;
-  }
+const formatDate = (dateISO: string, timezone?: string): string => {
+  const dt = DateTime.fromISO(dateISO).setZone(timezone);
+  return dt.isValid ? dt.toFormat('M/d/yyyy h:mm:ss a ZZZZ', { locale: 'en-US' }) : dateISO;
 };
 
 const formatBenefitAmount = (benefit: PatientPaymentBenefit): string => {
@@ -219,6 +223,7 @@ export const EligibilityDetailsDialog: FC<EligibilityDetailsDialogProps> = ({
   simpleStatus,
   errorDetails,
   rawErrorResponse,
+  timezone,
 }) => {
   const theme = useTheme();
   const [currentTab, setCurrentTab] = useState<string>('copay-tab');
@@ -227,7 +232,7 @@ export const EligibilityDetailsDialog: FC<EligibilityDetailsDialogProps> = ({
   }
 
   const statusDisplay = getStatusDisplay(eligibilityCheck.status);
-  const dosLabel = getDateOfServiceLabel(eligibilityCheck.servicedDate, eligibilityCheck.dateISO);
+  const dosLabel = getDateOfServiceLabel(eligibilityCheck.servicedDate, eligibilityCheck.dateISO, timezone);
   const copayBenefits = eligibilityCheck.copay || [];
   const benefitContextRows = [...copayBenefits, ...(eligibilityCheck.deductible || [])].sort((a, b) => {
     const descriptionA = (a.description || '').toLowerCase();
@@ -277,7 +282,7 @@ export const EligibilityDetailsDialog: FC<EligibilityDetailsDialogProps> = ({
               }}
             />
             <Typography variant="body2" color="textSecondary">
-              Last checked {formatDate(eligibilityCheck.dateISO)}
+              Last checked {formatDate(eligibilityCheck.dateISO, timezone)}
               {dosLabel && ` (${dosLabel})`}
             </Typography>
           </Box>
