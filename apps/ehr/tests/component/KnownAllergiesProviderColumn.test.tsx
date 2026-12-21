@@ -691,6 +691,23 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(mockSaveMutate).toHaveBeenCalledTimes(1);
     });
 
+    it('a note carried by a failed reaction save is saved again on its own', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [{ ...savedAllergy(['rash'], false), note: 'old' }] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('hives'));
+      fireEvent.change(screen.getByLabelText('Notes for inactive allergy'), { target: { value: 'new note' } });
+      await waitFor(() => expect(mockSaveMutate).toHaveBeenCalledTimes(1));
+      act(() => mockSaveMutate.mock.calls[0][1].onError());
+
+      await waitFor(() => expect(mockSaveMutate).toHaveBeenCalledTimes(2), { timeout: 3_000 });
+      expect(mockSaveMutate.mock.calls[1][0]).toEqual({
+        allergies: [expect.objectContaining({ note: 'new note' })],
+      });
+    });
+
     it('the status chip keeps the reactions', async () => {
       const user = userEvent.setup();
       mockChartData = { allergies: [savedAllergy(['rash'])] };

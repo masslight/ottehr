@@ -98,6 +98,8 @@ const AllergyListItem: FC<{
   onAllergyChange: () => void;
 }> = ({ value, index, length, onAllergyChange }) => {
   const [note, setNote] = useState(value.note || '');
+  const latestNote = useRef(note);
+  latestNote.current = note;
   const areNotesEqual = note.trim() === (value.note || '');
   const { chartDataSetState } = useChartData({ refetchOnMount: false });
   const { isAppointmentReadOnly: isReadOnly } = useGetAppointmentAccessibility();
@@ -195,6 +197,7 @@ const AllergyListItem: FC<{
             variant: 'error',
           });
           patchReactions(previousReactions);
+          if (pendingNote) updateNote(latestNote.current);
         },
       }
     );
