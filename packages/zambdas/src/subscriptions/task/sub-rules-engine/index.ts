@@ -63,6 +63,8 @@ import {
 } from '../../../billing/rules-engine/serialization';
 import {
   BILLING_WORKING_COPY_TAG,
+  CLAIM_CARE_TEAM_ROLE_CODE,
+  ClaimCareTeamRole,
   copySourceId,
   createBillingClient,
   fetchById,
@@ -70,6 +72,7 @@ import {
   fetchErasForClaim,
   fetchPatientCoverages,
   findRulesEngineList,
+  getClaimCareTeamRoleMember,
   hasTag,
   listToRulesReportingMalformed,
 } from '../../../billing/shared';
@@ -629,7 +632,40 @@ async function loadClaimModel(oystehr: Oystehr, claimId: string): Promise<RulesE
     billingProvider: graph.billingProvider,
     serviceFacility: graph.serviceFacility,
     subscribers: graph.subscribers,
+    careTeamRoleProviders: await loadCareTeamRoleProviders(oystehr, graph.claim, graph.renderingProvider?.id),
   };
+}
+
+export async function loadCareTeamRoleProviders(
+  oystehr: Oystehr,
+  claim: Claim,
+  renderingProviderId: string | undefined
+): Promise<RulesEngineClaimModel['careTeamRoleProviders']> {
+  const idsByRole = new Map<ClaimCareTeamRole, string>();
+  for (const role of Object.keys(CLAIM_CARE_TEAM_ROLE_CODE) as ClaimCareTeamRole[]) {
+    const reference = getClaimCareTeamRoleMember(claim, role)?.provider?.reference;
+    const id = reference?.startsWith('Practitioner/') ? reference.slice('Practitioner/'.length) : undefined;
+    if (id && id !== renderingProviderId) idsByRole.set(role, id);
+  }
+  if (!idsByRole.size) return undefined;
+  const ids = [...new Set(idsByRole.values())];
+  const resources = await getResourcesFromBatchInlineRequests(oystehr, [`/Practitioner?_id=${ids.join(',')}`]);
+  const copies = new Map(
+    resources
+      .filter(
+        (resource): resource is Practitioner =>
+          resource.resourceType === 'Practitioner' &&
+          !!resource.id &&
+          hasTag(resource as Practitioner, BILLING_WORKING_COPY_TAG.system, BILLING_WORKING_COPY_TAG.code)
+      )
+      .map((copy) => [copy.id!, copy])
+  );
+  const providers: NonNullable<RulesEngineClaimModel['careTeamRoleProviders']> = {};
+  for (const [role, id] of idsByRole) {
+    const copy = copies.get(id);
+    if (copy) providers[role] = copy;
+  }
+  return Object.keys(providers).length ? providers : undefined;
 }
 
 type ModelResource = Claim | Patient | Coverage | Practitioner | Organization | Location | RelatedPerson;
@@ -643,6 +679,7 @@ function modelResources(model: RulesEngineClaimModel): ModelResource[] {
     model.billingProvider,
     model.serviceFacility,
     ...model.subscribers,
+    ...Object.values(model.careTeamRoleProviders ?? {}),
   ].filter((r): r is ModelResource => !!r?.id);
 }
 

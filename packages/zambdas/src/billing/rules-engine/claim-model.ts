@@ -109,6 +109,7 @@ import {
   ClaimCareTeamRole,
   claimHasRealCoverage,
   CODE_SYSTEM_NUBC_REVENUE,
+  copySourceId,
   copySourceRef,
   ERA_ITEM_REMARK_CODE_EXTENSION,
   ERA_STATUS_CODE_EXTENSION,
@@ -155,6 +156,11 @@ export interface RulesEngineClaimModel {
   serviceFacility?: Location;
   // Working-copy subscriber RelatedPersons of the coverages (the policy holders).
   subscribers: RelatedPerson[];
+  // The working copies that referring / ordering / supervising care team members point at: snapshots
+  // of the rendering provider taken by "claim's rendering provider" actions, loaded with the claim
+  // and minted by those writers. A role picked from the provider list points at the provider page's
+  // Practitioner instead and has no entry here.
+  careTeamRoleProviders?: Partial<Record<ClaimCareTeamRole, Practitioner>>;
   // The reference resources (provider/facility page originals) named by the rule set's
   // "set provider/facility from list" actions, prefetched by the engine so the synchronous
   // writers can copy them. Keyed "ResourceType/id".
@@ -684,6 +690,10 @@ const careTeamFieldEntries = Object.entries(CARE_TEAM_FIELD_ROLES) as [CareTeamP
 const readCareTeamRoleRef = (m: RulesEngineClaimModel, role: ClaimCareTeamRole): string | undefined => {
   const ref = getClaimCareTeamRoleMember(m.claim, role)?.provider?.reference;
   if (!ref) return undefined;
+  const copy = m.careTeamRoleProviders?.[role];
+  if (copy?.id && (ref === `urn:uuid:${copy.id}` || ref === `Practitioner/${copy.id}`)) {
+    return copySourceRef(copy) ?? ref;
+  }
   const renderingRef = getClaimRenderingCareTeamMember(m.claim)?.provider?.reference;
   return (ref === renderingRef && copySourceRef(m.renderingProvider)) || ref;
 };
@@ -966,13 +976,24 @@ const setClaimResourceRef = (
   return true;
 };
 
+// The role no longer points at its working copy: drop it from the model, so a copy minted earlier in
+// this run is never created. A persisted copy is left orphaned, like a swapped-out rendering copy.
+const releaseCareTeamRoleCopy = (model: RulesEngineClaimModel, role: ClaimCareTeamRole): void => {
+  const copy = model.careTeamRoleProviders?.[role];
+  if (!copy) return;
+  if (copy.id) model.createdCopyIds?.delete(copy.id);
+  delete model.careTeamRoleProviders?.[role];
+};
+
 const setCareTeamRoleRef = (model: RulesEngineClaimModel, role: ClaimCareTeamRole, value: string | null): boolean => {
   if (!value) {
+    releaseCareTeamRoleCopy(model, role);
     setClaimCareTeamRoleProvider(model.claim, role, undefined);
     return true;
   }
   const original = model.referenceResources?.get(value);
   if (original?.resourceType !== 'Practitioner' || !original.id) return false;
+  releaseCareTeamRoleCopy(model, role);
   setClaimCareTeamRoleProvider(model.claim, role, {
     reference: `Practitioner/${original.id}`,
     display: resourceDisplayName(original),
@@ -981,12 +1002,13 @@ const setCareTeamRoleRef = (model: RulesEngineClaimModel, role: ClaimCareTeamRol
 };
 
 const setCareTeamRoleFromRendering = (model: RulesEngineClaimModel, role: ClaimCareTeamRole): boolean => {
-  const rendering = getClaimRenderingCareTeamMember(model.claim)?.provider;
-  if (!rendering?.reference || model.renderingProvider?.resourceType !== 'Practitioner') return false;
-  setClaimCareTeamRoleProvider(model.claim, role, {
-    reference: copySourceRef(model.renderingProvider) ?? rendering.reference,
-    display: rendering.display ?? resourceDisplayName(model.renderingProvider),
-  });
+  const rendering = model.renderingProvider;
+  if (!getClaimRenderingCareTeamMember(model.claim)?.provider?.reference) return false;
+  if (rendering?.resourceType !== 'Practitioner') return false;
+  const copy = prepareWorkingCopy<Practitioner>(rendering, copySourceId(rendering) ?? rendering.id);
+  const reference = registerCreatedCopy(model, model.careTeamRoleProviders?.[role], copy);
+  (model.careTeamRoleProviders ??= {})[role] = copy;
+  setClaimCareTeamRoleProvider(model.claim, role, { reference, display: resourceDisplayName(copy) });
   return true;
 };
 

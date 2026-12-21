@@ -7,6 +7,7 @@ import {
   Coverage,
   Organization,
   Patient,
+  Practitioner,
   Provenance,
   ProvenanceAgent,
   RelatedPerson,
@@ -14,6 +15,7 @@ import {
 } from 'fhir/r4b';
 import { ACCOUNT_TYPE_CODE_SYSTEM, CPT_CODE_SYSTEM, RAW_RESPONSE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
+import { CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { BillingInsuranceType } from 'utils/lib/types/data/billing/billing.schemas';
 import {
@@ -40,6 +42,7 @@ import {
   BILLING_WORKING_COPY_TAG,
   CHARGE_ITEM_DEFINITION_DEFAULT_SYSTEM,
   CHARGE_ITEM_DEFINITION_TYPE_SYSTEM,
+  getClaimCareTeamRoleMember,
   PROVIDER_ROLE_TAG,
   SOURCE_IDENTIFIER_SYSTEM,
 } from '../../../src/billing/shared';
@@ -47,6 +50,7 @@ import {
   ClaimChangedDuringRunError,
   complexValidation,
   ensureClaimHeld,
+  loadCareTeamRoleProviders,
   loadCustomInsuranceOrganizations,
   performEffect,
   persistModel,
@@ -1693,6 +1697,45 @@ describe('sub-rules-engine persistModel', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
+  it("creates a care team role's snapshot of the rendering provider with the claim update", async () => {
+    const { oystehr, transaction } = makeOystehrMock();
+    const model = makeModel();
+    model.renderingProvider = {
+      resourceType: 'Practitioner',
+      id: 'rendering-copy',
+      meta: { versionId: '1', tag: [workingCopyTag] },
+      name: [{ family: 'Smith' }],
+      extension: [{ url: SOURCE_IDENTIFIER_SYSTEM, valueReference: { reference: 'Practitioner/doc-src' } }],
+    };
+    model.claim.careTeam = [{ sequence: 1, provider: { reference: 'Practitioner/rendering-copy', display: 'Smith' } }];
+    const snapshot = snapshotModel(model);
+
+    expect(writeField(model, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+    const urn = `urn:uuid:${model.careTeamRoleProviders?.referring?.id}`;
+
+    const written = await persistModel(oystehr, model, snapshot, [AGENT]);
+
+    expect(written).toBe(2); // the role's snapshot + the claim
+    expect(transaction).toHaveBeenCalledTimes(1);
+    const requests = transaction.mock.calls[0][0].requests;
+    const post = requests.find(
+      (r: { method: string; url: string }) => r.method === 'POST' && r.url === '/Practitioner'
+    );
+    expect(post.fullUrl).toBe(urn);
+    expect(post.resource.id).toBeUndefined();
+    expect(post.resource.meta.tag).toContainEqual(workingCopyTag);
+    expect(post.resource.extension).toContainEqual({
+      url: SOURCE_IDENTIFIER_SYSTEM,
+      valueReference: { reference: 'Practitioner/doc-src' },
+    });
+    const claimPut = requests.find(
+      (r: { method: string; url: string }) => r.method === 'PUT' && r.url === 'Claim/claim-1'
+    );
+    expect(getClaimCareTeamRoleMember(claimPut.resource, 'referring')?.provider?.reference).toBe(urn);
+    // The rendering working copy itself is untouched.
+    expect(requests.some((r: { url: string }) => r.url.includes('rendering-copy'))).toBe(false);
+  });
+
   it('creates writer-minted working copies and updates the claim in a single transaction', async () => {
     const { oystehr, transaction } = makeOystehrMock();
     const model = makeModel();
@@ -1866,6 +1909,71 @@ describe('sub-rules-engine loadCustomInsuranceOrganizations', () => {
     await expect(
       loadCustomInsuranceOrganizations(oystehr, [setPayer('r1', '123456'), setPayer('r2', ACTIVE_ID, false)])
     ).resolves.toBeUndefined();
+    expect(batch).not.toHaveBeenCalled();
+  });
+});
+
+describe('sub-rules-engine loadCareTeamRoleProviders', () => {
+  const roleMember = (sequence: number, code: string, reference: string): NonNullable<Claim['careTeam']>[number] => ({
+    sequence,
+    provider: { reference },
+    role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code }] },
+  });
+  const practitioner = (id: string, workingCopy: boolean): Practitioner => ({
+    resourceType: 'Practitioner',
+    id,
+    meta: { tag: workingCopy ? [workingCopyTag] : [] },
+  });
+  // The shape getResourcesFromBatchInlineRequests parses: a batch-response of searchset bundles.
+  const batchResponse = (resources: Resource[]): Bundle => ({
+    resourceType: 'Bundle',
+    type: 'batch-response',
+    entry: [
+      {
+        response: { status: '200', outcome: { resourceType: 'OperationOutcome' as const, id: 'ok', issue: [] } },
+        resource: {
+          resourceType: 'Bundle',
+          type: 'searchset',
+          entry: resources.map((resource) => ({ resource })),
+        } as Bundle,
+      },
+    ],
+  });
+  const claimWith = (careTeam: NonNullable<Claim['careTeam']>): Claim =>
+    ({ resourceType: 'Claim', id: 'claim-1', careTeam }) as Claim;
+
+  it("loads the working copies role members point at, skipping provider-page practitioners and rendering's copy", async () => {
+    const batch = vi
+      .fn()
+      .mockResolvedValue(batchResponse([practitioner('referring-copy', true), practitioner('doc-picked', false)]));
+    const oystehr = { fhir: { batch } } as unknown as Oystehr;
+    const claim = claimWith([
+      { sequence: 1, provider: { reference: 'Practitioner/rendering-copy' } },
+      roleMember(3, 'DN', 'Practitioner/referring-copy'),
+      roleMember(4, 'DK', 'Practitioner/doc-picked'),
+      roleMember(5, 'DQ', 'Practitioner/rendering-copy'),
+    ]);
+
+    const providers = await loadCareTeamRoleProviders(oystehr, claim, 'rendering-copy');
+
+    expect(Object.keys(providers ?? {})).toEqual(['referring']);
+    expect(providers?.referring?.id).toBe('referring-copy');
+    expect(batch).toHaveBeenCalledTimes(1);
+    const url: string = batch.mock.calls[0][0].requests[0].url;
+    expect(url).toContain('referring-copy');
+    expect(url).toContain('doc-picked');
+    expect(url).not.toContain('rendering-copy');
+  });
+
+  it('skips the lookup when no role member points at a practitioner other than rendering', async () => {
+    const batch = vi.fn();
+    const oystehr = { fhir: { batch } } as unknown as Oystehr;
+    const claim = claimWith([
+      { sequence: 1, provider: { reference: 'Practitioner/rendering-copy' } },
+      roleMember(3, 'DN', 'Practitioner/rendering-copy'),
+    ]);
+
+    await expect(loadCareTeamRoleProviders(oystehr, claim, 'rendering-copy')).resolves.toBeUndefined();
     expect(batch).not.toHaveBeenCalled();
   });
 });
