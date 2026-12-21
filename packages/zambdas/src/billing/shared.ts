@@ -913,6 +913,16 @@ export function deriveClaimBillablePeriodFromEncounter(encounter: Encounter): Pe
   return start ? { start, end } : undefined;
 }
 
+export function getClaimRenderingProvider(claim: Pick<Claim, 'careTeam'>): Reference | undefined {
+  const rendering = claim.careTeam?.find(
+    (member) =>
+      member.role?.coding?.some(
+        (coding) => coding.system === CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE && coding.code === '82'
+      )
+  );
+  return (rendering ?? claim.careTeam?.[0])?.provider;
+}
+
 // Re-point careTeam sequence 1 (the rendering provider) at `provider`, preserving other members,
 // and point every service line at it. The one careTeam shape both the claim editor
 // (update-billing-claim) and the rules engine write.
@@ -1156,7 +1166,7 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     .sort((a, b) => (b.focal ? 1 : 0) - (a.focal ? 1 : 0))
     .map((entry) => entry.coverage?.reference)
     .filter((ref): ref is string => !!ref && ref.startsWith('Coverage/'));
-  const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const renderingRef = getClaimRenderingProvider(claim)?.reference;
 
   const queries = coverageRefs.map(
     (ref) => `/Coverage?_id=${ref.replace('Coverage/', '')}&_include=Coverage:subscriber`
@@ -1453,7 +1463,7 @@ export function setStripeAccountId(resource: Practitioner | Organization, stripe
   }
 }
 
-export function fhirName(resource?: Patient | Practitioner): string {
+export function fhirName(resource?: Pick<Patient | Practitioner | RelatedPerson, 'name'>): string {
   const name = resource?.name?.[0];
   if (!name) return '';
   if (name.family && name.given?.length) return convertFhirNameToDisplayName(name);

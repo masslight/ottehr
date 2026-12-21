@@ -102,6 +102,7 @@ import {
   fhirName,
   formatAddress,
   getClaimBillType,
+  getClaimRenderingProvider,
   getClaimService,
   getClaimSupportingInfo,
   getClaimType,
@@ -207,7 +208,7 @@ function projectClaim(claim: Claim): FieldProjection[] {
       value: formatClaimStatusValue(field, values[field.key]),
     });
   }
-  const rendering = claim.careTeam?.[0]?.provider;
+  const rendering = getClaimRenderingProvider(claim);
   const sortedInsurance = sortClaimInsurance(claim);
   out.push(
     { field: 'diagnoses', label: 'Diagnoses', value: joinDiagnoses(claim) },
