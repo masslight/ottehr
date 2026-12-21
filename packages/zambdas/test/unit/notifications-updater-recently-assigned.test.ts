@@ -108,18 +108,18 @@ describe('buildRecentlyAssignedTasksMap', () => {
 });
 
 describe('resolveTaskRecipients', () => {
-  const providers = [makePractitioner('provider-1'), makePractitioner('provider-2')];
+  const activeStaff = [makePractitioner('provider-1'), makePractitioner('front-desk-1')];
 
-  it('notifies all active providers for an unassigned waiting-room Task', () => {
-    expect(resolveTaskRecipients(waitingRoomTask(), undefined, providers)).toEqual(providers);
+  it('notifies all active staff for an unassigned waiting-room Task', () => {
+    expect(resolveTaskRecipients(waitingRoomTask(), undefined, activeStaff)).toEqual(activeStaff);
   });
 
   it('notifies only the owner when the Task is assigned', () => {
     const owner = makePractitioner('owner-1');
-    expect(resolveTaskRecipients(waitingRoomTask(), owner, providers)).toEqual([owner]);
+    expect(resolveTaskRecipients(waitingRoomTask(), owner, activeStaff)).toEqual([owner]);
   });
 
   it('notifies no one for an unassigned non-waiting-room Task', () => {
-    expect(resolveTaskRecipients(erxTask(), undefined, providers)).toEqual([]);
+    expect(resolveTaskRecipients(erxTask(), undefined, activeStaff)).toEqual([]);
   });
 });

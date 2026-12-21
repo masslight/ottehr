@@ -13,7 +13,7 @@ import { AllStates, stateCodeToFullName } from '../../common';
 import { ERA_CLAIM_STATUS_CODES, PERSON_GENDER_OPTIONS } from './billing.constants';
 import { BILLING_INSURANCE_TYPE_OPTIONS } from './billing.types';
 import { CLAIM_STATUS_FIELDS } from './claim-status';
-import { ERA_STATUS_LABELS } from './era';
+import { ERA_STATUS_DESCRIPTIONS } from './era';
 import {
   AddServiceLineInput,
   DATE_SOURCE_KIND,
@@ -302,7 +302,7 @@ const DIAGNOSIS_POINTER_MODE_OPTIONS: RuleFieldOption[] = [
 // Claim status codes
 const CLAIM_STATUS_CODE_OPTIONS: RuleFieldOption[] = ERA_CLAIM_STATUS_CODES.map((statusCode) => ({
   value: statusCode,
-  label: ERA_STATUS_LABELS[statusCode],
+  label: `${statusCode} - ${ERA_STATUS_DESCRIPTIONS[statusCode]}`,
 }));
 const CLAIM_STATUS_CODE_OPTIONS_DOC_NOTE = 'any valid ERA claim status code';
 

@@ -50,6 +50,7 @@ import { formatDate } from '../utils/format';
 import { Amount } from './Amount';
 import { DateInput } from './DateInput';
 import { DeleteDialog } from './DeleteDialog';
+import { toAmountInCents } from './PaymentAmountField';
 import { ReadOnlySection, thSx } from './ReadOnlySection';
 
 interface PayerOption {
@@ -75,6 +76,8 @@ const EMPTY_WRITE_OFF_FORM: WriteOffForm = {
   reason: '',
   note: '',
 };
+
+export const WRITE_OFF_EXCEEDS_BALANCE_MESSAGE = 'Write-off exceeds remaining claim balance';
 
 export function writeOffPartyForArStage(arStage: string | undefined): string {
   switch (arStage) {
@@ -132,6 +135,8 @@ export function WriteOffsSection({
   const { control, handleSubmit, reset, setValue, watch } = methods;
   const amount = watch('amount');
   const party = watch('party');
+  const remainingBalance = balance - (Number(amount) || 0);
+  const exceedsBalance = toAmountInCents(amount) > toAmountInCents(String(balance));
   const insurancePayerOptions = useMemo<PayerOption[]>(
     () =>
       [
@@ -356,7 +361,9 @@ export function WriteOffsSection({
                 />
                 <Amount
                   label="Remaining Claim Balance"
-                  value={balance - Number(amount)}
+                  value={remainingBalance}
+                  error={exceedsBalance}
+                  hint={exceedsBalance ? WRITE_OFF_EXCEEDS_BALANCE_MESSAGE : undefined}
                   sx={{ justifyContent: '', minWidth: '50%', minHeight: '' }}
                 />
               </Box>

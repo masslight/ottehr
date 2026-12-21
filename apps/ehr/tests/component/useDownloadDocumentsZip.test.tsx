@@ -84,13 +84,13 @@ type FileBehavior =
   | { kind: 'http-error'; status: number }
   | { kind: 'body-error'; error: unknown; gate?: Promise<void> }
   | { kind: 'hang' }
-  | { kind: 'presign-hang'; started: () => void }
-  | { kind: 'presign-body-hang'; started: () => void };
+  | { kind: 'presign-slow'; started: () => void; release: Promise<void> };
 
 let behaviors: Map<string, FileBehavior>;
+let presignRequests: Request[];
 let presignedFiles: string[];
-let presignSignals: Map<string, AbortSignal | undefined>;
 let requestSignals: AbortSignal[];
+let sentDownloads: string[];
 let activeRequests: number;
 let maxActiveRequests: number;
 let objectUrlBlobs: Blob[];
@@ -102,45 +102,39 @@ const waitForAbort = (signal: AbortSignal, file: string): Promise<never> =>
   new Promise((_resolve, reject) => {
     const abort = (): void => {
       events.push(`aborted:${file}`);
-      reject(new DOMException('This operation was aborted', 'AbortError'));
+      reject(aborted());
     };
     if (signal.aborted) abort();
     else signal.addEventListener('abort', abort);
   });
 
-const fetchStub = async (input: RequestInfo | URL, init?: RequestInit): Promise<unknown> => {
-  const file = fileOf(String(input));
-  const behavior = behaviors.get(file) ?? { kind: 'ok' };
+const aborted = (): DOMException => new DOMException('This operation was aborted', 'AbortError');
 
-  if (init?.method === 'POST') {
+const jsonResponse = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const fetchStub = async (input: RequestInfo | URL, init?: RequestInit): Promise<unknown> => {
+  // The presign goes through the SDK, which sends a Request; the hook fetches the file by its presigned URL.
+  if (input instanceof Request) {
+    const file = fileOf(input.url);
+    const behavior = behaviors.get(file) ?? { kind: 'ok' };
+    presignRequests.push(input);
     presignedFiles.push(file);
-    presignSignals.set(file, init.signal ?? undefined);
-    if (behavior.kind === 'presign-forbidden') return { ok: false, status: 403, json: async () => ({}) };
-    if (behavior.kind === 'presign-hang' || behavior.kind === 'presign-body-hang') {
-      const { started } = behavior;
-      if (!init.signal) {
-        started();
-        throw new Error(`presign request for ${file} was sent without an abort signal`);
-      }
-      const presignSignal = init.signal;
-      if (behavior.kind === 'presign-hang') {
-        started();
-        await waitForAbort(presignSignal, `presign:${file}`);
-      }
-      return {
-        ok: true,
-        status: 200,
-        json: () => {
-          started();
-          return waitForAbort(presignSignal, `presign-body:${file}`);
-        },
-      };
+    if (behavior.kind === 'presign-forbidden') return jsonResponse({ message: 'Forbidden', code: 403 }, 403);
+    if (behavior.kind === 'presign-slow') {
+      behavior.started();
+      await behavior.release;
     }
-    return { ok: true, status: 200, json: async () => ({ signedUrl: `https://s3.test/${file}` }) };
+    return jsonResponse({ signedUrl: `https://s3.test/${file}` });
   }
 
+  const file = fileOf(String(input));
+  const behavior = behaviors.get(file) ?? { kind: 'ok' };
   const signal = init?.signal as AbortSignal;
+  // As fetch does, refuse a request whose signal is already aborted, before anything is sent.
+  if (signal.aborted) throw aborted();
   requestSignals.push(signal);
+  sentDownloads.push(file);
   activeRequests += 1;
   maxActiveRequests = Math.max(maxActiveRequests, activeRequests);
   try {
@@ -224,9 +218,10 @@ describe('useDownloadDocumentsZip', () => {
     writerFactory.created = 0;
     writerFactory.failNextWith = undefined;
     behaviors = new Map();
-    presignSignals = new Map();
+    presignRequests = [];
     presignedFiles = [];
     requestSignals = [];
+    sentDownloads = [];
     activeRequests = 0;
     maxActiveRequests = 0;
     objectUrlBlobs = [];
@@ -268,10 +263,11 @@ describe('useDownloadDocumentsZip', () => {
       'visit-note.pdf': 'content of visit-note.pdf',
       'lab-result.pdf': 'content of lab-result.pdf',
     });
-    const presignCalls = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(presignCalls).toHaveLength(2);
-    for (const [, init] of presignCalls) {
-      expect(init?.headers).toEqual({ Authorization: `Bearer ${USER_TOKEN}` });
+    expect(presignRequests).toHaveLength(2);
+    for (const request of presignRequests) {
+      expect(request.method).toBe('POST');
+      expect(request.headers.get('authorization')).toBe(`Bearer ${USER_TOKEN}`);
+      expect(await request.json()).toEqual({ action: 'download' });
     }
   });
 
@@ -472,14 +468,16 @@ describe('useDownloadDocumentsZip', () => {
     expect(mockDownloadBlob).not.toHaveBeenCalled();
   });
 
-  it.each<[string, 'presign-hang' | 'presign-body-hang', string]>([
-    ['the presign request is pending', 'presign-hang', 'aborted:presign:slow.pdf'],
-    ['the presign response is being read', 'presign-body-hang', 'aborted:presign-body:slow.pdf'],
-  ])('aborts the presign and cleans up when a fatal error happens while %s', async (_label, kind, abortedPresign) => {
+  it('does not download a file whose link arrives after a fatal error has stopped the archive', async () => {
     const consoleError = vi.spyOn(console, 'error');
     const slowPresignStarted = createGate();
+    const releaseSlowPresign = createGate();
     const releaseBoom = createGate();
-    behaviors.set('slow.pdf', { kind, started: slowPresignStarted.open });
+    behaviors.set('slow.pdf', {
+      kind: 'presign-slow',
+      started: slowPresignStarted.open,
+      release: releaseSlowPresign.promise,
+    });
     behaviors.set('boom.pdf', {
       kind: 'body-error',
       error: new RangeError('Array buffer allocation failed'),
@@ -491,35 +489,42 @@ describe('useDownloadDocumentsZip', () => {
       await slowPresignStarted.promise;
     });
     releaseBoom.open();
+    await waitFor(() => expect(requestSignals[0]?.aborted).toBe(true));
+    releaseSlowPresign.open();
 
     expect(await settle(pending)).toEqual({ status: 'too-large' });
-    expect(presignSignals.get('slow.pdf')?.aborted).toBe(true);
-    expect(events).toEqual([abortedPresign, 'discard']);
+    expect(presignedFiles).toContain('slow.pdf');
+    expect(sentDownloads).toEqual(['boom.pdf']);
+    expect(events).toEqual(['discard']);
     expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('Failed to download'), expect.anything());
     expect(mockDownloadBlob).not.toHaveBeenCalled();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(hook.result.current.isDownloading).toBe(false);
   });
 
-  it.each<[string, 'presign-hang' | 'presign-body-hang', string]>([
-    ['the presign request is pending', 'presign-hang', 'aborted:presign:slow.pdf'],
-    ['the presign response is being read', 'presign-body-hang', 'aborted:presign-body:slow.pdf'],
-  ])('aborts the presign and cleans up when the explorer unmounts while %s', async (_label, kind, abortedPresign) => {
+  it('does not download a file whose link arrives after the explorer has unmounted', async () => {
     const consoleError = vi.spyOn(console, 'error');
     const slowPresignStarted = createGate();
-    behaviors.set('slow.pdf', { kind, started: slowPresignStarted.open });
+    const releaseSlowPresign = createGate();
+    behaviors.set('slow.pdf', {
+      kind: 'presign-slow',
+      started: slowPresignStarted.open,
+      release: releaseSlowPresign.promise,
+    });
     behaviors.set('other.pdf', { kind: 'hang' });
 
     const { hook, pending } = startDownload([makeDocument('other.pdf'), makeDocument('slow.pdf')]);
     await act(async () => {
       await slowPresignStarted.promise;
     });
+    await waitFor(() => expect(sentDownloads).toEqual(['other.pdf']));
     hook.unmount();
+    releaseSlowPresign.open();
 
     expect(await settle(pending)).toEqual({ status: 'cancelled' });
-    expect(presignSignals.get('slow.pdf')?.aborted).toBe(true);
-    expect(events).toContain(abortedPresign);
-    expect(events.at(-1)).toBe('discard');
+    expect(presignedFiles).toContain('slow.pdf');
+    expect(sentDownloads).toEqual(['other.pdf']);
+    expect(events).toEqual(['aborted:other.pdf', 'discard']);
     expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('Failed to download'), expect.anything());
     expect(mockDownloadBlob).not.toHaveBeenCalled();
     expect(URL.createObjectURL).not.toHaveBeenCalled();

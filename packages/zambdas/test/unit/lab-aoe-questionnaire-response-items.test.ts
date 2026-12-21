@@ -18,12 +18,19 @@ const questionnaire: Questionnaire = {
 const questionnaireResponse: QuestionnaireResponse = {
   resourceType: 'QuestionnaireResponse',
   status: 'in-progress',
-  questionnaire: 'https://fhir.example.com/Questionnaire/aoe',
+  questionnaire:
+    'https://labs-api.zapehr.com/v1/canonical-questionnaire/lab/lab-1/compendium/v1/item/57021-8/questionnaire',
 };
 
 describe('populateQuestionnaireResponseItems', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ json: async () => questionnaire }));
+    // The SDK reads a body as JSON only when the response says that is what it is.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(JSON.stringify(questionnaire), { headers: { 'content-type': 'application/json' } })
+      )
+    );
   });
 
   afterEach(() => {

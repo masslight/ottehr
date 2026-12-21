@@ -870,7 +870,46 @@ describe('enrichAndMapClaims', () => {
       includedResources: [],
     });
 
-    expect(paramNamed(coverageSearchParams(search), '_elements')?.value).toBe('id,subscriberId');
+    expect(paramNamed(coverageSearchParams(search), '_elements')?.value).toBe('id,subscriberId,subscriber,contained');
+  });
+
+  it("names the primary coverage's subscriber as the responsible party", async () => {
+    const resources = {
+      Coverage: [
+        { resourceType: 'Coverage', id: 'cov-self', subscriber: { reference: 'Patient/pt-1' } },
+        { resourceType: 'Coverage', id: 'cov-mom', subscriber: { reference: 'RelatedPerson/rp-1' } },
+        {
+          resourceType: 'Coverage',
+          id: 'cov-contained',
+          subscriber: { reference: '#sub' },
+          contained: [{ resourceType: 'RelatedPerson', id: 'sub', name: [{ given: ['Kim'], family: 'Lee' }] }],
+        },
+        { resourceType: 'Coverage', id: 'cov-unknown' },
+      ],
+      RelatedPerson: [{ resourceType: 'RelatedPerson', id: 'rp-1', name: [{ given: ['Maria'], family: 'Jones' }] }],
+    } as unknown as Record<string, Resource[]>;
+    const search = vi.fn(async ({ resourceType }: { resourceType: string }) => {
+      const found = resources[resourceType] ?? [];
+      return { total: found.length, entry: found.map((resource) => ({ resource })), unbundle: () => found };
+    });
+
+    const items = await enrichAndMapClaims({
+      oystehr: { fhir: { search } } as unknown as Oystehr,
+      claims: [
+        claimWithCoverage('self', 'cov-self'),
+        claimWithCoverage('mom', 'cov-mom'),
+        claimWithCoverage('contained', 'cov-contained'),
+        claimWithCoverage('unknown', 'cov-unknown'),
+        { ...claimWithCoverage('self-pay', ''), insurance: [] },
+      ],
+      includedResources: [
+        { resourceType: 'Patient', id: 'pt-1', name: [{ given: ['Alex'], family: 'Jones' }] } as Resource,
+      ],
+    });
+
+    expect(items.map((item) => item.responsibleParty)).toEqual(['Jones, Alex', 'Jones, Maria', 'Lee, Kim', '', '']);
+    // The patient came with the claims, so only the other subscriber is read.
+    expect(search.mock.calls.some(([arg]) => arg.resourceType === 'Patient')).toBe(false);
   });
 
   // Shrinking the page on an _id list read only returns the head of that list, so the request has

@@ -131,7 +131,8 @@ describe('delete-claim-attachment', () => {
     expect(remaining.map((documentReference) => documentReference.id)).toEqual([keptDocumentReferenceId]);
 
     const claim = await billing.fhir.get<Claim>({ resourceType: 'Claim', id: claimId });
-    expect(claim.supportingInfo).toEqual([supportingInfo(1, keptDocumentReferenceId)]);
+    // the kept attachment keeps its sequence: service lines reference supporting info by sequence
+    expect(claim.supportingInfo).toEqual([supportingInfo(2, keptDocumentReferenceId)]);
 
     const history = (
       await billing.fhir.search<Provenance>({

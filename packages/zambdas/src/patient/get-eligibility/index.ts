@@ -46,7 +46,6 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
   }
 
   console.group('createOystehrClient');
-  const apiUrl = getSecret(SecretsKeys.PROJECT_API, secrets);
   const oystehr = createOystehrClient(
     oystehrToken,
     getSecret(SecretsKeys.FHIR_API, secrets),
@@ -68,10 +67,7 @@ export const index = wrapHandler('get-eligibility', async (input: ZambdaInput): 
 
   if (complexInput.type === 'prevalidation') {
     console.log('prevalidation path...');
-    const result = await prevalidationHandler(
-      { ...complexInput, apiUrl, accessToken: oystehrToken, secrets: secrets },
-      oystehr
-    );
+    const result = await prevalidationHandler({ ...complexInput, secrets: secrets }, oystehr);
     console.log('prevalidation primary', JSON.stringify(result.primary));
     console.log('prevalidation secondary', JSON.stringify(result.secondary));
     primary = result.primary;

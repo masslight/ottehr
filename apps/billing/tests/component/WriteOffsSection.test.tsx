@@ -73,6 +73,24 @@ describe('WriteOffsSection', () => {
     );
   });
 
+  it('warns when the write-off exceeds the remaining claim balance', () => {
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Write-off' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox', { name: /Amount/ }), { target: { value: '130' } });
+
+    expect(dialog.getByRole('img', { name: 'Write-off exceeds remaining claim balance' })).toBeInTheDocument();
+  });
+
+  it('does not warn when the write-off equals the remaining claim balance', () => {
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Write-off' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fireEvent.change(dialog.getByRole('textbox', { name: /Amount/ }), { target: { value: '100' } });
+
+    expect(dialog.queryByRole('img', { name: 'Write-off exceeds remaining claim balance' })).not.toBeInTheDocument();
+  });
+
   it('offers only insurance payers for an Insurance write-off', () => {
     renderSection();
     fireEvent.click(screen.getByRole('button', { name: 'Add Write-off' }));

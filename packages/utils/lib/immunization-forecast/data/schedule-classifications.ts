@@ -4,8 +4,7 @@ export type VaccineScheduleTab = 'children' | 'adults' | 'seasonal';
 
 export interface VaccineScheduleClassification {
   who?: string;
-  /** Omitted until clinically reviewed; never fall back to Routine. */
-  level?: VaccineScheduleLevel;
+  level: VaccineScheduleLevel;
   basis: string;
 }
 
@@ -19,7 +18,11 @@ const MENB_SHARED =
 const RSV_ADULT_GUIDANCE =
   'AIRA data: "For adults 60-74 years without any high-risk condition, vaccination is within the FDA-approved ' +
   'indication (60 years and older) but below the AAFP\'s risk-based threshold; shared decision-making is appropriate".';
-const NO_AIRA_WORDING = 'Awaiting clinical review: the AIRA data has no Routine, shared-decision or risk wording';
+const ADULT_NOTES = 'Clinical decision of 2026-12-14, from the CDC adult schedule notes';
+const CHILD_NOTES = 'Clinical decision of 2026-12-14, from the CDC child and adolescent schedule notes';
+const COVID_CHILD_SHARED =
+  `${CHILD_NOTES}: shared clinical decision-making from 6 months to 17 years, when not moderately or severely ` +
+  'immunocompromised.';
 
 export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string, VaccineScheduleClassification[]>> = {
   children: {
@@ -45,39 +48,35 @@ export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string,
     hepb: [
       { who: '19–59 years', level: 'Routine', basis: CDSI_STANDARD },
       {
-        who: '60 years and older, meeting risk-based recommendations',
+        who: '60 years and older',
         level: 'Risk-based',
         basis:
           'CDC data: "Anyone age 60 years or older who does not meet risk-based recommendations may still receive ' +
-          'Hepatitis B vaccination."',
-      },
-      {
-        who: '60 years and older, not meeting risk-based recommendations',
-        basis: 'Awaiting clinical review: the CDC data says these patients "may still receive" the vaccine.',
+          `Hepatitis B vaccination." ${ADULT_NOTES}: any adult 60 or older who asks for it should receive the series.`,
       },
     ],
     dtap: routine,
     ipv: [
       {
+        level: 'Routine',
         basis:
-          'Awaiting clinical review: the forecast only continues a polio series already started, while the CDC data ' +
-          'says "Adults (aged > 18 years) who are known or suspected to be unvaccinated or incompletely vaccinated ' +
-          'against polio should complete a primary vaccination series with IPV."',
+          'CDC data: "Adults (aged > 18 years) who are known or suspected to be unvaccinated or incompletely vaccinated ' +
+          'against polio should complete a primary vaccination series with IPV." Clinical decision of 2026-12-14.',
       },
     ],
     mmr: routine,
     var: routine,
     hepa: [
       {
-        basis:
-          'Awaiting clinical review: the forecast only continues a Hep A series started before 19, and the CDC data ' +
-          'has no adult wording.',
+        level: 'Risk-based',
+        basis: `${ADULT_NOTES}: for adults at increased risk, and anyone not fully vaccinated who asks for it.`,
       },
     ],
     hpv: [
       {
         who: '19–26 years',
-        basis: 'Awaiting clinical review: catch-up (clinical decision of 2026-12-03), which is none of the three tags.',
+        level: 'Routine',
+        basis: `${ADULT_NOTES}: everyone through age 26 completes the 2- or 3-dose series.`,
       },
       {
         who: '27–45 years',
@@ -90,9 +89,10 @@ export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string,
     menacwy: [
       {
         who: '19–21 years',
+        level: 'Risk-based',
         basis:
-          'Awaiting clinical review: the CDC data calls it catch-up: "Persons aged 19-21 years who have not received ' +
-          'a dose after their 16th birthday can receive a single MenACWY dose as part of catch-up vaccination."',
+          `${ADULT_NOTES}, which recommend MenACWY for adults only in special situations, such as first-year ` +
+          'college students in residential housing and military recruits.',
       },
     ],
     menb: [{ who: '19–23 years', level: 'Shared decision', basis: MENB_SHARED }],
@@ -101,12 +101,17 @@ export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string,
     'rsv-adult': [
       { who: '60–74 years, without a high-risk condition', level: 'Shared decision', basis: RSV_ADULT_GUIDANCE },
       { who: '60–74 years, with a high-risk condition', level: 'Risk-based', basis: RSV_ADULT_GUIDANCE },
-      { who: '75 years and older', basis: `${NO_AIRA_WORDING}; 75 years is the data's recommended age.` },
+      { who: '75 years and older', level: 'Routine', basis: `${ADULT_NOTES}: everyone aged 75 years or older.` },
     ],
   },
   seasonal: {
-    'Influenza standard series': [{ basis: `${NO_AIRA_WORDING} for influenza.` }],
-    'COVID-19 start at 6mo-23mo series': [{ basis: `${NO_AIRA_WORDING}; the series has no guidance.` }],
+    'Influenza standard series': [
+      {
+        level: 'Routine',
+        basis: 'Clinical decision of 2026-12-14, from the CDC child and adult schedule notes: a dose every season.',
+      },
+    ],
+    'COVID-19 start at 6mo-23mo series': [{ level: 'Shared decision', basis: COVID_CHILD_SHARED }],
     'COVID-19 start at 2 years+ series': [
       {
         who: '2–18 years, in the AAP risk groups',
@@ -115,14 +120,19 @@ export const SCHEDULE_CLASSIFICATIONS: Record<VaccineScheduleTab, Record<string,
           'AIRA data: "The AAP recommends a single dose of age-appropriate 2026-2027 COVID-19 vaccine for persons 2 ' +
           'through 18 years and in the following risk groups".',
       },
+      { who: '2–17 years, not at increased risk', level: 'Shared decision', basis: COVID_CHILD_SHARED },
       {
-        who: '2–18 years, not at increased risk',
-        basis:
-          'Awaiting clinical review: the AIRA data says they "should be offered a single dose" when a parent or ' +
-          'guardian desires their protection.',
+        who: '18 years, not at increased risk',
+        level: 'Routine',
+        basis: `${CHILD_NOTES}: routine at 18, when not moderately or severely immunocompromised.`,
       },
-      { who: '19 years and older', basis: `${NO_AIRA_WORDING} for adults.` },
+      { who: '19 years and older', level: 'Routine', basis: `${ADULT_NOTES}: for every adult.` },
     ],
-    'RSV 1-dose series': [{ basis: `${NO_AIRA_WORDING} for the infant antibody.` }],
+    'RSV 1-dose series': [
+      {
+        level: 'Routine',
+        basis: `${CHILD_NOTES}: for infants born October to March in most of the continental United States.`,
+      },
+    ],
   },
 };

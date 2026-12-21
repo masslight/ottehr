@@ -15,7 +15,6 @@ import {
   Organization,
   Patient,
   Practitioner,
-  Questionnaire,
   QuestionnaireResponse,
   QuestionnaireResponseItem,
   QuestionnaireResponseItemAnswer,
@@ -99,6 +98,7 @@ import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { getTimezone } from 'utils/lib/utils/scheduleUtils';
 import { parseLabOrderStatusWithSpecificTask } from '../external/get-lab-orders/helpers';
 import { getInHouseLabTestUrlAndVersionForADFromServiceRequest } from './in-house-labs';
+import { getOrderableItemQuestionnaire } from './orderable-item-questionnaire';
 
 export type LabOrderResources = {
   serviceRequest: ServiceRequest;
@@ -1263,13 +1263,7 @@ export const populateQuestionnaireResponseItems = async (
 
   console.log(questionnaireUrl);
 
-  const questionnaireRequest = await fetch(questionnaireUrl, {
-    headers: {
-      Authorization: `Bearer ${m2mToken}`,
-    },
-  });
-
-  const questionnaire: Questionnaire = await questionnaireRequest.json();
+  const questionnaire = await getOrderableItemQuestionnaire(questionnaireUrl, m2mToken);
 
   if (!questionnaire.item) {
     throw new Error('questionnaire item is not found');
