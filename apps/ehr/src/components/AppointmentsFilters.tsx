@@ -49,6 +49,14 @@ const getVisitTypeToLabel = (): Partial<typeof ALL_VISIT_TYPE_LABELS> => {
   );
 };
 
+const keepOfferedVisitTypes = (
+  visitTypes: unknown,
+  visitTypeToLabel: Partial<typeof ALL_VISIT_TYPE_LABELS>
+): string[] =>
+  Array.isArray(visitTypes)
+    ? visitTypes.filter((type): type is string => typeof type === 'string' && type in visitTypeToLabel)
+    : [];
+
 export const LOCAL_STORAGE_FILTERS_KEY = 'appointments.filters';
 // Persisted filters carry this marker. So we can add new filter options and silently select them for users
 const PERSISTED_FILTERS_VERSION = 1;
@@ -145,7 +153,7 @@ export default function AppointmentsFilters(): ReactElement {
           .get('location')
           ?.split(',')
           .map((id) => ({ id })) ?? [],
-      visitType: searchParams.get('visitType')?.split(',') ?? [],
+      visitType: keepOfferedVisitTypes(searchParams.get('visitType')?.split(',') ?? [], visitTypeToLabel),
       serviceCategory: searchParams.get('serviceCategory')?.split(',') ?? [],
       ...dateRange,
       provider:
@@ -155,7 +163,7 @@ export default function AppointmentsFilters(): ReactElement {
           .map((id) => ({ id })) ?? [],
     };
     methods.reset({ ...defaultFilterValues, ...values });
-  }, [hasTrackingBoardFilterParams, searchParams, methods]);
+  }, [hasTrackingBoardFilterParams, searchParams, methods, visitTypeToLabel]);
 
   useEffect(() => {
     const callback = methods.subscribe({
@@ -233,7 +241,10 @@ export default function AppointmentsFilters(): ReactElement {
         ...defaultFilterValues,
         ...parsed,
         ...persistedDateRange,
-        visitType: isLegacy ? defaultValues.visitType : parsed.visitType ?? defaultValues.visitType,
+        visitType:
+          isLegacy || !parsed.visitType
+            ? defaultValues.visitType
+            : keepOfferedVisitTypes(parsed.visitType, visitTypeToLabel),
       });
     } catch {
       // Corrupt/legacy localStorage: drop it and fall back to defaults instead of crashing.

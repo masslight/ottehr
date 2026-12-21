@@ -25,6 +25,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { VisitType } from 'config-types/config/booking';
 import { Patient } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { enqueueSnackbar } from 'notistack';
@@ -40,6 +41,7 @@ import { getVisitTypeLabelForTypeAndServiceMode } from 'src/shared/utils/formatL
 import { visitTypeToInPersonLabel, visitTypeToTelemedLabel } from 'src/types/types';
 import styled from 'styled-components';
 import { getAnnotationFollowupStatusLabel, getFollowUpProgressNotePathSegment } from 'utils/lib/fhir/encounter';
+import { BOOKING_CONFIG } from 'utils/lib/ottehr-config/booking';
 import { AppointmentType, visitStatusArray } from 'utils/lib/types/api/appointment.types';
 import { DeleteFreeFormEncounterInput } from 'utils/lib/types/api/free-form-encounter.types';
 import {
@@ -157,6 +159,8 @@ type SortDirection = 'asc' | 'desc';
 export const FREE_FORM_RECONCILE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
 
 const FREE_FORM_TYPE = 'free-form';
+
+const isEhrBookingOption = (id: VisitType): boolean => BOOKING_CONFIG.ehrBookingOptions.some((opt) => opt.id === id);
 
 interface FreeFormDraft {
   draftId: string;
@@ -625,11 +629,21 @@ export const PatientEncountersGrid: FC<PatientEncountersGridProps> = (props) => 
           }}
         >
           <MenuItem value="all">All</MenuItem>
-          <MenuItem value={'walk-in|in-person'}>{visitTypeToInPersonLabel['walk-in']}</MenuItem>
-          <MenuItem value={'post-telemed|in-person'}>{visitTypeToInPersonLabel['post-telemed']}</MenuItem>
-          <MenuItem value={'pre-booked|in-person'}>{visitTypeToInPersonLabel['pre-booked']}</MenuItem>
-          <MenuItem value={'pre-booked|virtual'}>{visitTypeToTelemedLabel['pre-booked']}</MenuItem>
-          <MenuItem value={'walk-in|virtual'}>{visitTypeToTelemedLabel['walk-in']}</MenuItem>
+          {isEhrBookingOption(VisitType.InPersonWalkIn) && (
+            <MenuItem value={'walk-in|in-person'}>{visitTypeToInPersonLabel['walk-in']}</MenuItem>
+          )}
+          {isEhrBookingOption(VisitType.InPersonPostTelemed) && (
+            <MenuItem value={'post-telemed|in-person'}>{visitTypeToInPersonLabel['post-telemed']}</MenuItem>
+          )}
+          {isEhrBookingOption(VisitType.InPersonPreBook) && (
+            <MenuItem value={'pre-booked|in-person'}>{visitTypeToInPersonLabel['pre-booked']}</MenuItem>
+          )}
+          {isEhrBookingOption(VisitType.VirtualScheduled) && (
+            <MenuItem value={'pre-booked|virtual'}>{visitTypeToTelemedLabel['pre-booked']}</MenuItem>
+          )}
+          {isEhrBookingOption(VisitType.VirtualOnDemand) && (
+            <MenuItem value={'walk-in|virtual'}>{visitTypeToTelemedLabel['walk-in']}</MenuItem>
+          )}
           <MenuItem value={FREE_FORM_TYPE}>Free Form</MenuItem>
         </TextField>
 

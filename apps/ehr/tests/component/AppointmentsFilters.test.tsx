@@ -11,9 +11,14 @@ vi.mock('../../src/components/input/LocationSelectInput', () => ({
 vi.mock('../../src/components/input/EmployeeSelectInput', () => ({
   EmployeeSelectInput: () => <div data-testid="employee-input" />,
 }));
-vi.mock('../../src/components/input/SelectInput', () => ({
-  SelectInput: () => <div data-testid="select-input" />,
-}));
+vi.mock('../../src/components/input/SelectInput', async () => {
+  const { useWatch } = await import('react-hook-form');
+  const SelectInput = ({ name }: { name: string }): ReactNode => {
+    const value = useWatch({ name });
+    return <div data-testid={`select-input-${name}`}>{JSON.stringify(value)}</div>;
+  };
+  return { SelectInput };
+});
 vi.mock('../../src/components/input/DateRangeInput', () => ({
   DateRangeInput: () => <div data-testid="date-input" />,
 }));
@@ -126,6 +131,27 @@ describe('AppointmentsFilters persistence', () => {
       expect(params.get('dateTo')).not.toBe('2020-01-01');
       expect(params.get('dateFrom')).toBeTruthy();
       expect(params.get('dateTo')).toBeTruthy();
+    });
+  });
+
+  it('drops persisted visit types the project does not offer', async () => {
+    localStorage.setItem(
+      LOCAL_STORAGE_FILTERS_KEY,
+      JSON.stringify({ visitType: ['in-person-walk-in', 'not-an-offered-type'], version: 1 })
+    );
+
+    renderFilters('/visits?tab=in-office');
+
+    await waitFor(() => {
+      expect(new URLSearchParams(getSearch()).get('visitType')).toBe('in-person-walk-in');
+    });
+  });
+
+  it('drops visit types from the URL that the project does not offer', async () => {
+    renderFilters('/visits?visitType=in-person-walk-in,not-an-offered-type&tab=in-office');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('select-input-visitType').textContent).toBe(JSON.stringify(['in-person-walk-in']));
     });
   });
 
