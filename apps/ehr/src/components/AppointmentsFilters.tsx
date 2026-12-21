@@ -54,7 +54,7 @@ const keepOfferedVisitTypes = (
   visitTypeToLabel: Partial<typeof ALL_VISIT_TYPE_LABELS>
 ): string[] =>
   Array.isArray(visitTypes)
-    ? visitTypes.filter((type): type is string => typeof type === 'string' && type in visitTypeToLabel)
+    ? visitTypes.filter((type): type is string => typeof type === 'string' && Object.hasOwn(visitTypeToLabel, type))
     : [];
 
 export const LOCAL_STORAGE_FILTERS_KEY = 'appointments.filters';

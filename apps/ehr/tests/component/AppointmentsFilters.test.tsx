@@ -155,6 +155,14 @@ describe('AppointmentsFilters persistence', () => {
     });
   });
 
+  it('drops inherited object keys passed as visit types', async () => {
+    renderFilters('/visits?visitType=in-person-walk-in,toString,constructor,__proto__&tab=in-office');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('select-input-visitType').textContent).toBe(JSON.stringify(['in-person-walk-in']));
+    });
+  });
+
   it('does not overwrite filters already present in the URL', async () => {
     localStorage.setItem(LOCAL_STORAGE_FILTERS_KEY, JSON.stringify({ location: [{ id: 'FROM-STORAGE' }] }));
 
