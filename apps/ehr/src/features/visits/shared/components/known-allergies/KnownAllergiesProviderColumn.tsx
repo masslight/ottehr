@@ -13,10 +13,6 @@ import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AllergyQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import { DeleteIconButton } from '../../../../../components/DeleteIconButton';
-import {
-  MEDICATION_MENU_PAPER_SX,
-  MedicationMenu,
-} from '../../../in-person/components/medication-administration/medication-editable-card/OrderSentences';
 import { PopoverBlank, Sentence } from '../../../in-person/components/procedures/narrative/InlineBlanks';
 import { useChartData } from '../../hooks/useChartData';
 import { useChartDataArrayValue } from '../../hooks/useChartDataArrayValue';
@@ -30,6 +26,7 @@ import {
 } from '../../stores/appointment/appointment.store';
 import { medicationStatusMapper } from '../plan-tab/ERxContainer';
 import { ProviderSideListSkeleton } from '../ProviderSideListSkeleton';
+import { QuickPickMenuItem, QuickPickSearchMenu, quickPickSearchMenuPaperSx } from '../QuickPickSearchMenu';
 
 export const KnownAllergiesProviderColumn: FC = () => {
   const { chartData, isLoading: isChartDataLoading } = useChartData();
@@ -296,7 +293,6 @@ const StatusChip: FC<{ current: boolean; disabled: boolean; onToggle: () => void
 };
 
 const OTHER_ALLERGY = 'Other';
-const ADD_TYPED = 'add-typed';
 const QUICK_PICK_LIMIT = 10;
 const SEARCH_MIN_LENGTH = 3;
 
@@ -397,12 +393,21 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   const searchReady = query.trim().length >= SEARCH_MIN_LENGTH;
   const searchSettled = searchReady && query === debouncedSearchTerm && !isSearching;
   const typedAllergen = query.trim();
-  const searchItems = searchSettled
-    ? [
-        ...allergiesSearchResults.map((result, index) => ({ value: String(index), label: result.name })),
-        { value: ADD_TYPED, label: `Add “${typedAllergen}”` },
-      ]
-    : [];
+  const searchItems = (close: () => void): QuickPickMenuItem[] =>
+    searchSettled
+      ? [
+          ...allergiesSearchResults.map((result, index) => ({
+            key: String(index),
+            label: result.name,
+            onSelect: () => pickAllergen(result, close),
+          })),
+          {
+            key: 'add-typed',
+            label: `Add “${typedAllergen}”`,
+            onSelect: () => pickAllergen({ name: `${OTHER_ALLERGY} (${typedAllergen})` }, close),
+          },
+        ]
+      : [];
   const searchMessage = !searchReady
     ? typedAllergen
       ? `Type ${SEARCH_MIN_LENGTH} or more letters to search`
@@ -432,7 +437,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
               label="agent/substance"
               title="Agent/Substance"
               hideTitle
-              paperSx={MEDICATION_MENU_PAPER_SX}
+              paperSx={quickPickSearchMenuPaperSx()}
               value={picked?.name}
               invalid={missingAllergen && !picked}
               readOnly={false}
@@ -444,15 +449,13 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
               }}
             >
               {(close) => (
-                <MedicationMenu
+                <QuickPickSearchMenu
                   label="Agent/Substance"
-                  medicationsHeading="Agents/Substances"
-                  quickPicksHeading="Quick picks"
-                  quickPicksFirst
+                  itemsHeading="Agents/Substances"
+                  noItemsText="Nothing found"
                   quickPickLimit={QUICK_PICK_LIMIT}
-                  medications={searchItems}
-                  medicationsLoading={false}
-                  medicationsMessage={searchMessage}
+                  items={searchItems(close)}
+                  itemsMessage={searchMessage}
                   onQueryChange={(value) => {
                     setQuery(value);
                     debouncedHandleInputChange(value);
@@ -463,13 +466,6 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
                     onSelect: () => pickAllergen({ name: quickPick.name, id: quickPick.allergyId?.toString() }, close),
                   }))}
                   quickPicksLoading={allergyQuickPicksLoading}
-                  onMedication={(value) => {
-                    const result =
-                      value === ADD_TYPED
-                        ? { name: `${OTHER_ALLERGY} (${typedAllergen})` }
-                        : allergiesSearchResults[Number(value)];
-                    if (result) pickAllergen(result, close);
-                  }}
                 />
               )}
             </PopoverBlank>

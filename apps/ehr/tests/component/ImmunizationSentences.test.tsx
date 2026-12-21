@@ -275,13 +275,23 @@ describe('ImmunizationSentences - the order', () => {
     }
   });
 
+  it('shows the quick picks column left of the vaccines', async () => {
+    renderSentences(form());
+
+    await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
+
+    const [left, right] = screen.getAllByRole('listbox');
+    expect(left).toHaveAccessibleName('Quick picks');
+    expect(right).toHaveAccessibleName('Vaccines');
+  });
+
   it('says so while the quick picks load', async () => {
     renderSentences(form(), { quickPicks: [], quickPicksLoading: true });
 
     await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
 
     expect(screen.getByText('Loading quick picks…')).toBeInTheDocument();
-    expect(screen.queryByText('No quick picks yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('No quick picks set up')).not.toBeInTheDocument();
   });
 
   it('offers the vaccine list alone where no quick pick can be applied', async () => {

@@ -224,6 +224,18 @@ describe('KnownAllergiesProviderColumn', () => {
       expect(screen.getByText('Type to search medications, foods and other substances')).toBeInTheDocument();
     });
 
+    it('shows the quick picks column left of the agents/substances', async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [{ id: 'qp1', name: 'Latex' }];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+
+      const [left, right] = screen.getAllByRole('listbox');
+      expect(left).toHaveAccessibleName('Quick picks');
+      expect(right).toHaveAccessibleName('Agents/Substances');
+    });
+
     it('picking a quick pick fills the blank without saving; Add saves it', async () => {
       const user = userEvent.setup();
       mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];

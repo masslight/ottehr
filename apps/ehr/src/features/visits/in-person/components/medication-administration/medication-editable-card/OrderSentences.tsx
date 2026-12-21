@@ -2,8 +2,8 @@ import { Close } from '@mui/icons-material';
 import MedicationIcon from '@mui/icons-material/Medication';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
-import { Box, Button, FormHelperText, IconButton, TextField, Tooltip, Typography, useTheme } from '@mui/material';
-import { FC, Fragment, KeyboardEvent, MouseEvent, ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Box, Button, FormHelperText, IconButton, Tooltip } from '@mui/material';
+import { FC, Fragment, useId, useMemo } from 'react';
 import {
   addCptCode,
   CptCodeEntry,
@@ -14,235 +14,15 @@ import {
 import { IN_HOUSE_CONTAINED_MEDICATION_ID } from 'utils/lib/types/api/medication-administration.constants';
 import { ExtendedMedicationDataForResponse, MedicationData } from 'utils/lib/types/api/medication-administration.types';
 import { dataTestIds } from '../../../../../../constants/data-test-ids';
+import {
+  QuickPickMenuItem,
+  QuickPickSearchMenu,
+  quickPickSearchMenuPaperSx,
+} from '../../../../shared/components/QuickPickSearchMenu';
 import { OrderFieldsSelectsOptions } from '../../../hooks/useGetFieldOptions';
 import { BlankOption, PopoverBlank, SelectBlank, Sentence, TextBlank } from '../../procedures/narrative/InlineBlanks';
-import { Option } from '../medicationTypes';
 import { MedicationFieldType } from './fieldsConfig';
 import { OTHER_SEPARATOR, POPULAR_SEPARATOR } from './MedicationCardField';
-
-export interface QuickPickMenuItem {
-  key: string;
-  label: string;
-  onSelect: () => void;
-}
-
-type MedicationMenuPick = { kind: 'medication'; option: Option } | { kind: 'quickPick'; quickPick: QuickPickMenuItem };
-
-const MENU_HEADING_SX = { display: 'block', px: 2, pt: 1, pb: 0.5, fontWeight: 700, color: 'text.secondary' };
-const MENU_LIST_SX = { listStyle: 'none', m: 0, p: 0 };
-
-const MenuHeading: FC<{ id: string; children: ReactNode }> = ({ id, children }) => (
-  <Typography id={id} variant="caption" sx={MENU_HEADING_SX}>
-    {children}
-  </Typography>
-);
-
-const MenuMessage: FC<{ children: ReactNode }> = ({ children }) => (
-  <Typography variant="body2" color="text.secondary" sx={{ px: 2, py: 1 }}>
-    {children}
-  </Typography>
-);
-
-export const MedicationMenu: FC<{
-  medications: Option[];
-  medicationsLoading: boolean;
-  quickPicks: QuickPickMenuItem[];
-  quickPicksLoading: boolean;
-  onMedication: (medicationId: string) => void;
-  label?: string;
-  medicationsHeading?: string;
-  quickPicksHeading?: string;
-  quickPicksFirst?: boolean;
-  quickPickLimit?: number;
-  onQueryChange?: (query: string) => void;
-  medicationsMessage?: ReactNode;
-}> = ({
-  medications,
-  medicationsLoading,
-  quickPicks,
-  quickPicksLoading,
-  onMedication,
-  label = 'Medication',
-  medicationsHeading = 'Medications',
-  quickPicksHeading = 'Quick Picks',
-  quickPicksFirst,
-  quickPickLimit,
-  onQueryChange,
-  medicationsMessage,
-}) => {
-  const id = useId();
-  const theme = useTheme();
-  const [query, setQuery] = useState('');
-  const typed = query.trim().toLowerCase();
-  const matches = (text: string): boolean => !typed || text.toLowerCase().includes(typed);
-  const medicationPicks: MedicationMenuPick[] = medications
-    .filter((option) => onQueryChange || matches(option.label))
-    .map((option) => ({ kind: 'medication', option }));
-  const quickPickMatches: MedicationMenuPick[] = quickPicks
-    .filter((quickPick) => matches(quickPick.label))
-    .map((quickPick) => ({ kind: 'quickPick', quickPick }));
-  const quickPicksCut = !typed && quickPickLimit !== undefined && quickPickMatches.length > quickPickLimit;
-  const quickPickPicks = quickPicksCut ? quickPickMatches.slice(0, quickPickLimit) : quickPickMatches;
-  const columns = quickPicksFirst ? [quickPickPicks, medicationPicks] : [medicationPicks, quickPickPicks];
-  const [active, setActive] = useState<{ column: number; row: number }>();
-  const highlighted = active && columns[active.column][active.row] ? active : undefined;
-  const optionId = (column: number, row: number): string => `${id}-option-${column}-${row}`;
-  const activeId = highlighted && optionId(highlighted.column, highlighted.row);
-  // Scroll only on keyboard moves: scrolling on hover shifted rows under the pointer, hovering the next one.
-  const keyboardMoved = useRef(false);
-  useEffect(() => {
-    const row = activeId ? document.getElementById(activeId) : null;
-    const column = row?.closest<HTMLElement>('[data-menu-column]');
-    if (!row || !column || !keyboardMoved.current) return;
-    keyboardMoved.current = false;
-    const bottom = row.offsetTop + row.offsetHeight;
-    if (row.offsetTop < column.scrollTop) column.scrollTop = row.offsetTop;
-    else if (bottom > column.scrollTop + column.clientHeight) column.scrollTop = bottom - column.clientHeight;
-  }, [activeId]);
-
-  const choose = (pick: MedicationMenuPick): void => {
-    if (pick.kind === 'medication') onMedication(pick.option.value);
-    else pick.quickPick.onSelect();
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    const move = (column: number, row: number): void => {
-      event.preventDefault();
-      keyboardMoved.current = true;
-      setActive({ column, row });
-    };
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      const column = highlighted?.column ?? (columns[0].length || !columns[1].length ? 0 : 1);
-      const count = columns[column].length;
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      if (count) move(column, highlighted ? (highlighted.row + step + count) % count : step > 0 ? 0 : count - 1);
-    } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && highlighted) {
-      const column = event.key === 'ArrowLeft' ? 0 : 1;
-      const count = columns[column].length;
-      if (column !== highlighted.column && count) move(column, Math.min(highlighted.row, count - 1));
-    } else if (event.key === 'Enter' && highlighted) {
-      event.preventDefault();
-      choose(columns[highlighted.column][highlighted.row]);
-    }
-  };
-
-  const option = (pick: MedicationMenuPick, column: number, row: number): ReactNode => {
-    const isActive = highlighted?.column === column && highlighted.row === row;
-    return (
-      <Box
-        component="li"
-        key={optionId(column, row)}
-        id={optionId(column, row)}
-        role="option"
-        aria-selected={isActive}
-        onMouseDown={(event: MouseEvent) => event.preventDefault()}
-        onMouseMove={() => {
-          keyboardMoved.current = false;
-          if (!isActive) setActive({ column, row });
-        }}
-        onClick={() => choose(pick)}
-        sx={{ px: 2, py: 0.75, cursor: 'pointer', bgcolor: isActive ? 'action.hover' : undefined }}
-      >
-        {pick.kind === 'medication' ? (
-          pick.option.label
-        ) : (
-          <Box component="span" sx={{ fontStyle: 'italic' }}>
-            {pick.quickPick.label}
-          </Box>
-        )}
-      </Box>
-    );
-  };
-
-  // A fixed height, not a maximum: one following the rows resized the popup as typing emptied and refilled
-  // the columns.
-  const columnSx = {
-    position: 'relative',
-    flex: 1,
-    minWidth: 0,
-    height: 180,
-    [theme.breakpoints.up('sm')]: { height: 300 },
-    overflowY: 'auto',
-  };
-  const secondColumnSx = { ...columnSx, borderLeft: { sm: 1 }, borderTop: { xs: 1, sm: 0 }, borderColor: 'divider' };
-  const medicationsColumn = quickPicksFirst ? 1 : 0;
-  const medicationsList = (
-    <Box data-menu-column sx={quickPicksFirst ? secondColumnSx : columnSx} key="medications">
-      <MenuHeading id={`${id}-medications-heading`}>{medicationsHeading}</MenuHeading>
-      {medicationsMessage && <MenuMessage>{medicationsMessage}</MenuMessage>}
-      <Box
-        component="ul"
-        id={`${id}-medications`}
-        role="listbox"
-        aria-labelledby={`${id}-medications-heading`}
-        sx={MENU_LIST_SX}
-      >
-        {medicationPicks.map((pick, row) => option(pick, medicationsColumn, row))}
-      </Box>
-      {medicationsMessage === undefined &&
-        (medicationsLoading ? (
-          <MenuMessage>Loading medications…</MenuMessage>
-        ) : (
-          medicationPicks.length === 0 && <MenuMessage>No medications match</MenuMessage>
-        ))}
-    </Box>
-  );
-  const quickPicksList = (
-    <Box data-menu-column sx={quickPicksFirst ? columnSx : secondColumnSx} key="quick-picks">
-      <MenuHeading id={`${id}-quick-picks-heading`}>{quickPicksHeading}</MenuHeading>
-      <Box
-        component="ul"
-        id={`${id}-quick-picks`}
-        role="listbox"
-        aria-labelledby={`${id}-quick-picks-heading`}
-        sx={MENU_LIST_SX}
-      >
-        {quickPickPicks.map((pick, row) => option(pick, 1 - medicationsColumn, row))}
-      </Box>
-      {quickPickPicks.length === 0 &&
-        (quickPicksLoading ? (
-          <MenuMessage>Loading…</MenuMessage>
-        ) : (
-          <MenuMessage>{quickPicks.length ? 'No quick picks match' : 'No quick picks set up'}</MenuMessage>
-        ))}
-      {quickPicksCut && <MenuMessage>Type to search more</MenuMessage>}
-    </Box>
-  );
-  return (
-    <Box sx={{ pt: 0.5 }}>
-      <TextField
-        size="small"
-        fullWidth
-        label={label}
-        placeholder="Select a quick pick or type to search"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setActive(undefined);
-          onQueryChange?.(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        inputProps={{
-          role: 'combobox',
-          autoComplete: 'off',
-          'aria-autocomplete': 'list',
-          'aria-expanded': true,
-          'aria-controls': `${id}-medications ${id}-quick-picks`,
-          'aria-activedescendant': activeId,
-        }}
-      />
-      <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, mt: 1 }}>
-        {quickPicksFirst ? [quickPicksList, medicationsList] : [medicationsList, quickPicksList]}
-      </Box>
-    </Box>
-  );
-};
-
-export const MEDICATION_MENU_PAPER_SX = {
-  width: 'min(680px, calc(100vw - 32px))',
-  maxWidth: 'min(680px, calc(100vw - 32px))',
-  maxHeight: 'min(440px, calc(100dvh - 32px))',
-};
 
 type ScalarField = Exclude<MedicationFieldType, 'location' | 'effectiveDateTime' | 'expDate' | 'lotNumber' | 'dose'>;
 
@@ -315,16 +95,27 @@ export const OrderSentences: FC<OrderSentencesProps> = ({
           label="medication"
           title="Medication"
           hideTitle
-          paperSx={MEDICATION_MENU_PAPER_SX}
+          paperSx={quickPickSearchMenuPaperSx()}
           value={medicationLabel}
           need={isRequired('medicationId')}
           readOnly={readOnly}
           dataTestId={testId('medicationId')}
         >
           {(close) => (
-            <MedicationMenu
-              medications={selectsOptions.medicationId.options}
-              medicationsLoading={selectsOptions.medicationId.status !== 'loaded'}
+            <QuickPickSearchMenu
+              label="Medication"
+              itemsHeading="Medications"
+              items={selectsOptions.medicationId.options.map((option) => ({
+                key: option.value,
+                label: option.label,
+                onSelect: () => {
+                  change('medicationId', option.value);
+                  close();
+                },
+              }))}
+              itemsLoading={selectsOptions.medicationId.status !== 'loaded'}
+              itemsLoadingText="Loading medications…"
+              noItemsText="No medications match"
               quickPicks={quickPicks.map((quickPick) => ({
                 ...quickPick,
                 onSelect: () => {
@@ -333,10 +124,6 @@ export const OrderSentences: FC<OrderSentencesProps> = ({
                 },
               }))}
               quickPicksLoading={quickPicksLoading}
-              onMedication={(value) => {
-                change('medicationId', value);
-                close();
-              }}
             />
           )}
         </PopoverBlank>

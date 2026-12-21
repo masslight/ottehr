@@ -88,7 +88,7 @@ describe('shared quick pick loading propagation', () => {
     render(<KnownAllergiesProviderColumn />);
 
     await userEvent.click(screen.getByTestId(dataTestIds.allergies.knownAllergiesInput));
-    expect(await screen.findByText('Loading…')).toBeInTheDocument();
+    expect(await screen.findByText('Loading quick picks…')).toBeInTheDocument();
   });
 
   it('passes the loading state to current medication quick picks', () => {
