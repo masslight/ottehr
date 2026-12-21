@@ -388,6 +388,7 @@ interface PatientAccountComponentProps {
   appointmentId?: string;
   /** Visit-page-only: the visit's date (yyyy-MM-dd), the date of service eligibility is checked for by default. */
   visitDate?: string;
+  timezone?: string;
   /**
    * Visit-page-only: renders a coverage's compact card thumbnail inside its insurance block
    * (threaded down to InsuranceContainer). Called with the 0-based card ordinal (0 = primary,
@@ -419,6 +420,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
   appointmentContext,
   appointmentId,
   visitDate,
+  timezone,
   renderInsuranceCardThumbnail,
   photoIdCardSlot,
   confirmSave,
@@ -636,6 +638,7 @@ export const PatientAccountComponent: FC<PatientAccountComponentProps> = ({
       encounterId={appointmentContext?.encounterId}
       appointmentId={appointmentId}
       visitDate={visitDate}
+      timezone={timezone}
       renderInsuranceCardThumbnail={renderInsuranceCardThumbnail}
     />
   );

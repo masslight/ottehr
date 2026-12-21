@@ -1,3 +1,4 @@
+import { otherColors } from '@ehrTheme/colors';
 import { Close, ExpandMore, SaveOutlined } from '@mui/icons-material';
 import {
   Autocomplete,
@@ -30,10 +31,12 @@ import { BASE_ROUTE_OPTIONS, VACCINE_SITE_OPTIONS } from 'src/shared/utils/optio
 import { BASE_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { ImmunizationQuickPickData } from 'utils/lib/types/api/quick-picks.types';
 import {
+  ImmunizationOrder,
   InputImmunizationOrderAdministrationDetails,
   InputImmunizationOrderDetails,
 } from 'utils/lib/types/data/immunization/types';
 import { ImmunizationDiagnosisOption, useImmunizationDiagnosisOptions } from '../hooks/useImmunizationDiagnosisOptions';
+import { useTypedNdcLookup } from '../hooks/useTypedNdcLookup';
 import {
   administrationSummary,
   DateBlank,
@@ -42,7 +45,6 @@ import {
   manufacturerBlank,
   pickDate,
   pickLot,
-  pickManufacturer,
   typeLot,
 } from './immunizationForm';
 import { ImmunizationMenu, immunizationMenuPaperSx } from './ImmunizationMenu';
@@ -180,6 +182,7 @@ interface ImmunizationSentencesProps {
   needAdministration?: boolean;
   collapseAdministration?: boolean;
   locationId?: string;
+  savedOrder?: ImmunizationOrder;
   children?: ReactNode;
 }
 
@@ -196,6 +199,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
   needAdministration,
   collapseAdministration,
   locationId,
+  savedOrder,
   children,
 }) => {
   const { details, administrationDetails } = values;
@@ -228,8 +232,15 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
     ? [...LOCATION_BLANK_OPTIONS, { value: SAVED_LOCATION, label: savedLocation.name }]
     : LOCATION_BLANK_OPTIONS;
   const manufacturer = manufacturerBlank(values);
+  const { ndcMismatch, typeNdc, pickVaccine, pickManufacturerByHand } = useTypedNdcLookup(
+    values,
+    onChange,
+    readOnly,
+    savedOrder
+  );
   const cptCodes = administrationDetails.cptCodes ?? [];
   const [administrationOpen, setAdministrationOpen] = useState(false);
+  if (ndcMismatch && !administrationOpen) setAdministrationOpen(true);
   const administrationShown = !collapseAdministration || administrationOpen;
   const summary = administrationShown ? [] : administrationSummary(values);
   const saveButton = onSaveQuickPick && !readOnly && details.medication?.id && (
@@ -265,7 +276,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
                   close();
                 }}
                 onVaccine={(medication) => {
-                  update({ medication });
+                  pickVaccine(medication);
                   close();
                 }}
               />
@@ -417,7 +428,7 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
         {collapseAdministration ? (
           <ButtonBase
             aria-expanded={administrationShown}
-            onClick={() => setAdministrationOpen(!administrationShown)}
+            onClick={() => setAdministrationOpen(Boolean(ndcMismatch) || !administrationShown)}
             sx={{ font: 'inherit', color: 'inherit', textTransform: 'inherit', gap: '2px', borderRadius: 0.5 }}
             data-testid={dataTestIds.orderVaccinePage.administrationToggle}
           >
@@ -491,13 +502,23 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
             <TextBlank
               label="NDC code"
               value={administrationDetails.ndc}
-              onChange={(ndc) => updateAdministration({ ndc })}
+              onChange={typeNdc}
               readOnly={readOnly}
               need={needAdministration}
               dataTestId={dataTestIds.vaccineDetailsPage.ndcCode}
             />
             .
           </Sentence>
+          {ndcMismatch && (
+            <Typography
+              variant="body2"
+              role="status"
+              sx={{ color: otherColors.warningText }}
+              data-testid={dataTestIds.vaccineDetailsPage.ndcMismatch}
+            >
+              {ndcMismatch}
+            </Typography>
+          )}
           <Sentence>
             Manufacturer{' '}
             <SelectBlank
@@ -505,11 +526,12 @@ export const ImmunizationSentences: FC<ImmunizationSentencesProps> = ({
               title="Manufacturer"
               options={manufacturer.options}
               value={manufacturer.value}
-              onChange={(mvx) => onChange(pickManufacturer(values, mvx))}
+              onChange={pickManufacturerByHand}
               readOnly={readOnly}
               need={needAdministration}
               clearable
               verbatim
+              reportRepick
               dataTestId={dataTestIds.orderVaccinePage.manufacturer}
             />
             {/* "Merck and Co., Inc." already ends the sentence. */}

@@ -8,6 +8,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { makeMedicationInventoryExtension } from 'utils/lib/fhir/medication-inventory';
 import {
   GetMedicationInventoryResponse,
+  LookupNdcResponse,
   MEDICATION_COUNTED_AS_LABELS,
   MEDICATION_COUNTED_AS_OPTIONS,
   VACCINE_DEFAULT_INVENTORY,
@@ -479,6 +480,43 @@ describe('UpdateMedicationPage', () => {
         ],
       });
       expect(submitted.medispanIDForInteractions).toBe('67890');
+    });
+  });
+
+  describe('Receive Shipment dialog', () => {
+    beforeEach(() => {
+      vi.mocked(getInHouseMedications).mockResolvedValue([trackedMedication]);
+      vi.mocked(useGetAllLocations).mockReturnValue(locationsQuery('success', [mainStreet]));
+    });
+
+    it('is removed when closed, and opens again without the NDC or the lookup still in flight', async () => {
+      let answerLookup: (result: LookupNdcResponse) => void = () => undefined;
+      vi.mocked(lookupNdc).mockReturnValueOnce(new Promise((resolve) => (answerLookup = resolve)));
+      const user = userEvent.setup();
+      render(<UpdateMedicationPage />, { wrapper: createWrapper() });
+      const receiveShipment = await screen.findByTestId(
+        dataTestIds.updateMedicationPage.receiveShipmentButton,
+        {},
+        { timeout: 10_000 }
+      );
+
+      await user.click(receiveShipment);
+      await user.type(screen.getByTestId(dataTestIds.receiveShipmentDialog.ndcField), '0409-1966-25');
+      await waitFor(() => expect(lookupNdc).toHaveBeenCalledTimes(1));
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.queryByTestId(dataTestIds.receiveShipmentDialog.dialog)).not.toBeInTheDocument();
+      await user.click(receiveShipment);
+      await act(async () =>
+        answerLookup({
+          status: 'mismatch',
+          product: { packageNdc: '0409-1966-25', name: 'Morphine', manufacturer: 'Hospira, Inc.', rxcuis: [] },
+        })
+      );
+      expect(screen.getByTestId(dataTestIds.receiveShipmentDialog.ndcField)).toHaveValue('');
+      expect(screen.getByLabelText('Manufacturer')).toHaveValue('');
+      expect(screen.queryByText(/Morphine/)).not.toBeInTheDocument();
+      expect(lookupNdc).toHaveBeenCalledTimes(1);
     });
   });
 

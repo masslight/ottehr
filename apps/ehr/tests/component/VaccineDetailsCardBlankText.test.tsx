@@ -90,7 +90,15 @@ vi.mock('src/features/immunization/components/OrderStatusChip', () => ({ OrderSt
 // sentence (the emergency contact) renders inside.
 vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
   ImmunizationSectionLabel: ({ children }: { children: React.ReactNode }) => <h3>{children}</h3>,
-  ImmunizationSentences: ({ values, errors, onQuickPick, needAdministration, locationId, children }: any) => (
+  ImmunizationSentences: ({
+    values,
+    errors,
+    onQuickPick,
+    needAdministration,
+    locationId,
+    savedOrder,
+    children,
+  }: any) => (
     <div
       data-testid="immunization-sentences"
       data-location-id={locationId}
@@ -105,6 +113,8 @@ vi.mock('src/features/immunization/components/ImmunizationSentences', () => ({
         .map((cptCode: { code: string }) => cptCode.code)
         .join(',')}
       data-need-administration={String(Boolean(needAdministration))}
+      data-saved-order-vaccine={savedOrder?.details.medication.id ?? ''}
+      data-saved-order-cvx={savedOrder?.administrationDetails?.cvx ?? ''}
     >
       {errors.length > 0 && <p data-testid="sentences-errors">{errors.join('. ')}</p>}
       <button
@@ -374,6 +384,13 @@ describe('VaccineDetailsCard - an order placed before the vaccine list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Administered' }));
 
     expect(await screen.findByTestId('administration-confirmation-dialog')).toBeInTheDocument();
+  });
+
+  it('gives the sentences the order, whose recorded CVX code a typed NDC is compared with', () => {
+    renderCard('L1', { ...COMPLETE_ADMINISTRATION, cvx: '140' }, legacyDetails);
+
+    expect(sentences()).toHaveAttribute('data-saved-order-vaccine', LEGACY_VACCINE.id);
+    expect(sentences()).toHaveAttribute('data-saved-order-cvx', '140');
   });
 
   it('can be marked not administered without a CVX code', async () => {

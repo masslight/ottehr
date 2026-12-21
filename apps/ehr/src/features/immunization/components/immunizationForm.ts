@@ -23,6 +23,8 @@ export interface ImmunizationFormValues {
   /** What a date or time blank shows while it is still being typed; the saved value stays as it was. */
   unfinishedDates?: Partial<Record<DateBlank, DateTime>>;
   lotDetailsFor?: string;
+  typedNdc?: { ndc: string };
+  manufacturerSource?: 'ndc' | 'hand';
 }
 
 export const EMPTY_ADMINISTRATION_DETAILS: InputImmunizationOrderAdministrationDetails = {

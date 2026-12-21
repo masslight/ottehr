@@ -106,6 +106,11 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     };
   };
   const [entered, setEntered] = useState<ImmunizationFormValues>(initialForm);
+  const [ndcLookupOrderId, setNdcLookupOrderId] = useState(orderId);
+  if (ndcLookupOrderId !== orderId) {
+    setNdcLookupOrderId(orderId);
+    setEntered(({ typedNdc: _typedNdc, manufacturerSource: _manufacturerSource, ...rest }) => rest);
+  }
   // The default provider is not the user's change, so it starts no draft.
   const values = useMemo<ImmunizationFormValues>(
     () =>
@@ -146,6 +151,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
     const order = ordersResponse?.orders?.find((order) => order.id === orderId);
     if (order) setEntered(immunizationFormFromOrder(order));
   }, [ordersResponse, orderId]);
+  const savedOrder = orderId ? ordersResponse?.orders?.find((order) => order.id === orderId) : undefined;
 
   const {
     mergedQuickPicks,
@@ -281,6 +287,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
               readOnly={isReadOnly}
               collapseAdministration
               locationId={getEncounterLocationId(selectedEncounter)}
+              savedOrder={savedOrder}
             />
             <WarningBlock
               title="Safety Alert"

@@ -200,6 +200,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
             readOnly={isReadOnly}
             needAdministration
             locationId={getEncounterLocationId(encounter)}
+            savedOrder={order}
           >
             <Sentence>
               Emergency contact:{' '}

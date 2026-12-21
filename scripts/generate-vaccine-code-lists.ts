@@ -2,7 +2,14 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as prettier from 'prettier';
-import { parseCdcCvx, parseCdcMvx } from 'utils/lib/types/data/immunization/vaccine-codes';
+import {
+  CvxVaccine,
+  MvxManufacturer,
+  NdcVaccineProduct,
+  parseCdcCvx,
+  parseCdcMvx,
+  parseCdcNdc,
+} from 'utils/lib/types/data/immunization/vaccine-codes';
 
 const SOURCE_DIR = path.resolve(__dirname, 'data/cdc-vaccines');
 const TARGET_DIR = path.resolve(__dirname, '../packages/utils/lib/types/data/immunization');
@@ -11,45 +18,91 @@ const CDC_DOWNLOADS = 'https://www2a.cdc.gov/vaccines/iis/iisstandards/downloads
 
 type Manifest = Record<string, { url: string; retrievedAt: string; bytes: number; sha256: string }>;
 
-const SOURCES = [
-  { file: 'cvx.txt', parse: parseCdcCvx },
-  { file: 'mvx.txt', parse: parseCdcMvx },
-];
+const SOURCES = {
+  cvx: { file: 'cvx.txt', url: `${CDC_DOWNLOADS}/cvx.txt` },
+  mvx: { file: 'mvx.txt', url: `${CDC_DOWNLOADS}/mvx.txt` },
+  ndc: { file: 'ndc.txt', url: `${CDC_DOWNLOADS}/NDC/get_all_ndc_display.txt` },
+};
 
-const TABLES = [
+type Source = keyof typeof SOURCES;
+
+interface Tables {
+  cvx: CvxVaccine[];
+  mvx: MvxManufacturer[];
+  ndc: NdcVaccineProduct[];
+}
+
+const TABLES: { target: string; title: string; exportName: string; type: string; source: Source }[] = [
   {
     target: 'cvx-vaccines.generated.ts',
     title: 'Vaccines that can be ordered: active US CVX codes, in name order.',
     exportName: 'CVX_VACCINES',
     type: 'CvxVaccine',
-    rows: (): unknown[] => parseCdcCvx(readSource('cvx.txt')),
+    source: 'cvx',
   },
   {
     target: 'mvx-manufacturers.generated.ts',
     title: 'Active vaccine manufacturers (MVX codes), in code order.',
     exportName: 'MVX_MANUFACTURERS',
     type: 'MvxManufacturer',
-    rows: (): unknown[] => parseCdcMvx(readSource('mvx.txt')),
+    source: 'mvx',
+  },
+  {
+    target: 'ndc-vaccines.generated.ts',
+    title:
+      'Vaccine packages by NDC (CDC NDC crosswalk) of the vaccines that can be ordered, still sold or sold since 2024-01-01, in sale then use NDC order.',
+    exportName: 'NDC_VACCINE_PRODUCTS',
+    type: 'NdcVaccineProduct',
+    source: 'ndc',
   },
 ];
 
-function readSource(file: string): string {
-  return fs.readFileSync(path.join(SOURCE_DIR, file), 'utf-8');
+const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+function parseSources(text: (source: Source) => string): Tables {
+  const parse = <T>(source: Source, parser: (text: string) => T): T => {
+    try {
+      return parser(text(source));
+    } catch (error) {
+      throw new Error(`Failed to parse ${SOURCES[source].file}: ${errorMessage(error)}`, { cause: error });
+    }
+  };
+  const cvx = parse('cvx', parseCdcCvx);
+  return {
+    cvx,
+    mvx: parse('mvx', parseCdcMvx),
+    ndc: parse('ndc', (text) => parseCdcNdc(text, new Set(cvx.map((vaccine) => vaccine.cvx)))),
+  };
+}
+
+const sourceNames = Object.keys(SOURCES) as Source[];
+
+function readSources(): Tables {
+  const texts = Object.fromEntries(
+    sourceNames.map((source) => [source, fs.readFileSync(path.join(SOURCE_DIR, SOURCES[source].file), 'utf-8')])
+  ) as Record<Source, string>;
+  return parseSources((source) => texts[source]);
 }
 
 async function download(): Promise<void> {
-  const downloads = [];
-  for (const { file, parse } of SOURCES) {
-    const url = `${CDC_DOWNLOADS}/${file}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
-    const body = Buffer.from(await response.arrayBuffer());
-    const rows = parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-    downloads.push({ file, url, body, rows: rows.length });
+  const bodies = {} as Record<Source, Buffer>;
+  for (const source of sourceNames) {
+    const { url } = SOURCES[source];
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      bodies[source] = Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      throw new Error(`Failed to download ${url}: ${errorMessage(error)}`, { cause: error });
+    }
   }
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const tables = parseSources((source) => utf8.decode(bodies[source]));
 
   const manifest: Manifest = fs.existsSync(MANIFEST) ? JSON.parse(fs.readFileSync(MANIFEST, 'utf-8')) : {};
-  for (const { file, url, body, rows } of downloads) {
+  for (const source of sourceNames) {
+    const { file, url } = SOURCES[source];
+    const body = bodies[source];
     const sha256 = createHash('sha256').update(body).digest('hex');
     fs.writeFileSync(path.join(SOURCE_DIR, file), body);
     if (manifest[file]?.sha256 === sha256) {
@@ -57,14 +110,15 @@ async function download(): Promise<void> {
       continue;
     }
     manifest[file] = { url, retrievedAt: new Date().toISOString().slice(0, 10), bytes: body.length, sha256 };
-    console.log(`${file}: downloaded ${body.length} bytes, ${rows} rows kept`);
+    console.log(`${file}: downloaded ${body.length} bytes, ${tables[source].length} rows kept`);
   }
   fs.writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 async function generate(): Promise<void> {
+  const tables = readSources();
   for (const table of TABLES) {
-    const rows = table.rows();
+    const rows = tables[table.source];
     const source = [
       `// ${table.title}`,
       '// Generated by `npm run codes:vaccines` from scripts/data/cdc-vaccines/ — do not edit by hand.',

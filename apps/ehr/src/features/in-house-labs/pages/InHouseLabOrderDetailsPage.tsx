@@ -18,6 +18,10 @@ import { InHouseLabResults } from '../components/details/InHouseLabResults';
 import { InHouseLabsBreadcrumbs } from '../components/InHouseLabsBreadcrumbs';
 import { InHouseLabOrderPrefill } from './InHouseLabOrderCreatePage';
 
+const RECOGNIZED_STATUSES: string[] = ['ORDERED', 'COLLECTED', 'FINAL'];
+const UNRECOGNIZED_STATUS_RETRIES = 4;
+const UNRECOGNIZED_STATUS_RETRY_DELAY_MS = 1000;
+
 interface InHouseLabTestDetailsPageProps {
   serviceRequestId?: string;
   onBack?: () => void;
@@ -52,9 +56,17 @@ export const InHouseLabTestDetailsPage: React.FC<InHouseLabTestDetailsPageProps>
         if (!oystehrZambda) {
           return;
         }
-        const testData = await getInHouseOrders(oystehrZambda, {
-          searchBy: { field: 'serviceRequestId', value: serviceRequestID },
-        });
+        const fetchOrders = (): Promise<InHouseOrderDetailPageItemDTO[]> =>
+          getInHouseOrders(oystehrZambda, {
+            searchBy: { field: 'serviceRequestId', value: serviceRequestID },
+          });
+        const hasRecognizedStatus = (orders: InHouseOrderDetailPageItemDTO[]): boolean =>
+          RECOGNIZED_STATUSES.includes(orders.find((data) => data.serviceRequestId === serviceRequestID)?.status ?? '');
+        let testData = await fetchOrders();
+        for (let retry = 0; retry < UNRECOGNIZED_STATUS_RETRIES && !hasRecognizedStatus(testData); retry++) {
+          await new Promise((resolve) => setTimeout(resolve, UNRECOGNIZED_STATUS_RETRY_DELAY_MS));
+          testData = await fetchOrders();
+        }
         setAllTestDetails(testData);
         const specificTestDetail = testData.find((data) => data.serviceRequestId === serviceRequestID) || null;
         setTestDetails(specificTestDetail);
