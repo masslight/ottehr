@@ -29,7 +29,12 @@ import useEvolveUser from 'src/hooks/useEvolveUser';
 import { sortQuickPicks, useMergedDmeQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
 import { PROVIDERS_FILTER } from 'src/shared/utils/employeeFilters';
-import { CreateDmeOrderDraft, useDmeOrderStore, useMarkDraftNavigatedAway } from 'src/state/draft-data.store';
+import {
+  CreateDmeOrderDraft,
+  useDmeOrderStore,
+  useMarkDraftNavigatedAway,
+  withoutDraftState,
+} from 'src/state/draft-data.store';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { isPhoneNumberValid } from 'utils/lib/helpers/helpers';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
@@ -182,9 +187,6 @@ const orderToFormValues = (order: DmeOrderDTO): DmeOrderFormValues => ({
   },
 });
 
-const draftFormValues = ({ hasNavigatedAway: _, ...values }: CreateDmeOrderDraft): Partial<DmeOrderFormValues> =>
-  values;
-
 const primaryFirst = (diagnoses: DiagnosisDTO[]): RadiologyDiagnosis[] =>
   [...diagnoses].sort((a, b) => Number(!!b.isPrimary) - Number(!!a.isPrimary)).map(toCodeDisplay);
 
@@ -271,7 +273,7 @@ export const DmeOrderForm: React.FC<DmeOrderFormProps> = ({ order, onFinished, o
   const methods = useForm<DmeOrderFormValues>({
     defaultValues: order
       ? orderToFormValues(order)
-      : { ...emptyFormValues(), ...draftFormValues(useDmeOrderStore.getState().getDraft(draftEncounterId)) },
+      : { ...emptyFormValues(), ...withoutDraftState(useDmeOrderStore.getState().getDraft(draftEncounterId)) },
   });
   const { control, watch, setValue, getValues, getFieldState, handleSubmit, formState, reset } = methods;
   const external = watch('external');

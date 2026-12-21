@@ -105,6 +105,7 @@ vi.mock('src/state/draft-data.store', () => ({
   useProcedureStore: draftStore,
   useVitalsDraftStore: draftStore,
   useDmeOrderStore: draftStore,
+  useReferralDraftStore: draftStore,
 }));
 
 import { useProgressNoteSigning } from '../../src/features/visits/shared/hooks/useProgressNoteSigning';
@@ -141,6 +142,7 @@ describe('useProgressNoteSigning', () => {
     draftEncounterIds.add('encounter-1');
     rerender();
     expect(result.current.readinessMessages).toContain('Complete or clear the in-progress DME order to sign');
+    expect(result.current.readinessMessages).toContain('Complete or clear the in-progress referral to sign');
 
     draftEncounterIds.delete('encounter-1');
     rerender();

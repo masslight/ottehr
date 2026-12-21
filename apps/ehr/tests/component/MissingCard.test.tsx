@@ -18,7 +18,7 @@ import {
   resetPendingObservationFields,
 } from '../../src/features/visits/shared/stores/appointment/pending-observation-fields.store';
 import { useRosObservationsInitializationStore } from '../../src/features/visits/shared/stores/appointment/ros-observations.store';
-import { useDmeOrderStore } from '../../src/state/draft-data.store';
+import { useDmeOrderStore, useReferralDraftStore } from '../../src/state/draft-data.store';
 import { emptyVisitNote } from './helpers/emptyVisitNote';
 
 vi.mock('../../src/features/visits/shared/hooks/useVisitNote', () => ({
@@ -112,6 +112,7 @@ describe('MissingCard', () => {
     useExamObservationsInitializationStore.setState({ hasInitialData: true });
     resetPendingObservationFields();
     useDmeOrderStore.setState({ draftsByEncounterId: {} });
+    useReferralDraftStore.setState({ draftsByEncounterId: {} });
     window.history.pushState({}, '', '/');
 
     mockUseAppointmentData.mockReturnValue({
@@ -184,6 +185,17 @@ describe('MissingCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft DME Order' }));
 
     expect(navigate).toHaveBeenCalledWith('/in-person/appointment-123/dme/create');
+  });
+
+  it("links an in-progress referral to the visit's Plan tab", () => {
+    const navigate = vi.fn();
+    mockUseNavigate.mockReturnValue(navigate);
+    useReferralDraftStore.setState({ draftsByEncounterId: { 'encounter-123': { reason: 'Knee pain' } } });
+
+    renderComponent();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft Referral' }));
+
+    expect(navigate).toHaveBeenCalledWith('/in-person/appointment-123/plan');
   });
 
   it('shows the card for a draft order on an otherwise complete note', () => {

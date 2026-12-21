@@ -1163,6 +1163,7 @@ export const dataTestIds = {
     documentsPicker: 'referral-documents-picker',
     documentsPickerAddButton: 'referral-documents-picker-add-button',
     notes: 'referral-notes',
+    clearFormButton: 'referral-clear-form-button',
     previewButton: 'referral-preview-button',
     saveButton: 'referral-save-button',
     sendFaxButton: 'referral-send-fax-button',

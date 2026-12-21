@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { LoadingScreen } from 'src/components/LoadingScreen';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { visitPlanPath } from 'src/features/referrals/referralPaths';
 import {
   getAssessmentUrl,
   getChiefComplaintUrl,
@@ -33,6 +34,7 @@ import {
   useInHouseMedicationOrderStore,
   useNursingOrderStore,
   useProcedureStore,
+  useReferralDraftStore,
   useVitalsDraftStore,
 } from 'src/state/draft-data.store';
 import { safelyCaptureException } from 'utils/lib/frontend/sentry';
@@ -80,6 +82,7 @@ export const MissingCard: FC = () => {
   const { hasDraft: hasMedDraft } = useInHouseMedicationOrderStore();
   const { hasDraft: hasVitalsDraft } = useVitalsDraftStore();
   const { hasDraft: hasDmeDraft } = useDmeOrderStore();
+  const { hasDraft: hasReferralDraft } = useReferralDraftStore();
 
   const { data: note, isLoading: isChartDataLoading, isFetching, isFetched: isChartFieldsFetched } = useVisitNote();
 
@@ -203,6 +206,7 @@ export const MissingCard: FC = () => {
       hasMedDraft,
       hasVitalsDraft,
       hasDmeDraft,
+      hasReferralDraft,
     ].some((hasDraft) => hasDraft(draftEncounterId));
 
   if (
@@ -236,7 +240,8 @@ export const MissingCard: FC = () => {
     | 'immunization'
     | 'in-house-med'
     | 'vitals'
-    | 'dme';
+    | 'dme'
+    | 'referral';
   const navigateTo = (target: NavigationKey): void => {
     const inPersonRoutes: Record<NavigationKey, string> = {
       'patient-info': getChiefComplaintUrl(appointmentIdFromUrl || ''),
@@ -252,6 +257,7 @@ export const MissingCard: FC = () => {
       'in-house-med': getNewMedicationOrderUrl(appointmentIdFromUrl ?? ''),
       vitals: getVitalsUrl(appointmentIdFromUrl ?? ''),
       dme: withEncounterIdParam(getDmeOrderCreateUrl(appointmentIdFromUrl ?? ''), searchParams.get('encounterId')),
+      referral: visitPlanPath(appointmentIdFromUrl ?? ''),
     };
 
     requestAnimationFrame(() => {
@@ -463,6 +469,16 @@ export const MissingCard: FC = () => {
               {hasDmeDraft(encounter.id) && (
                 <Link component="button" sx={{ cursor: 'pointer' }} color="error" onClick={() => navigateTo('dme')}>
                   Draft DME Order
+                </Link>
+              )}
+              {hasReferralDraft(encounter.id) && (
+                <Link
+                  component="button"
+                  sx={{ cursor: 'pointer' }}
+                  color="error"
+                  onClick={() => navigateTo('referral')}
+                >
+                  Draft Referral
                 </Link>
               )}
             </>

@@ -4,6 +4,7 @@ import { FC, ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { AccordionCard } from 'src/components/AccordionCard';
 import { dataTestIds } from 'src/constants/data-test-ids';
+import { useReferralDraftStore } from 'src/state/draft-data.store';
 import { ReferralDiagnosis, ReferralDTO } from 'utils/lib/types/api/referrals/referrals.types';
 import { ReferralForm } from './ReferralForm';
 import { REFERRAL_ID_PARAM, referralElementId } from './referralPaths';
@@ -46,7 +47,7 @@ export const ReferralsPanel: FC<ReferralsPanelProps> = ({
   const [searchParams] = useSearchParams();
   const { key: navigationKey } = useLocation();
   const linkedId = searchParams.get(REFERRAL_ID_PARAM) ?? undefined;
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(() => !!encounterId && useReferralDraftStore.getState().hasDraft(encounterId));
   const [expandedId, setExpandedId] = useState(linkedId);
   const revealedNavigation = useRef<string | undefined>(undefined);
   const { controller, sendFax } = useReferralFax();

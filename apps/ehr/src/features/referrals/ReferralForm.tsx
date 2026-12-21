@@ -22,6 +22,7 @@ import { confirmDestructive } from 'src/components/dialogs/confirmDialog';
 import { FormTextField } from 'src/components/form/FormTextField';
 import { PhoneInput } from 'src/components/input/PhoneInput';
 import { RoundedButton } from 'src/components/RoundedButton';
+import { UnsavedDraftWarning } from 'src/components/UnsavedDraftWarning';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { addressBookContactLabel } from 'src/features/address-book/AddressBookDialog';
 import { AddressBookPicker } from 'src/features/address-book/AddressBookPicker';
@@ -29,6 +30,12 @@ import { useContactFields } from 'src/features/address-book/useContactFields';
 import { useDocumentPacketPreview } from 'src/features/send-documents/hooks/useDocumentPacketPreview';
 import { UppercaseCaptionTypography } from 'src/features/visits/shared/components/UppercaseCaptionTypography';
 import { useSpecialtyTransferOptions } from 'src/hooks/useSpecialtyTransferOptions';
+import {
+  CreateReferralDraft,
+  useMarkDraftNavigatedAway,
+  useReferralDraftStore,
+  withoutDraftState,
+} from 'src/state/draft-data.store';
 import { getSpecialtyTransferSelectOptions, OTHER_SPECIALTY_TRANSFER_OPTION } from 'utils/lib/fhir/disposition';
 import {
   PACKET_DOCUMENT_LABELS,
@@ -117,12 +124,16 @@ export const ReferralForm: FC<ReferralFormProps> = (props) => {
 };
 
 const ReferralFormWithValues: FC<ReferralFormFieldsProps> = (props) => {
+  const draftEncounterId = props.referral ? '' : props.encounterId ?? '';
   const methods = useForm<ReferralFormValues>({
-    defaultValues: toReferralFormValues(
-      props.referral,
-      !!(props.encounterId ?? props.referral?.encounterId),
-      props.specialtyOptions
-    ),
+    defaultValues: {
+      ...toReferralFormValues(
+        props.referral,
+        !!(props.encounterId ?? props.referral?.encounterId),
+        props.specialtyOptions
+      ),
+      ...(draftEncounterId ? withoutDraftState(useReferralDraftStore.getState().getDraft(draftEncounterId)) : {}),
+    },
   });
   return (
     <FormProvider {...methods}>
@@ -144,7 +155,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   onSendFax,
 }) => {
   const printReferralForm = usePrintReferralForm();
-  const { control, handleSubmit, setValue, setError, reset } = useFormContext<ReferralFormValues>();
+  const { control, handleSubmit, setValue, setError, reset, watch, getValues } = useFormContext<ReferralFormValues>();
 
   const [savedId, setSavedId] = useState(referral?.id);
   const [closing, setClosing] = useState(false);
@@ -152,8 +163,28 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   const [sendMenuAnchor, setSendMenuAnchor] = useState<HTMLElement | null>(null);
   const saveMutation = useSaveReferralMutation();
   const statusMutation = useUpdateReferralStatusMutation();
-  const pickedName = useRef(referral?.recipient?.name ?? '');
+  const pickedName = useRef(getValues('recipientName'));
   const savedDiagnoses = useRef(referral?.diagnoses ?? []);
+
+  const draftEncounterId = !referral && !savedId && encounterId ? encounterId : '';
+  const setDraft = useReferralDraftStore((state) => state.setDraft);
+  const clearDraft = useReferralDraftStore((state) => state.clearDraft);
+  const hasDraft = useReferralDraftStore((state) => state.hasDraft);
+  const hasReferralDraft = useReferralDraftStore((state) => !!draftEncounterId && state.hasDraft(draftEncounterId));
+  const draftNavigatedAway = useReferralDraftStore(
+    (state) => !!state.draftsByEncounterId[draftEncounterId]?.hasNavigatedAway
+  );
+  useMarkDraftNavigatedAway({ encounterId: draftEncounterId, setDraft, hasDraft });
+
+  useEffect(() => {
+    if (!draftEncounterId) return;
+    const subscription = watch((values, { type }) => {
+      if (type === 'change' || useReferralDraftStore.getState().hasDraft(draftEncounterId)) {
+        setDraft(draftEncounterId, structuredClone(values) as CreateReferralDraft);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [draftEncounterId, watch, setDraft]);
 
   useEffect(() => {
     if (referral) {
@@ -244,6 +275,7 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           unavailableDocuments: [...unavailableDocuments.keys()],
         })
       );
+      if (draftEncounterId) clearDraft(draftEncounterId);
       const addedDiagnoses = saved.diagnoses.filter(
         ({ code }) => !savedDiagnoses.current.some((diagnosis) => diagnosis.code === code)
       );
@@ -258,6 +290,17 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
       enqueueSnackbar(SAVE_ERROR, { variant: 'error' });
       return undefined;
     }
+  };
+
+  const handleClearForm = (): void => {
+    clearDraft(draftEncounterId);
+    pickedName.current = '';
+    reset(toReferralFormValues(undefined, hasVisit, specialtyOptions));
+  };
+
+  const handleDiscard = (): void => {
+    if (draftEncounterId) clearDraft(draftEncounterId);
+    onDiscard?.();
   };
 
   const onSave = handleSubmit(async (values) => {
@@ -314,6 +357,15 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
   return (
     <>
       <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }} data-testid={dataTestIds.referrals.form}>
+        {hasReferralDraft && (
+          <UnsavedDraftWarning
+            message={
+              draftNavigatedAway
+                ? 'Your previously entered data has been restored. Click "Clear Form" to start fresh.'
+                : 'You have a referral in progress. Your draft will be saved.'
+            }
+          />
+        )}
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
           <Box sx={{ minWidth: 220 }}>
             <FormTextField
@@ -689,8 +741,17 @@ const ReferralFormFields: FC<ReferralFormFieldsProps> = ({
           ) : (
             <>
               {!savedId && onDiscard && (
-                <RoundedButton disabled={busy} onClick={onDiscard}>
+                <RoundedButton disabled={busy} onClick={handleDiscard}>
                   Discard
+                </RoundedButton>
+              )}
+              {hasReferralDraft && (
+                <RoundedButton
+                  disabled={busy}
+                  onClick={handleClearForm}
+                  data-testid={dataTestIds.referrals.clearFormButton}
+                >
+                  Clear Form
                 </RoundedButton>
               )}
               <RoundedButton

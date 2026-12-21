@@ -13,6 +13,7 @@ import {
   useInHouseMedicationOrderStore,
   useNursingOrderStore,
   useProcedureStore,
+  useReferralDraftStore,
   useVitalsDraftStore,
 } from 'src/state/draft-data.store';
 import { getProviderType, isPhysicianProviderType } from 'utils/lib/helpers/helpers';
@@ -66,6 +67,7 @@ export const useProgressNoteSigning = (): ProgressNoteSigning => {
   const hasMedDraft = useInHouseMedicationOrderStore((state) => state.hasDraft(draftEncounterId));
   const hasVitalsDraft = useVitalsDraftStore((state) => state.hasDraft(draftEncounterId));
   const hasDmeDraft = useDmeOrderStore((state) => state.hasDraft(draftEncounterId));
+  const hasReferralDraft = useReferralDraftStore((state) => state.hasDraft(draftEncounterId));
 
   const apiClient = useOystehrAPIClient();
   const { isAssignedProviderEligible } = useAssignedProvider();
@@ -209,6 +211,9 @@ export const useProgressNoteSigning = (): ProgressNoteSigning => {
       if (hasDmeDraft) {
         messages.push(makeDraftWarningMessage('DME order'));
       }
+      if (hasReferralDraft) {
+        messages.push(makeDraftWarningMessage('referral'));
+      }
     }
 
     return messages;
@@ -235,6 +240,7 @@ export const useProgressNoteSigning = (): ProgressNoteSigning => {
     hasMedDraft,
     hasVitalsDraft,
     hasDmeDraft,
+    hasReferralDraft,
     encounter.id,
   ]);
 

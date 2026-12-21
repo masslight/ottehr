@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { DmeOrderFormValues } from 'src/features/dme/components/dmeQuickPick';
+import type { ReferralFormValues } from 'src/features/referrals/referralForm.helpers';
 import { LateralityValue } from 'utils/lib/fhir/radiology';
 import {
   CPTCodeDTO,
@@ -38,7 +39,8 @@ type StoreKey =
   | 'immunization'
   | 'in-house-med'
   | 'vitals'
-  | 'dme';
+  | 'dme'
+  | 'referral';
 
 const DRAFT_STORE_NAME_BY_KEY: Record<StoreKey, string> = {
   'external-lab': 'create-external-lab-order-draft',
@@ -50,6 +52,7 @@ const DRAFT_STORE_NAME_BY_KEY: Record<StoreKey, string> = {
   'in-house-med': 'in-house-med-order-draft',
   vitals: 'vitals-draft',
   dme: 'create-dme-order-draft',
+  referral: 'create-referral-draft',
 };
 
 type GenericStateDraft = {
@@ -82,6 +85,7 @@ type CreateImmunizationOrderDraft = Partial<
 >;
 type CreateInHouseMedicationOrderDraft = Partial<MedicationData & GenericStateDraft>;
 export type CreateDmeOrderDraft = Partial<DmeOrderFormValues & GenericStateDraft>;
+export type CreateReferralDraft = Partial<ReferralFormValues & GenericStateDraft>;
 type VitalsDraft = Partial<
   {
     // Partial<> on these four allows omitting numeric fields when the value is NaN
@@ -98,6 +102,11 @@ type VitalsDraft = Partial<
     lmp: VitalsLastMenstrualPeriodObservationDTO;
   } & GenericStateDraft
 >;
+
+export const withoutDraftState = <TDraft extends Partial<GenericStateDraft>>({
+  hasNavigatedAway: _,
+  ...values
+}: TDraft): Omit<TDraft, 'hasNavigatedAway'> => values;
 
 interface DraftState<TDraft extends object> {
   draftsByEncounterId: Record<string, TDraft>;
@@ -150,6 +159,7 @@ export const useImmunizationOrderStore = createGenericStore<CreateImmunizationOr
 export const useInHouseMedicationOrderStore = createGenericStore<CreateInHouseMedicationOrderDraft>('in-house-med');
 export const useVitalsDraftStore = createGenericStore<VitalsDraft>('vitals');
 export const useDmeOrderStore = createGenericStore<CreateDmeOrderDraft>('dme');
+export const useReferralDraftStore = createGenericStore<CreateReferralDraft>('referral');
 
 /**
  * Adds listeners to track if a user navigates away from the page and marks the draft as navigated away.

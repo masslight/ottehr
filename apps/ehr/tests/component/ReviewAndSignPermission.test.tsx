@@ -96,6 +96,7 @@ vi.mock('src/state/draft-data.store', () => ({
   useProcedureStore: draftStore,
   useVitalsDraftStore: draftStore,
   useDmeOrderStore: draftStore,
+  useReferralDraftStore: draftStore,
 }));
 
 import { ReviewAndSignButton } from '../../src/features/visits/shared/components/review-tab/ReviewAndSignButton';

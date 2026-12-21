@@ -164,6 +164,7 @@ vi.mock('src/features/visits/shared/stores/appointment/appointment.store', () =>
 import { searchAddressBook } from 'src/features/address-book/addressBook.api';
 import { PatientReferralsTab } from '../../src/features/referrals/PatientReferralsTab';
 import { ReferralsCard } from '../../src/features/referrals/ReferralsCard';
+import { useReferralDraftStore } from '../../src/state/draft-data.store';
 
 const scrollIntoView = vi.fn();
 Element.prototype.scrollIntoView = scrollIntoView;
@@ -171,15 +172,18 @@ Element.prototype.scrollIntoView = scrollIntoView;
 const faxInput = (form: HTMLElement): HTMLInputElement =>
   within(form).getByTestId(dataTestIds.referrals.recipientFax).querySelector('input')!;
 
-const renderCard = (url = '/in-person/appointment-1/plan'): void => {
+beforeEach(() => {
+  useReferralDraftStore.setState({ draftsByEncounterId: {} });
+});
+
+const renderCard = (url = '/in-person/appointment-1/plan'): (() => void) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={[url]}>
         <ReferralsCard />
       </MemoryRouter>
     </QueryClientProvider>
-  );
-};
+  ).unmount;
 
 describe('ReferralsCard', () => {
   beforeEach(() => {
@@ -1428,5 +1432,141 @@ describe('PatientReferralsTab', () => {
 
     expect(screen.queryByTestId(dataTestIds.referrals.form)).not.toBeInTheDocument();
     expect(screen.getByTestId(dataTestIds.referrals.addButton)).toBeEnabled();
+  });
+});
+
+describe('ReferralsCard: a new referral kept as a draft', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flags.sendgridEnabled = false;
+    accessibility.isAppointmentReadOnly = false;
+    packetPreview.current = undefined;
+    packetPreview.loading = false;
+    progressNoteConfig.current = { data: undefined, isLoading: false };
+    chart.diagnosis = [];
+    chart.cache = undefined;
+    api.listReferrals.mockResolvedValue({ referrals });
+    api.saveReferral.mockImplementation(async (_oystehr: unknown, input: { reason: string }) => ({
+      referral: { ...referrals[1], id: '33333333-3333-4333-8333-333333333333', reason: input.reason },
+    }));
+  });
+
+  const hasReferralDraft = (): boolean => useReferralDraftStore.getState().hasDraft('encounter-1');
+
+  const startReferral = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    const form = screen.getByTestId(dataTestIds.referrals.form);
+    await user.click(within(within(form).getByTestId(dataTestIds.referrals.specialty)).getByRole('combobox'));
+    await user.click(await screen.findByRole('option', { name: 'ENT' }));
+    await user.type(within(form).getByTestId(dataTestIds.referrals.reason), 'Recurrent otitis media');
+    return form;
+  };
+
+  it('reopens an unsaved new referral with what was entered when the card is left and opened again', async () => {
+    const user = userEvent.setup();
+    const unmount = renderCard();
+    const form = await startReferral(user);
+    expect(form).toHaveTextContent('You have a referral in progress. Your draft will be saved.');
+    unmount();
+
+    renderCard();
+
+    const restored = await screen.findByTestId(dataTestIds.referrals.form);
+    expect(within(restored).getByTestId(dataTestIds.referrals.reason)).toHaveValue('Recurrent otitis media');
+    expect(within(restored).getByTestId(dataTestIds.referrals.specialty)).toHaveTextContent('ENT');
+    expect(restored).toHaveTextContent(
+      'Your previously entered data has been restored. Click "Clear Form" to start fresh.'
+    );
+    expect(screen.getByTestId(dataTestIds.referrals.addButton)).toBeDisabled();
+  });
+
+  it('keeps a picked directory contact and its fax on the restored referral', async () => {
+    vi.mocked(searchAddressBook).mockResolvedValue({
+      contacts: [{ id: 'c-fax', organizationName: 'Lakeside ENT', fax: '+12125550100', tags: [] }],
+    });
+    const user = userEvent.setup();
+    const unmount = renderCard();
+    const form = await startReferral(user);
+    await user.click(within(form).getByTestId(dataTestIds.referrals.recipient).querySelector('input')!);
+    await user.click(await screen.findByRole('option', { name: /Lakeside ENT/ }));
+    const fax = faxInput(form).value;
+    expect(fax).not.toBe('');
+    unmount();
+
+    renderCard();
+
+    const restored = await screen.findByTestId(dataTestIds.referrals.form);
+    expect(within(restored).getByTestId(dataTestIds.referrals.recipient).querySelector('input')).toHaveValue(
+      'Lakeside ENT'
+    );
+    expect(faxInput(restored)).toHaveValue(fax);
+    await user.click(within(restored).getByTestId(dataTestIds.referrals.saveButton));
+    await waitFor(() => expect(api.saveReferral).toHaveBeenCalledTimes(1));
+    expect(api.saveReferral.mock.calls[0][1]).toMatchObject({ recipientContactId: 'c-fax', specialty: 'ENT' });
+  });
+
+  it('starts over from Clear Form, dropping the draft', async () => {
+    const user = userEvent.setup();
+    const unmount = renderCard();
+    await startReferral(user);
+    unmount();
+    renderCard();
+
+    const restored = await screen.findByTestId(dataTestIds.referrals.form);
+    await user.click(within(restored).getByTestId(dataTestIds.referrals.clearFormButton));
+
+    expect(within(restored).getByTestId(dataTestIds.referrals.reason)).toHaveValue('');
+    expect(restored).not.toHaveTextContent('Your previously entered data has been restored');
+    expect(within(restored).queryByTestId(dataTestIds.referrals.clearFormButton)).toBeNull();
+    expect(hasReferralDraft()).toBe(false);
+  });
+
+  it('drops the draft once the referral is saved', async () => {
+    const user = userEvent.setup();
+    const unmount = renderCard();
+    const form = await startReferral(user);
+    await user.click(within(form).getByTestId(dataTestIds.referrals.saveButton));
+
+    await waitFor(() => expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull());
+    expect(hasReferralDraft()).toBe(false);
+    unmount();
+    renderCard();
+    await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull();
+  });
+
+  it('drops the draft when the new referral is discarded', async () => {
+    const user = userEvent.setup();
+    renderCard();
+    await startReferral(user);
+
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull();
+    expect(hasReferralDraft()).toBe(false);
+  });
+
+  it('does not keep a new referral nothing was entered in', async () => {
+    const user = userEvent.setup();
+    const unmount = renderCard();
+    await user.click(await screen.findByTestId(dataTestIds.referrals.addButton));
+    expect(screen.getByTestId(dataTestIds.referrals.form)).not.toHaveTextContent('Your draft will be saved');
+    unmount();
+
+    renderCard();
+
+    await screen.findByTestId(dataTestIds.referrals.row(referrals[0].id));
+    expect(screen.queryByTestId(dataTestIds.referrals.form)).toBeNull();
+    expect(hasReferralDraft()).toBe(false);
+  });
+
+  it('keeps no draft for a referral that is already saved', async () => {
+    const user = userEvent.setup();
+    renderCard();
+
+    await user.click(await screen.findByTestId(dataTestIds.referrals.expandButton(referrals[0].id)));
+    await user.type(screen.getByTestId(dataTestIds.referrals.reason), '; seen in ED');
+
+    expect(hasReferralDraft()).toBe(false);
   });
 });
