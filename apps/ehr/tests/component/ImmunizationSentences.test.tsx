@@ -803,6 +803,26 @@ describe('ImmunizationSentences - the lot from stock', () => {
     expect(saved().details.manufacturer).toBe('');
   });
 
+  it("a lot typed over a picked one drops the rest of the picked lot's expiration date left half-changed", async () => {
+    const picked = form(
+      { medication: TDAP_IN_CATALOG, dose: '0.5', units: 'ml', manufacturer: SKB.name },
+      { lot: 'A1', expDate: '2099-01-31', ndc: '58160-0842-11', mvx: 'SKB' }
+    );
+    const { saved } = renderWithState(picked, { locationId: 'loc-1' });
+    const user = userEvent.setup();
+    const expiry = screen.getByTestId(dataTestIds.vaccineDetailsPage.expiredDate);
+    await user.click(expiry);
+    await user.keyboard('{Backspace}');
+    expect(expiry).toHaveValue('MM/31/2099');
+
+    await user.click(lotBlank());
+    await user.type(screen.getByRole('textbox', { name: "Or type a lot that isn't listed" }), 'Z9');
+
+    expect(expiry).toHaveValue('');
+    expect(saved().administrationDetails.expDate).toBe('');
+    expect(saved().unfinishedDates).toEqual({});
+  });
+
   it.each([
     [
       'while other lots are',

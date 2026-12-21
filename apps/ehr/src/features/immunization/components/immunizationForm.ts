@@ -313,6 +313,7 @@ export const typeLot = (values: ImmunizationFormValues, lot: string, lots: Inven
     ...values,
     details: { ...values.details, manufacturer: '' },
     administrationDetails: { ...values.administrationDetails, expDate: '', ndc: '', mvx: '', lot },
+    unfinishedDates: withoutBlanks(values.unfinishedDates, ['expDate']),
     lotDetailsFor: undefined,
   };
 };
