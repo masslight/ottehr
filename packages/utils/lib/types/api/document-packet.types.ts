@@ -203,9 +203,14 @@ export const GetDocumentPacketPreviewInputSchema = z.object({
   /**
    * The visit whose document checklist and PCP prefill the dialog needs. Omitted by the patient-level
    * dialogs, which send a fixed set of documents: the response then carries only the parts of the
-   * preview that are not visit-specific, i.e. the sender's fax number.
+   * preview that are not visit-specific, i.e. the sender's fax number and, given `patientId`, the PCP.
    */
   appointmentId: z.string().uuid().optional(),
+  /**
+   * The patient a patient-level dialog sends for, without a visit. The response then adds the patient's
+   * PCP as the first recipient's prefill, the same prefill a visit preview carries.
+   */
+  patientId: z.string().uuid().optional(),
   medicalRecord: z.object({ patientId: z.string().uuid(), dateRange: MedicalRecordDateRangeSchema }).optional(),
   /** A referral's "Send fax": the form plus the referral's chosen visit documents, recipient prefilled. */
   referralId: z.string().uuid().optional(),

@@ -62,7 +62,8 @@ const renderForm = (
   preview?: { documents: PacketDocumentAvailability[]; hasSavedPcp: boolean },
   senderFaxNumber?: string,
   onSubmit: (values: SendDocumentsFormValues) => void = vi.fn(),
-  isSending = false
+  isSending = false,
+  recipientPrefill?: UseSendDocumentsResult['recipientPrefill']
 ): void => {
   const controller: UseSendDocumentsResult = {
     isOpen: true,
@@ -72,6 +73,7 @@ const renderForm = (
     previewError: false,
     preview: preview as GetDocumentPacketPreviewOutput | undefined,
     senderFaxNumber,
+    recipientPrefill,
     isSending,
     send: async (values) => onSubmit(values),
   };
@@ -87,6 +89,29 @@ describe('SendDocumentsForm PCP control', () => {
     renderForm();
 
     expect(screen.queryByRole('checkbox', { name: "Save as patient's PCP" })).toBeNull();
+  });
+
+  it("prefills a patient-level dialog with the patient's PCP, still without offering to save it", async () => {
+    const onSubmit = vi.fn();
+    renderForm(undefined, undefined, onSubmit, false, {
+      name: 'Olivia Green',
+      organization: 'Green Family Practice',
+      faxNumber: '2125551234',
+    });
+
+    expect(screen.queryByRole('checkbox', { name: "Save as patient's PCP" })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Send Documents' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].recipients).toEqual([
+      expect.objectContaining({
+        name: 'Olivia Green',
+        organization: 'Green Family Practice',
+        // The masked field shows the number formatted; the send trims and normalizes it.
+        faxNumber: '(212) 555-1234',
+        saveAsPcp: false,
+      }),
+    ]);
   });
 
   it('preserves PCP management for the original single-visit dialog', () => {

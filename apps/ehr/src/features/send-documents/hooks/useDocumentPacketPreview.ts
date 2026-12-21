@@ -12,7 +12,7 @@ export const useDocumentPacketPreview = (
   const apiClient = useOystehrAPIClient();
 
   return useQuery({
-    queryKey: [DOCUMENT_PACKET_PREVIEW_QUERY_KEY, input?.appointmentId, input?.referralId],
+    queryKey: [DOCUMENT_PACKET_PREVIEW_QUERY_KEY, input?.appointmentId, input?.referralId, input?.patientId],
     queryFn: () => fetchDocumentPacketPreview(apiClient!, input!),
     enabled: Boolean(apiClient && input && enabled),
     staleTime: 0,

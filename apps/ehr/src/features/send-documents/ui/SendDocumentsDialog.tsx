@@ -66,6 +66,7 @@ export const SendDocumentsDialog: FC<SendDocumentsDialogProps> = ({ controller, 
           preview={preview}
           sourceType={controller.sourceType}
           senderFaxNumber={controller.senderFaxNumber}
+          recipientPrefill={controller.recipientPrefill}
           visits={visits}
           isSending={controller.isSending}
           onSubmit={controller.send}

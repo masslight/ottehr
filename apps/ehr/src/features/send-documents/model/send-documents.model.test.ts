@@ -124,6 +124,15 @@ describe('recipients', () => {
     expect(buildDefaultFormValues(undefined).recipients[0].saveAsPcp).toBe(false);
   });
 
+  it("prefills a patient-level fax from the patient's PCP, still without opting into replacing it", () => {
+    const pcp = { name: 'Tomas Jhonson', organization: 'Urgent Care Clinic', faxNumber: '2027139680' };
+    expect(buildDefaultFormValues(undefined, undefined, pcp).recipients[0]).toMatchObject({
+      ...pcp,
+      channel: 'fax',
+      saveAsPcp: false,
+    });
+  });
+
   it('prefills from the PCP and only offers to save when none is on file', () => {
     const pcp = { name: 'Tomas Jhonson', organization: 'Urgent Care Clinic', faxNumber: '2027139680' };
     expect(initialRecipients(pcp, false)[0]).toMatchObject({ ...pcp, saveAsPcp: true });

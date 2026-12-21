@@ -16,9 +16,6 @@ vi.mock('../../src/features/send-documents/hooks/useDocumentPacketStatus', () =>
 vi.mock('../../src/features/send-documents/hooks/useSendDocumentPacket', () => ({
   useSendDocumentPacket: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
-vi.mock('../../src/features/send-documents/hooks/useFaxSender', () => ({
-  useFaxSenderFaxNumber: () => ({ data: undefined }),
-}));
 
 import { DOCUMENT_PACKET_PREVIEW_QUERY_KEY } from '../../src/features/send-documents/hooks/useDocumentPacketPreview';
 import { useSendDocuments } from '../../src/features/send-documents/hooks/useSendDocuments';
@@ -54,5 +51,51 @@ describe('useSendDocuments preview', () => {
     expect(result.current.preview).toBeUndefined();
     expect(result.current.isLoadingPreview).toBe(true);
     await waitFor(() => expect(result.current.preview?.recipient?.faxNumber).toBe('2125550002'));
+  });
+
+  it("prefills a patient-level send with the patient's PCP, without giving it a document checklist", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const pcp = { name: 'Olivia Green', organization: 'Green Family Practice', faxNumber: '2125551234' };
+    mockFetchPreview.mockResolvedValueOnce({
+      documents: [],
+      pcp,
+      hasSavedPcp: true,
+      senderFaxNumber: '+12125550000',
+    } satisfies GetDocumentPacketPreviewOutput);
+    const { result } = renderHook(
+      () => useSendDocuments({ type: 'visits', patientId: 'patient-1', appointmentIds: ['appointment-1'] }),
+      { wrapper }
+    );
+
+    act(() => result.current.open());
+    // The form seeds itself once, so it is held back until the PCP has arrived.
+    expect(result.current.isLoadingPreview).toBe(true);
+    await waitFor(() => expect(result.current.recipientPrefill).toEqual(pcp));
+
+    expect(mockFetchPreview).toHaveBeenLastCalledWith(expect.anything(), { patientId: 'patient-1' });
+    expect(result.current.isLoadingPreview).toBe(false);
+    expect(result.current.preview).toBeUndefined();
+    expect(result.current.senderFaxNumber).toBe('+12125550000');
+  });
+
+  it('still opens a patient-level send, with a blank recipient, when the PCP cannot be loaded', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    mockFetchPreview.mockRejectedValueOnce(new Error('boom'));
+    const { result } = renderHook(
+      () => useSendDocuments({ type: 'document', patientId: 'patient-1', documentReferenceId: 'document-1' }),
+      { wrapper }
+    );
+
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoadingPreview).toBe(false));
+
+    expect(result.current.previewError).toBe(false);
+    expect(result.current.recipientPrefill).toBeUndefined();
   });
 });

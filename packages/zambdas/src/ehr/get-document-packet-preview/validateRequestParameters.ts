@@ -17,10 +17,10 @@ export function validateRequestParameters(
     throw MISSING_REQUEST_BODY;
   }
 
-  const { appointmentId, medicalRecord, referralId } = safeValidate(
+  const { appointmentId, patientId, medicalRecord, referralId } = safeValidate(
     GetDocumentPacketPreviewInputSchema,
     safeJsonParse(input.body)
   );
 
-  return { appointmentId, medicalRecord, referralId, secrets: input.secrets };
+  return { appointmentId, patientId, medicalRecord, referralId, secrets: input.secrets };
 }

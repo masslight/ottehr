@@ -130,6 +130,43 @@ describe('get-document-packet-preview', () => {
     expect(mockFhirSearch).not.toHaveBeenCalled();
   });
 
+  it("prefills the patient's PCP when a patient-level dialog names the patient", async () => {
+    mockFhirGet.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Patient' ? patientWith([pcpPractitioner()]) : senderOrganization
+    );
+
+    const result: any = await (index as any)(
+      createMockZambdaInput({ patientId: PATIENT_ID }, { secrets: createMockSecrets() })
+    );
+
+    expect(result.statusCode).toBe(200);
+    expect(mockFhirGet).toHaveBeenCalledWith({ resourceType: 'Patient', id: PATIENT_ID });
+    expect(JSON.parse(result.body)).toEqual({
+      documents: [],
+      pcp: {
+        name: 'Olivia Green',
+        organization: 'Green Family Practice',
+        faxNumber: '2125551234',
+        phoneNumber: '2125559999',
+      },
+      hasSavedPcp: true,
+      senderFaxNumber: '+12125550000',
+    });
+    expect(mockResolvePacketDocumentAvailability).not.toHaveBeenCalled();
+  });
+
+  it('leaves the prefill empty for a named patient without a PCP on file', async () => {
+    mockFhirGet.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Patient' ? patientWith() : senderOrganization
+    );
+
+    const result: any = await (index as any)(
+      createMockZambdaInput({ patientId: PATIENT_ID }, { secrets: createMockSecrets() })
+    );
+
+    expect(JSON.parse(result.body)).toEqual({ documents: [], hasSavedPcp: false, senderFaxNumber: '+12125550000' });
+  });
+
   it('counts the faxable documents a medical-record packet would carry for the requested range', async () => {
     const document = (id: string, date: string, url: string): Record<string, unknown> => ({
       resourceType: 'DocumentReference',

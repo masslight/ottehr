@@ -6,6 +6,7 @@ import { REFERRALS_QUERY_KEY } from 'src/features/referrals/referrals.queries';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import {
   DOCUMENT_PACKET_MAX_BYTES,
+  DocumentPacketRecipientPrefill,
   DocumentPacketRecipientResult,
   DocumentPacketSource,
   GetDocumentPacketPreviewOutput,
@@ -17,7 +18,6 @@ import { toSendDocumentPacketInput } from '../model/recipients';
 import { SendDocumentsFormValues } from '../model/types';
 import { useDocumentPacketPreview } from './useDocumentPacketPreview';
 import { useDocumentPacketStatuses } from './useDocumentPacketStatus';
-import { useFaxSenderFaxNumber } from './useFaxSender';
 import { useSendDocumentPacket } from './useSendDocumentPacket';
 
 export interface UseSendDocumentsResult {
@@ -32,6 +32,11 @@ export interface UseSendDocumentsResult {
   preview?: GetDocumentPacketPreviewOutput;
   /** The number the packet is sent from, so the user can see which number the recipient will call back. */
   senderFaxNumber?: string;
+  /**
+   * The first recipient's prefill for a patient-level source, which has no `preview`: the patient's PCP,
+   * the same one a visit's dialog prefills. Absent when none is on file or it could not be loaded.
+   */
+  recipientPrefill?: DocumentPacketRecipientPrefill;
 
   /** True while the send is being queued. */
   isSending: boolean;
@@ -44,6 +49,10 @@ const previewInputFor = (source: DocumentPacketSource | undefined): DocumentPack
   if (source?.type === 'referral') return { referralId: source.referralId };
   return undefined;
 };
+
+/** The patient-level sources have no preview of their own, only the patient whose PCP prefills the form. */
+const patientPreviewInputFor = (source: DocumentPacketSource | undefined): DocumentPacketPreviewInput | undefined =>
+  source && 'patientId' in source ? { patientId: source.patientId } : undefined;
 
 export const useSendDocuments = (source: DocumentPacketSource | undefined): UseSendDocumentsResult => {
   const previewInput = previewInputFor(source);
@@ -58,9 +67,10 @@ export const useSendDocuments = (source: DocumentPacketSource | undefined): UseS
 
   const queryClient = useQueryClient();
   const preview = useDocumentPacketPreview(isOpen ? previewInput : undefined, isOpen);
-  // Only for the preview-less sources: a visit preview already carries the sender's number, so asking
-  // for it separately would be a second request for a value this dialog is about to receive anyway.
-  const sender = useFaxSenderFaxNumber(isOpen && !previewInput);
+  // The preview-less sources still need the sender's number and the patient's PCP. Fetched afresh on every
+  // open, like a visit's preview, so the form is never seeded with a PCP changed since the last send.
+  const patientPreviewInput = previewInput ? undefined : patientPreviewInputFor(source);
+  const patientPreview = useDocumentPacketPreview(isOpen ? patientPreviewInput : undefined, isOpen);
   const sendMutation = useSendDocumentPacket();
   const statuses = useDocumentPacketStatuses(activeTaskIds);
 
@@ -131,10 +141,13 @@ export const useSendDocuments = (source: DocumentPacketSource | undefined): UseS
     open,
     close,
     sourceType: source?.type,
-    isLoadingPreview: Boolean(previewInput) && preview.isLoading,
+    // The form seeds its values once, at mount, so it waits for the PCP too. A failed PCP lookup does not
+    // block the send: the form then opens with a blank recipient, as it does for a patient with no PCP.
+    isLoadingPreview: (Boolean(previewInput) && preview.isLoading) || patientPreview.isLoading,
     previewError: Boolean(previewInput) && preview.isError,
     preview: preview.data,
-    senderFaxNumber: preview.data?.senderFaxNumber ?? sender.data ?? undefined,
+    senderFaxNumber: preview.data?.senderFaxNumber ?? patientPreview.data?.senderFaxNumber,
+    recipientPrefill: patientPreview.data?.pcp,
     isSending: sendMutation.isPending,
     send,
   };

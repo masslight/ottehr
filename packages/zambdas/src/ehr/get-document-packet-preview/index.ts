@@ -46,7 +46,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
     'get-document-packet-preview for',
     validatedInput.referralId
       ? `referral ${validatedInput.referralId}`
-      : `appointment ${validatedInput.appointmentId ?? '(none)'}`
+      : validatedInput.appointmentId
+      ? `appointment ${validatedInput.appointmentId}`
+      : `patient ${validatedInput.patientId ?? '(none)'}`
   );
 
   if (validatedInput.referralId) {
@@ -163,8 +165,20 @@ export const resolveSenderFaxNumber = async (
   }
 };
 
+/**
+ * The PCP part of a preview: whether one is on file and, when it can be faxed, the recipient prefill.
+ * A deactivated PCP is not offered as a prefill and does not count as "on file".
+ */
+export const resolvePcpPrefill = (
+  patient: Patient | undefined
+): Pick<GetDocumentPacketPreviewOutput, 'pcp' | 'hasSavedPcp'> => {
+  const containedPcp = findContainedPcp(patient);
+  const hasSavedPcp = Boolean(containedPcp && containedPcp.active !== false);
+  return { pcp: hasSavedPcp ? mapPcpToRecipient(containedPcp) : undefined, hasSavedPcp };
+};
+
 export const performEffect = async (
-  { appointmentId, medicalRecord, referralId }: GetDocumentPacketPreviewInput,
+  { appointmentId, patientId, medicalRecord, referralId }: GetDocumentPacketPreviewInput,
   oystehr: Oystehr,
   secrets: Secrets | null
 ): Promise<GetDocumentPacketPreviewOutput> => {
@@ -179,9 +193,15 @@ export const performEffect = async (
     return { documents: [], hasSavedPcp: false, senderFaxNumber: await senderFaxNumber, documentCount: parts.length };
   }
   // No visit in scope: the patient-level dialogs send a fixed set of documents and do not manage the
-  // PCP, so the sender's number is the only part of the preview they need.
+  // PCP. They still prefill it as the first recipient, the same as a visit's dialog, when they name the
+  // patient; otherwise the sender's number is the only part of the preview they need.
   if (!appointmentId) {
-    return { documents: [], hasSavedPcp: false, senderFaxNumber: await senderFaxNumber };
+    const patient = patientId ? await oystehr.fhir.get<Patient>({ resourceType: 'Patient', id: patientId }) : undefined;
+    return {
+      documents: [],
+      ...(patient ? resolvePcpPrefill(patient) : { hasSavedPcp: false }),
+      senderFaxNumber: await senderFaxNumber,
+    };
   }
 
   const resources = (
@@ -209,14 +229,9 @@ export const performEffect = async (
     encounterId: encounter.id,
   });
 
-  const containedPcp = findContainedPcp(patient);
-  // A deactivated PCP is not offered as a prefill and does not count as "on file".
-  const hasSavedPcp = Boolean(containedPcp && containedPcp.active !== false);
-
   return {
     documents,
-    pcp: hasSavedPcp ? mapPcpToRecipient(containedPcp) : undefined,
-    hasSavedPcp,
+    ...resolvePcpPrefill(patient),
     senderFaxNumber: await senderFaxNumber,
   };
 };

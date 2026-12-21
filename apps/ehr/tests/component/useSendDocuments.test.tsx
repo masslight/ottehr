@@ -30,10 +30,6 @@ vi.mock('../../src/features/send-documents/hooks/useDocumentPacketPreview', () =
   useDocumentPacketPreview: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
 
-vi.mock('../../src/features/send-documents/hooks/useFaxSender', () => ({
-  useFaxSenderFaxNumber: () => ({ data: undefined }),
-}));
-
 import { useSendDocuments } from '../../src/features/send-documents/hooks/useSendDocuments';
 
 const SOURCE: DocumentPacketSource = {

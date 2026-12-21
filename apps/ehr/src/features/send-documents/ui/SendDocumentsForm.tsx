@@ -18,6 +18,7 @@ import { dataTestIds } from 'src/constants/data-test-ids';
 import { formatPhoneNumberDisplay } from 'utils/lib/helpers/helpers';
 import {
   DOCUMENT_PACKET_MAX_VISITS,
+  DocumentPacketRecipientPrefill,
   DocumentPacketSource,
   GetDocumentPacketPreviewOutput,
 } from 'utils/lib/types/api/document-packet.types';
@@ -34,6 +35,8 @@ interface SendDocumentsFormProps {
   sourceType?: DocumentPacketSource['type'];
   /** The number the packet is sent from. Omitted from the dialog when it cannot be resolved. */
   senderFaxNumber?: string;
+  /** The first recipient's prefill when there is no `preview` to carry one: a patient-level source's PCP. */
+  recipientPrefill?: DocumentPacketRecipientPrefill;
   /** When given, the user picks which visits to fax; shown only when there is more than one. */
   visits?: PacketVisitOption[];
   isSending: boolean;
@@ -46,6 +49,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   preview,
   sourceType,
   senderFaxNumber,
+  recipientPrefill,
   visits,
   isSending,
   onSubmit,
@@ -55,7 +59,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
 
   const methods = useForm<SendDocumentsFormValues>({
     mode: 'onChange',
-    defaultValues: buildDefaultFormValues(preview, visits),
+    defaultValues: buildDefaultFormValues(preview, visits, recipientPrefill),
   });
   const { control, watch, getValues, handleSubmit } = methods;
   const recipientsArray = useFieldArray({ control, name: 'recipients' });
