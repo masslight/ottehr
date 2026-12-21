@@ -1,9 +1,8 @@
-import Oystehr, { User } from '@oystehr/sdk';
+import Oystehr, { RoleListItem, User } from '@oystehr/sdk';
 import { captureException, captureMessage } from '@sentry/node-core/light';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
-import { createFetchClientWithOystehrAuth, FetchClientWithOysterAuth } from 'utils/lib/helpers/helpers';
-import { getSecret, Secrets } from 'utils/lib/secrets';
+import { Secrets } from 'utils/lib/secrets';
 import {
   ErxUnenrollmentOutcome,
   UserActivationZambdaInput,
@@ -30,9 +29,7 @@ export const index = wrapHandler('user-activation', async (input: ZambdaInput): 
   console.debug('validateRequestParameters success');
 
   oystehrToken = await checkOrCreateM2MClientToken(oystehrToken, secrets);
-  const PROJECT_API = getSecret('PROJECT_API', secrets);
   const oystehr = createClinicalOystehrClient(oystehrToken, secrets);
-  const fetchClient = createFetchClientWithOystehrAuth({ authToken: oystehrToken });
   let user = await oystehr.user.get({ id: userId });
   console.log(
     `user before ${userActivationMode === 'activate' ? 'activating' : 'deactivating'}: `,
@@ -41,9 +38,9 @@ export const index = wrapHandler('user-activation', async (input: ZambdaInput): 
 
   let response: UserActivationZambdaOutput = {};
   if (userActivationMode === 'activate') {
-    response = await activateUser(user, fetchClient, PROJECT_API, oystehr);
+    response = await activateUser(user, oystehr);
   } else if (userActivationMode === 'deactivate') {
-    response = await deactivateUser(user, fetchClient, PROJECT_API, oystehr);
+    response = await deactivateUser(user, oystehr);
   }
 
   user = await oystehr.user.get({ id: userId });
@@ -58,12 +55,7 @@ export const index = wrapHandler('user-activation', async (input: ZambdaInput): 
   };
 });
 
-async function deactivateUser(
-  user: User,
-  client: FetchClientWithOysterAuth,
-  projectApi: string,
-  oystehr: Oystehr
-): Promise<UserActivationZambdaOutput> {
+async function deactivateUser(user: User, oystehr: Oystehr): Promise<UserActivationZambdaOutput> {
   // Deactivate Oystehr user by assigning Inactive role
   const userRoles = (user as any).roles;
   const userRoleIds = userRoles.map((role: any) => role.id);
@@ -71,15 +63,15 @@ async function deactivateUser(
   let alreadyDeactivated = false;
   if (!userInactive) {
     console.log('searching for Inactive role in the the project');
-    let existingRoles;
+    let existingRoles: RoleListItem[];
     try {
-      existingRoles = await client.oystehrFetch('GET', `${projectApi}/iam/role`);
+      existingRoles = await oystehr.role.list();
     } catch (error) {
       console.error(error);
       throw new Error('Error searching for existing roles');
     }
 
-    const inactiveRole = existingRoles.find((role: any) => role.name === 'Inactive');
+    const inactiveRole = existingRoles.find((role) => role.name === 'Inactive');
     if (!inactiveRole) {
       throw new Error('Error searching for Inactive role');
     }
@@ -93,9 +85,7 @@ async function deactivateUser(
 
     console.log('deactivating user');
     try {
-      await client.oystehrFetch('PATCH', `${projectApi}/user/${user.id}`, {
-        roles: [...userRoleIds, inactiveRole.id],
-      });
+      await oystehr.user.update({ id: user.id, roles: [...userRoleIds, inactiveRole.id] });
     } catch (error) {
       console.error(error);
       throw new Error('Failed to deactivate user');
@@ -118,12 +108,7 @@ async function deactivateUser(
   };
 }
 
-async function activateUser(
-  user: User,
-  client: FetchClientWithOysterAuth,
-  projectApi: string,
-  oystehr: Oystehr
-): Promise<UserActivationZambdaOutput> {
+async function activateUser(user: User, oystehr: Oystehr): Promise<UserActivationZambdaOutput> {
   // Activating Oystehr user by removing Inactive role
   const userRoles = (user as any).roles;
   const userInactive = userRoles.find((role: any) => role.name === 'Inactive');
@@ -132,9 +117,7 @@ async function activateUser(
 
     console.log('activating user');
     try {
-      await client.oystehrFetch('PATCH', `${projectApi}/user/${user.id}`, {
-        roles: [...userRoleIds],
-      });
+      await oystehr.user.update({ id: user.id, roles: [...userRoleIds] });
     } catch (error) {
       console.error(error);
       throw new Error('Failed to activate user');

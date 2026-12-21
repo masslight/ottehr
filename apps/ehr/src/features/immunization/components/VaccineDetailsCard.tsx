@@ -194,6 +194,7 @@ export const VaccineDetailsCard: React.FC<Props> = ({ order, onFinished }) => {
             errors={attempted ? errorsFor(administrationType) : []}
             readOnly={isReadOnly}
             needAdministration
+            savedOrder={order}
           >
             <Sentence>
               Emergency contact:{' '}

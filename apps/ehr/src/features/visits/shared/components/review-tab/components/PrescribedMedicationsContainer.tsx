@@ -7,6 +7,7 @@ import {
 } from 'src/features/visits/shared/components/NoteSectionHeading';
 import { useApiClients } from 'src/hooks/useAppClients';
 import { formatPhoneNumberDisplay, formatZipcodeForDisplay } from 'utils/lib/helpers/helpers';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import { useVisitNote } from '../../../hooks/useVisitNote';
 import { PrescribedMedicationReviewItem } from './PrescribedMedicationReviewItem';
 
@@ -15,11 +16,9 @@ export const PrescribedMedicationsContainer: FC = () => {
   const { oystehr } = useApiClients();
   const { data: note } = useVisitNote();
 
-  const prescriptions = note?.plan.prescribedMedications;
+  const prescriptions = excludeCancelledPrescriptions(note?.plan.prescribedMedications);
 
-  const uniquePharmacyIds = [
-    ...new Set((prescriptions ?? []).map((m) => m.pharmacyId).filter((id): id is string => !!id)),
-  ];
+  const uniquePharmacyIds = [...new Set(prescriptions.map((m) => m.pharmacyId).filter((id): id is string => !!id))];
 
   const pharmacyQueries = useQueries({
     queries: uniquePharmacyIds.map((pharmacyId) => ({
@@ -33,7 +32,7 @@ export const PrescribedMedicationsContainer: FC = () => {
 
   // Group prescriptions by pharmacyId
   const groups = new Map<string | undefined, typeof prescriptions>();
-  for (const med of prescriptions ?? []) {
+  for (const med of prescriptions) {
     const key = med.pharmacyId;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(med);

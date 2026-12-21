@@ -1,18 +1,19 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, Resource } from 'fhir/r4b';
-import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
+import { SearchBillingClaimsInput, SearchBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import { SearchBillingClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
-import { CLAIM_SEARCH_TOO_BROAD_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { searchClaimsByFilters } from '../claim-filters';
 import {
   buildClaimFilterParams,
   CLAIM_LIST_PARAMS,
   enrichAndMapClaims,
   fetchClaimsPageByIds,
   hasInMemoryClaimFilter,
+  refuseOversizedClaimRead,
   scanMatchingClaims,
   sortScannedClaims,
 } from '../claim-search';
@@ -35,24 +36,41 @@ async function performEffect(
   oystehr: Oystehr,
   params: SearchBillingClaimsParams
 ): Promise<SearchBillingClaimsResponse> {
+  if ('filters' in params) return searchClaimsV2(oystehr, params);
+
   const filterParams = await buildClaimFilterParams({
     oystehr,
     params,
   });
 
-  try {
-    return await searchClaims({
+  return refuseOversizedClaimRead(() =>
+    searchClaims({
       oystehr,
       params,
       filterParams,
-    });
-  } catch (error) {
-    if (isResponseSizeExceededError(error)) {
-      console.error('Claim search exceeded the FHIR response size limit:', error);
-      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
-    }
-    throw error;
-  }
+    })
+  );
+}
+
+async function searchClaimsV2(
+  oystehr: Oystehr,
+  params: SearchBillingClaimsInputV2
+): Promise<SearchBillingClaimsResponse> {
+  const pageSize = params.pageSize ?? 25;
+  const offset = params.offset ?? 0;
+  const { claims, includedResources, total, incomplete } = await searchClaimsByFilters({
+    oystehr,
+    params,
+    offset,
+    count: pageSize,
+  });
+  return {
+    claims: await refuseOversizedClaimRead(() => enrichAndMapClaims({ oystehr, claims, includedResources })),
+    total,
+    offset,
+    pageSize,
+    incomplete,
+  };
 }
 
 async function searchClaims({
@@ -61,7 +79,7 @@ async function searchClaims({
   filterParams,
 }: {
   oystehr: Oystehr;
-  params: SearchBillingClaimsParams;
+  params: SearchBillingClaimsInput;
   filterParams: ClaimSearchParam[];
 }): Promise<SearchBillingClaimsResponse> {
   const pageSize = params.pageSize ?? 25;

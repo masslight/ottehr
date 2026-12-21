@@ -306,3 +306,12 @@ export const CLAIM_ACCIDENT_TYPE_DISPLAY_VALUES: Record<CLAIM_ACCIDENT_TYPE, str
 export const CLAIM_ACCIDENT_STATE_EXTENSION_URL = 'https://extensions.fhir.oystehr.com/rcm-claim-auto-accident-state';
 export const CODE_SYSTEM_CLAIM_ACCIDENT_DATE = 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-date-type';
 export const CODE_SYSTEM_CLAIM_ACCIDENT_DATE_CODE = '439';
+
+// Prior authorization numbers are Claim.supportingInfo entries: one for the entire claim (Loop 2300
+// REF*G1), and one per number the service lines reference by informationSequence (Loop 2400 REF*G1).
+export const CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE =
+  'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-info-number-type';
+export const CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION = 'G1';
+export const CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE =
+  'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-item-info-type';
+export const CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION = 'prior-authorization';

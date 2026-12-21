@@ -13,6 +13,7 @@ import {
   PATIENT_EDUCATION_APPROVED_ICD_EXTENSION_URL,
 } from 'utils/lib/types/data/paperwork/paperwork.constants';
 import { ALREADY_EXISTS_WITH_MESSAGE } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { z } from 'zod';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
@@ -64,10 +65,20 @@ export const index = wrapHandler(
 const complexValidation = async (validatedInput: ValidatedInput, oystehr: Oystehr): Promise<EffectInput> => {
   const { documentReferenceId, icdCodes } = validatedInput;
 
-  const target = await oystehr.fhir.get<DocumentReference>({
-    resourceType: 'DocumentReference',
-    id: documentReferenceId,
-  });
+  const [targetResult, othersResult] = await Promise.allSettled([
+    oystehr.fhir.get<DocumentReference>({
+      resourceType: 'DocumentReference',
+      id: documentReferenceId,
+    }),
+    getAllFhirSearchPages<DocumentReference>(
+      {
+        resourceType: 'DocumentReference',
+        params: [{ name: 'type', value: PATIENT_EDUCATION_APPROVED_DOC_TYPE_CODE }],
+      },
+      oystehr
+    ),
+  ]);
+  const target = settledValueOrThrow(targetResult);
 
   const isApproved = (target.type?.coding ?? []).some((c) => c.code === PATIENT_EDUCATION_APPROVED_DOC_TYPE_CODE);
   if (!isApproved) {
@@ -76,14 +87,11 @@ const complexValidation = async (validatedInput: ValidatedInput, oystehr: Oysteh
 
   // Reject duplicates against other approved-education DocumentReferences of the same language —
   // English and Spanish PDFs for the same ICD code are allowed to coexist.
-  const others = await getAllFhirSearchPages<DocumentReference>(
-    {
-      resourceType: 'DocumentReference',
-      params: [{ name: 'type', value: PATIENT_EDUCATION_APPROVED_DOC_TYPE_CODE }],
-    },
-    oystehr
+  const conflictingCodes = findConflictingApprovedEducationIcdCodes(
+    target,
+    settledValueOrThrow(othersResult),
+    icdCodes
   );
-  const conflictingCodes = findConflictingApprovedEducationIcdCodes(target, others, icdCodes);
   if (conflictingCodes.length > 0) {
     throw ALREADY_EXISTS_WITH_MESSAGE(
       `The following ICD codes are already used by other approved PDFs: ${conflictingCodes.join(', ')}`
