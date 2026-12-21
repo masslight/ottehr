@@ -223,7 +223,10 @@ describe('document link token and email body', () => {
 
     expect(subject).toBe(`Documents from ${BRANDING_CONFIG.projectName}`);
     expect(content).toContain(
-      `Sam &quot;Doc&quot; Stone at ${BRANDING_CONFIG.projectName} sent you information from their Electronic Health Record system.`
+      `Sam &quot;Doc&quot; Stone at ${BRANDING_CONFIG.projectName.replace(
+        /&/g,
+        '&amp;'
+      )} sent you information from their Electronic Health Record system.`
     );
     expect(content).toContain('<a href="https://patient.example.test/documents#t">Open documents</a>');
   });
@@ -241,7 +244,9 @@ describe('document link token and email body', () => {
     expect(content).toContain(
       "This is not an automated email. Sam Stone sent you these documents from within the practice's EHR."
     );
-    expect(content).toContain(`please delete it and contact ${BRANDING_CONFIG.projectName} at (212) 555-1111.`);
+    expect(content).toContain(
+      `please delete it and contact ${BRANDING_CONFIG.projectName.replace(/&/g, '&amp;')} at (212) 555-1111.`
+    );
   });
 
   it('points the recipient at the sender when no contact phone is known', () => {
