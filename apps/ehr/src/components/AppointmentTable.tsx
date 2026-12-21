@@ -15,7 +15,8 @@ import {
   useTheme,
 } from '@mui/material';
 import { DateTime } from 'luxon';
-import { ReactElement, useCallback, useState } from 'react';
+import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
+import { VisitStatusLabel } from 'utils/lib/types/api/appointment.types';
 import {
   GetVitalsForListOfEncountersResponseData,
   GetVitalsResponseData,
@@ -105,6 +106,24 @@ export default function AppointmentTable({
     ]
   );
 
+  const [selectedStatuses, setSelectedStatuses] = useState<VisitStatusLabel[]>([]);
+  const presentStatuses = useMemo(() => new Set(appointments.map((appointment) => appointment.status)), [appointments]);
+  const activeStatuses = selectedStatuses.filter((status) => presentStatuses.has(status));
+  const visibleAppointments = activeStatuses.length
+    ? appointments.filter((appointment) => activeStatuses.includes(appointment.status))
+    : appointments;
+  useEffect(() => {
+    setSelectedStatuses((current) =>
+      current.every((status) => presentStatuses.has(status))
+        ? current
+        : current.filter((status) => presentStatuses.has(status))
+    );
+  }, [presentStatuses]);
+  const toggleStatus = (status: VisitStatusLabel): void =>
+    setSelectedStatuses((current) =>
+      current.includes(status) ? current.filter((selected) => selected !== status) : [...current, status]
+    );
+
   const vitalsForAppointment = useCallback(
     (appointment: InPersonAppointmentInformation): GetVitalsResponseData | undefined => {
       return vitals?.[appointment.encounterId];
@@ -114,7 +133,12 @@ export default function AppointmentTable({
 
   return (
     <>
-      <AppointmentsStatusChipsCount appointments={appointments} />
+      <AppointmentsStatusChipsCount
+        appointments={appointments}
+        selectedStatuses={activeStatuses}
+        onToggleStatus={toggleStatus}
+        onResetStatuses={() => setSelectedStatuses([])}
+      />
       <Paper>
         <TableContainer sx={{ overflow: 'auto' }} data-testid={dataTestIds.dashboard.appointmentsTable(tab)}>
           <Table sx={TRACKING_BOARD_TABLE_SX}>
@@ -139,7 +163,7 @@ export default function AppointmentTable({
                         <Typography variant="subtitle2" sx={{ fontSize: '14px', fontWeight: 600 }}>
                           Waiting Room (
                           {
-                            appointments.filter((appointmentTemp) => {
+                            visibleAppointments.filter((appointmentTemp) => {
                               return appointmentTemp.status === 'arrived' || appointmentTemp.status === 'ready';
                             }).length
                           }
@@ -150,7 +174,7 @@ export default function AppointmentTable({
                   </TableRow>
                   {!collapseWaiting &&
                     // todo add logic to filter out appointments that are not waiting
-                    appointments
+                    visibleAppointments
                       .filter((appointmentTemp) => {
                         return appointmentTemp.status === 'arrived' || appointmentTemp.status === 'ready';
                       })
@@ -173,7 +197,7 @@ export default function AppointmentTable({
                       })}
                 </>
               ) : (
-                appointments?.map((appointment) => {
+                visibleAppointments?.map((appointment) => {
                   return (
                     <AppointmentTableRow
                       key={appointment.id}
@@ -215,7 +239,7 @@ export default function AppointmentTable({
                       <Typography variant="subtitle2" sx={{ fontSize: '14px', fontWeight: 600 }}>
                         Exam Rooms (
                         {
-                          appointments.filter((appointmentTemp) => {
+                          visibleAppointments.filter((appointmentTemp) => {
                             return appointmentTemp.status !== 'arrived' && appointmentTemp.status !== 'ready';
                           }).length
                         }
@@ -226,7 +250,7 @@ export default function AppointmentTable({
                 </TableRow>
                 {!collapseExam &&
                   // todo add logic to filter out appointments that are not in exam
-                  appointments
+                  visibleAppointments
                     .filter((appointmentTemp) => {
                       return appointmentTemp.status !== 'arrived' && appointmentTemp.status !== 'ready';
                     })
