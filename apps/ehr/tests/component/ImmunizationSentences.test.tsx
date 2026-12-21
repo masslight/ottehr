@@ -290,7 +290,7 @@ describe('ImmunizationSentences - the order', () => {
 
     await userEvent.setup().click(screen.getByTestId(dataTestIds.orderVaccinePage.vaccine));
 
-    expect(screen.getByText('Loading quick picks…')).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByText('No quick picks set up')).not.toBeInTheDocument();
   });
 

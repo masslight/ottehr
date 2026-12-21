@@ -205,7 +205,7 @@ describe('EditableMedicationCard - quick picks wait for the medication catalog',
     await user.click(screen.getByTestId('input-medicationId'));
 
     expect(screen.queryByRole('option', { name: QUICK_PICK_LABEL })).not.toBeInTheDocument();
-    expect(screen.getByText('Loading quick picks…')).toBeInTheDocument();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
 
     request.resolve(true);
     await user.click(await screen.findByRole('option', { name: QUICK_PICK_LABEL }));
@@ -267,7 +267,7 @@ describe('EditableMedicationCard - quick picks wait for the medication catalog',
     expect(paletteItem()).toBeUndefined();
     await user.click(screen.getByTestId('input-medicationId'));
     expect(screen.queryByRole('option', { name: QUICK_PICK_LABEL })).not.toBeInTheDocument();
-    expect(screen.queryByText('Loading quick picks…')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
 
     unmount();
     const retried = catalogRequest();

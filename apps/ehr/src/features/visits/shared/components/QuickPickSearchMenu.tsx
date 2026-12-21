@@ -175,7 +175,7 @@ export const QuickPickSearchMenu: FC<QuickPickSearchMenuProps> = ({
             </Box>
             {quickPickPicks.length === 0 &&
               (quickPicksLoading ? (
-                <MenuMessage>Loading quick picks…</MenuMessage>
+                <MenuMessage>Loading…</MenuMessage>
               ) : (
                 <MenuMessage>{quickPicks.length ? 'No quick picks match' : 'No quick picks set up'}</MenuMessage>
               ))}
