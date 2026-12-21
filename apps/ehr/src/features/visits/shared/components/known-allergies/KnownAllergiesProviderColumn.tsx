@@ -178,9 +178,13 @@ const AllergyListItem: FC<{
   const updateReactions = (reactions: string[]): void => {
     reactionDraft.current = undefined;
     const previousReactions = value.reactions;
+    const pendingNote = !value.current && !areNotesEqual;
+    if (pendingNote) updateNote.clear();
     patchReactions(reactions);
     updateChartData(
-      { allergies: [{ ...latestValue.current, reactions }] },
+      {
+        allergies: [{ ...latestValue.current, reactions, ...(pendingNote ? { note: note.trim() || undefined } : {}) }],
+      },
       {
         onSuccess: (data) => {
           setUpdatedAllergy(chartDataSetState, data.chartData.allergies?.[0]);

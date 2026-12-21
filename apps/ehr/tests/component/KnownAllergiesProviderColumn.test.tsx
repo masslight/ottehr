@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { BrowserRouter } from 'react-router-dom';
@@ -670,6 +670,25 @@ describe('KnownAllergiesProviderColumn', () => {
           ),
         { timeout: 3_000 }
       );
+    });
+
+    it('a note typed while the reaction list is open is saved with the reactions, in one request', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [{ ...savedAllergy(['rash'], false), note: 'old' }] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('hives'));
+      fireEvent.change(screen.getByLabelText('Notes for inactive allergy'), { target: { value: 'new note' } });
+
+      await waitFor(() =>
+        expect(mockSaveMutate).toHaveBeenCalledWith(
+          { allergies: [expect.objectContaining({ note: 'new note', reactions: ['hives', 'rash'] })] },
+          expect.any(Object)
+        )
+      );
+      await act(() => new Promise((resolve) => setTimeout(resolve, 1_700)));
+      expect(mockSaveMutate).toHaveBeenCalledTimes(1);
     });
 
     it('the status chip keeps the reactions', async () => {
