@@ -108,6 +108,7 @@ const AllergyListItem: FC<{
   const isAlreadySaved = !!value.resourceId;
   const latestValue = useRef(value);
   latestValue.current = value;
+  const reactionDraft = useRef<string[]>();
 
   const updateNote = useMemo(
     () =>
@@ -134,9 +135,13 @@ const AllergyListItem: FC<{
   );
 
   const updateCurrent = (newCurrentValue: boolean): void => {
+    const previousReactions = value.reactions;
+    const reactions = reactionDraft.current ?? value.reactions;
+    reactionDraft.current = undefined;
+    if (reactions !== previousReactions) patchReactions(reactions);
     updateChartData(
       {
-        allergies: [{ ...value, current: newCurrentValue, note: newCurrentValue ? undefined : value.note }],
+        allergies: [{ ...value, current: newCurrentValue, note: newCurrentValue ? undefined : value.note, reactions }],
       },
       {
         onSuccess: (data) => {
@@ -151,6 +156,7 @@ const AllergyListItem: FC<{
           enqueueSnackbar('An error has occurred while updating allergy status. Please try again.', {
             variant: 'error',
           });
+          if (reactions !== previousReactions) patchReactions(previousReactions);
         },
       }
     );
@@ -170,6 +176,7 @@ const AllergyListItem: FC<{
     );
 
   const updateReactions = (reactions: string[]): void => {
+    reactionDraft.current = undefined;
     const previousReactions = value.reactions;
     patchReactions(reactions);
     updateChartData(
@@ -250,6 +257,7 @@ const AllergyListItem: FC<{
               <ReactionBlank
                 value={value.reactions ?? []}
                 onCommit={updateReactions}
+                onDraftChange={(reactions) => (reactionDraft.current = reactions)}
                 disabledReason={isLoadingOrAwaiting || !isAlreadySaved ? 'Saving…' : undefined}
                 dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
               />

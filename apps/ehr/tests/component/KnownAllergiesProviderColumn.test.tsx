@@ -684,6 +684,27 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
+    it('the status chip pressed while the reaction list is open saves both in one request', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy(['rash'])] };
+      mockChartDataSetState.mockImplementationOnce((updater) => {
+        mockChartData = updater({ chartData: mockChartData }).chartData;
+      });
+      const { rerender } = render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      await user.click(option('hives'));
+      act(() => screen.getByRole('button', { name: 'Current' }).click());
+      rerender(<KnownAllergiesProviderColumn />);
+      await user.click(document.body);
+
+      expect(mockSaveMutate).toHaveBeenCalledTimes(1);
+      expect(mockSaveMutate).toHaveBeenCalledWith(
+        { allergies: [expect.objectContaining({ current: false, reactions: ['hives', 'rash'] })] },
+        expect.any(Object)
+      );
+    });
+
     it('ArrowUp from an empty search highlights "unknown", announces it and scrolls it into view', async () => {
       const scrollIntoView = vi.fn();
       const original = Element.prototype.scrollIntoView;
