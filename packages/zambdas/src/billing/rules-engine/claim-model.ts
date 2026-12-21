@@ -984,7 +984,7 @@ const setCareTeamRoleFromRendering = (model: RulesEngineClaimModel, role: ClaimC
   const rendering = getClaimRenderingCareTeamMember(model.claim)?.provider;
   if (!rendering?.reference || model.renderingProvider?.resourceType !== 'Practitioner') return false;
   setClaimCareTeamRoleProvider(model.claim, role, {
-    reference: rendering.reference,
+    reference: copySourceRef(model.renderingProvider) ?? rendering.reference,
     display: rendering.display ?? resourceDisplayName(model.renderingProvider),
   });
   return true;

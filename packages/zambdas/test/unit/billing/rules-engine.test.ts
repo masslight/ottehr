@@ -2333,14 +2333,14 @@ describe('referring / ordering / supervising providers', () => {
     expect(getClaimRenderingCareTeamMember(m.claim)?.provider?.reference).toBe('Practitioner/rendering-copy');
   });
 
-  it("points a role at the claim's rendering provider, reading back as the rendering provider's source", () => {
+  it("points a role at the claim's rendering provider's source practitioner, not its working copy", () => {
     const m = withRendering();
 
     expect(writeField(m, 'supervisingProvider.ref', { source: 'renderingProvider' })).toBe(true);
     expect(writeField(m, 'orderingProvider.ref', { source: 'renderingProvider' })).toBe(true);
 
     expect(getClaimCareTeamRoleMember(m.claim, 'supervising')?.provider).toEqual({
-      reference: 'Practitioner/rendering-copy',
+      reference: 'Practitioner/doc-src',
       display: 'Smith',
     });
     expect(roleCode(m, 3)).toBe('DQ');
@@ -2349,17 +2349,62 @@ describe('referring / ordering / supervising providers', () => {
     expect(readField(m, 'orderingProvider.ref', 'claim')).toBe('Practitioner/doc-src');
   });
 
-  it('follows a rendering provider an earlier action swapped in this run (its urn reference)', () => {
+  it('follows a rendering provider an earlier action swapped in this run, by its source', () => {
     const m = withRendering();
     m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
     expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-ref')).toBe(true);
 
     expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
 
-    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe(
-      `urn:uuid:${m.renderingProvider!.id}`
-    );
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe('Practitioner/doc-ref');
     expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+  });
+
+  it('keeps reading a role taken from rendering as that provider after rendering changes', () => {
+    const m = withRendering();
+    m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+
+    expect(readField(m, 'renderingProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-src');
+  });
+
+  it('never references a rendering copy that a later swap in the same run supersedes', () => {
+    const other: Practitioner = { ...referrer, id: 'doc-other', name: [{ given: ['Otto'], family: 'Other' }] };
+    const m = withRendering();
+    m.referenceResources = new Map([
+      ['Practitioner/doc-ref', referrer],
+      ['Practitioner/doc-other', other],
+    ]);
+    expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+    const supersededCopyId = m.renderingProvider!.id!;
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-other')).toBe(true);
+
+    // The first copy is never created, so nothing on the claim may point at its urn.
+    expect(m.createdCopyIds?.has(supersededCopyId)).toBe(false);
+    const references = (m.claim.careTeam ?? []).map((member) => member.provider.reference);
+    expect(references).not.toContain(`urn:uuid:${supersededCopyId}`);
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+    expect(readField(m, 'renderingProvider.ref', 'claim')).toBe('Practitioner/doc-other');
+  });
+
+  it('reads a saved role that still points at the rendering working copy as its source', () => {
+    const m = withRendering();
+    m.claim.careTeam!.push({
+      sequence: 3,
+      provider: { reference: 'Practitioner/rendering-copy' },
+      role: {
+        coding: [
+          { system: 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-referring-provider-type', code: DN },
+        ],
+      },
+    });
+
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-src');
   });
 
   it('replaces an existing member of the role, and an empty value removes it', () => {
@@ -2440,7 +2485,7 @@ describe('referring / ordering / supervising providers', () => {
     expect(result.error).toBeUndefined();
     expect(result.held).toBe(false);
     expect(result.appliedActions).toHaveLength(1);
-    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe('Practitioner/rendering-copy');
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe('Practitioner/doc-src');
     // A second run sees the role filled and changes nothing.
     const before = structuredClone(m.claim.careTeam);
     expect(executeRule(rule, m).appliedActions).toHaveLength(0);
