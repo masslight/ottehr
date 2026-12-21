@@ -706,6 +706,15 @@ describe('compileClaimFilters: conditions matched over the claim', () => {
     ).toBe(false);
   });
 
+  it.each(['0009-0047-01', '00009-047-01', '00009-0047-1', '00009-0047-01', '00009004701'])(
+    'matches an NDC typed as %s against the 11 digits stored on the line',
+    async (ndc) => {
+      const subject = claim('a', { item: [line({ cpt: 'J1100', ndc: '00009004701' })] });
+      expect(await matches([{ field: 'ndcCode', op: 'anyOf', values: [typed(ndc)] }], subject)).toBe(true);
+      expect(await matches([{ field: 'ndcCode', op: 'noneOf', values: [typed(ndc)] }], subject)).toBe(false);
+    }
+  );
+
   it('spreads "all of" over the lines and reads "none of" as no line having any', async () => {
     const subject = claim('a', {
       item: [line({ cpt: '99213', modifiers: ['25'] }), line({ cpt: '87880', modifiers: ['QW'] })],
