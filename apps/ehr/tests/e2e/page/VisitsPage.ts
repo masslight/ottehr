@@ -162,7 +162,13 @@ export async function expectVisitsPage(page: Page): Promise<VisitsPage> {
   return new VisitsPage(page);
 }
 
-export async function openVisitsPage(page: Page): Promise<VisitsPage> {
-  await page.goto(`/visits`);
+export async function openVisitsPage(page: Page, options?: { visitTypes?: string[] }): Promise<VisitsPage> {
+  if (options?.visitTypes?.length) {
+    const today = DateTime.now().toISODate();
+    const params = new URLSearchParams({ visitType: options.visitTypes.join(','), dateFrom: today, dateTo: today });
+    await page.goto(`/visits?${params.toString()}`);
+  } else {
+    await page.goto(`/visits`);
+  }
   return expectVisitsPage(page);
 }
