@@ -67,6 +67,8 @@ export const dataTestIds = {
     stickyHeader: 'tracking-board-sticky-header',
     arrivedButton: 'arrived-button',
     appointmentStatus: 'appointment-status',
+    statusFilterChip: (status: string) => `status-filter-chip-${status.replace(/ /g, '-')}`,
+    statusFilterReset: 'status-filter-reset',
     chatButton: 'Chat-outlined-icon',
     patientName: 'patient-name',
     patientFriendlyId: 'patient-friendly-id',

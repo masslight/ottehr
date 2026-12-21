@@ -118,9 +118,11 @@ export const IN_PERSON_CHIP_STATUS_MAP: {
 export function InPersonAppointmentStatusChip({
   status,
   count,
+  muted,
 }: {
   status: VisitStatusLabel | undefined;
   count?: number;
+  muted?: boolean;
 }): ReactElement {
   if (!status) {
     return <></>;
@@ -136,10 +138,10 @@ export function InPersonAppointmentStatusChip({
       style={{
         fontSize: '12px',
         borderRadius: '4px',
-        border: `${['pending', 'checked out'].includes(status) ? '1px solid #BFC2C6' : 'none'}`,
+        border: `${muted || ['pending', 'checked out'].includes(status) ? '1px solid #BFC2C6' : 'none'}`,
         textTransform: 'uppercase',
-        background: IN_PERSON_CHIP_STATUS_MAP[status].background.primary,
-        color: IN_PERSON_CHIP_STATUS_MAP[status].color.primary,
+        background: muted ? '#FFFFFF' : IN_PERSON_CHIP_STATUS_MAP[status].background.primary,
+        color: muted ? '#757575' : IN_PERSON_CHIP_STATUS_MAP[status].color.primary,
         display: 'inline-block',
         padding: '2px 8px 0 8px',
         verticalAlign: 'middle',
