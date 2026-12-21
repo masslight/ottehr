@@ -32,7 +32,7 @@ is performed.
 
 This reference lists every supported condition property, operator, and action. It is generated from
 the same catalog that drives the rule builder and the rule runs, so it always matches what the rules
-actually support (139 properties, 115 of them settable).
+actually support (142 properties, 118 of them settable).
 
 ## Conditions
 
@@ -246,6 +246,14 @@ Which operators a property supports depends on its type (see the property tables
 | License number | `renderingProvider.licenseNumber` | text | equals, does not equal, is one of, is not one of, contains, does not contain, starts with, does not start with, matches pattern, does not match pattern, is present, is empty | yes | The rendering provider's professional license number (individual providers only; setting it on an organization provider fails the rule). A license number needs a license state: setting a number when the license has no state fails the rule, so set the state first. |
 | License state | `renderingProvider.licenseState` | one of the listed values | equals, does not equal, is one of, is not one of, matches pattern, does not match pattern, is present, is empty | yes | The state that issued the rendering provider's professional license (individual providers only; setting it on an organization provider fails the rule). Clearing it while the license still has a number fails the rule — clear the number first. Allowed values: any two-letter US state/territory code. |
 
+### Referring, ordering and supervising providers
+
+| Property | ID | Type | Operators | Settable | Description |
+| --- | --- | --- | --- | --- | --- |
+| Referring provider | `referringProvider.ref` | provider reference | equals, does not equal, is one of, is not one of, is present, is empty | yes | The claim's referring provider: an individual provider from the Rendering Providers page. Conditions compare against that reference resource (or, when the referring provider is the claim's rendering provider, the resource the rendering provider was copied from). Setting it points the referring provider at the chosen provider, or at the claim's rendering provider as it stands when the action runs (see Provider sources) — that fails the rule when the claim has no rendering provider or its rendering provider is an organization. Setting an empty value removes it. |
+| Ordering provider | `orderingProvider.ref` | provider reference | equals, does not equal, is one of, is not one of, is present, is empty | yes | The claim's ordering provider (claim-level, separate from the ordering providers on service lines): an individual provider from the Rendering Providers page. Conditions compare against that reference resource (or, when the ordering provider is the claim's rendering provider, the resource the rendering provider was copied from). Setting it points the ordering provider at the chosen provider, or at the claim's rendering provider as it stands when the action runs (see Provider sources) — that fails the rule when the claim has no rendering provider or its rendering provider is an organization. Setting an empty value removes it. |
+| Supervising provider | `supervisingProvider.ref` | provider reference | equals, does not equal, is one of, is not one of, is present, is empty | yes | The claim's supervising provider: an individual provider from the Rendering Providers page. Conditions compare against that reference resource (or, when the supervising provider is the claim's rendering provider, the resource the rendering provider was copied from). Setting it points the supervising provider at the chosen provider, or at the claim's rendering provider as it stands when the action runs (see Provider sources) — that fails the rule when the claim has no rendering provider or its rendering provider is an organization. Setting an empty value removes it. |
+
 ### Billing provider
 
 | Property | ID | Type | Operators | Settable | Description |
@@ -353,7 +361,7 @@ A matched branch's outcome is a list of actions, applied in order:
 
 | Action | Description |
 | --- | --- |
-| Set a property (`setField`) | Sets one of the settable claim properties above to a new value. Setting an empty value clears the property. The change is written to the claim's working-copy resources and recorded in the claim history, attributed to the specific rule that made it (linked from the history view). If the property cannot be set (unknown or read-only property, invalid value, or the target resource is missing from the claim), the rule fails and the claim is held. |
+| Set a property (`setField`) | Sets one of the settable claim properties above to a new value. Setting an empty value clears the property. The referring, ordering and supervising providers can also be set to the claim's rendering provider (see Provider sources). The change is written to the claim's working-copy resources and recorded in the claim history, attributed to the specific rule that made it (linked from the history view). If the property cannot be set (unknown or read-only property, invalid value, or the target resource is missing from the claim), the rule fails and the claim is held. |
 | Apply a tag (`applyTag`) | Adds a tag to the claim (no-op if the claim already carries it). Applying the **Hold** tag holds the claim: the run stops and the on-success effect does not happen. |
 | Add a service line (`addServiceLine`) | Appends a new service line built from the fields below and recomputes the claim's billed total. Blank optional fields use the claim editor's defaults, and the new line is tied to the claim's rendering provider when one is set. The service date can be a literal date or one of the derived sources below. An invalid field value fails the rule and holds the claim. |
 | Update service lines (`updateServiceLines`) | Applies one change (an updatable service line property + value; for modifiers, a set/add/remove operation) to every line matching the action's line predicate. When updating the service date, the value can be a literal date or one of the derived sources below; when updating the place of service, the value can be a literal CMS code or copied from the claim's facility (see Place of service sources). Zero matching lines is a no-op, not a failure — pair the action with a condition when a match must exist. An invalid value or an operation that doesn't apply to the property fails the rule and holds the claim. Changing charges recomputes the claim's billed total. |
@@ -401,5 +409,18 @@ come from one of:
 | Claim's facility place of service | The CMS place-of-service code configured on the claim's service facility. |
 
 "Exact code" is the default. Service line **matching** always compares against a literal code.
+
+### Provider sources
+
+The new value of "Set a property" on the referring, ordering or supervising provider can come from
+one of:
+
+| Source | Description |
+| --- | --- |
+| Provider from list | An individual provider picked on the rule. |
+| Claim's rendering provider | The claim's rendering provider as it stands when the action runs (including a rendering provider an earlier action set). A later change to the rendering provider does not move the role along with it. |
+
+"Provider from list" is the default. Conditions on these properties always compare against a
+provider reference.
 
 Actions after a failed action or after the **Hold** tag do not run.

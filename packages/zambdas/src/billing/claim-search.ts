@@ -44,6 +44,7 @@ import {
   determineRulesEngineForClaim,
   fhirName,
   findRef,
+  getClaimRenderingCareTeamMember,
   getClaimService,
   getClaimStatus,
   getClaimType,
@@ -916,7 +917,7 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
   const sortedInsurance = sortClaimInsurance(claim);
   const coverage = findRef<Coverage>(lookups.coverages, sortedInsurance[0]?.coverage?.reference);
   const billed = claim.total?.value ?? 0;
-  const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const renderingRef = getClaimRenderingCareTeamMember(claim)?.provider?.reference;
   const renderingProvider = findRef<Practitioner | Organization>(lookups.providers, renderingRef);
   const patientName = fhirName(patient);
   const serviceDate = getClaimServiceDay(claim);

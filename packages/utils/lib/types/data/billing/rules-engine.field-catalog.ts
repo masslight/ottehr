@@ -21,12 +21,15 @@ import {
   DateValue,
   DIAGNOSIS_POINTER_MODES,
   effectiveDiagnosisMode,
+  literalSetFieldValue,
   operatorIsMultiValue,
   operatorIsRegex,
   operatorNeedsValue,
   operatorTakesFragment,
   POS_SOURCE_KIND,
   PosSourceKind,
+  PROVIDER_SOURCE_KIND,
+  ProviderSourceKind,
   RuleAction,
   RuleCondition,
   RuleConditional,
@@ -36,6 +39,7 @@ import {
   ServiceLineMatch,
   ServiceLineSetOperation,
   ServiceLineSetValue,
+  SetFieldValue,
 } from './rules-engine.schemas';
 
 // Catalog of the logical claim fields rules can condition on and (where settable) set. This is the
@@ -60,6 +64,7 @@ export type RuleFieldGroup =
   | 'quaternaryInsurance'
   | 'quaternaryPolicyHolder'
   | 'renderingProvider'
+  | 'careTeam'
   | 'billingProvider'
   | 'serviceFacility'
   | 'tags'
@@ -81,6 +86,7 @@ export const RULE_FIELD_GROUPS: RuleFieldGroup[] = [
   'quaternaryInsurance',
   'quaternaryPolicyHolder',
   'renderingProvider',
+  'careTeam',
   'billingProvider',
   'serviceFacility',
   'tags',
@@ -102,6 +108,7 @@ export const RULE_FIELD_GROUP_LABELS: Record<RuleFieldGroup, string> = {
   quaternaryInsurance: 'Quaternary insurance',
   quaternaryPolicyHolder: 'Quaternary insurance policy holder',
   renderingProvider: 'Rendering provider',
+  careTeam: 'Referring, ordering and supervising providers',
   billingProvider: 'Billing provider',
   serviceFacility: 'Service facility',
   tags: 'Tags',
@@ -219,6 +226,8 @@ export interface RuleFieldDef extends FieldDefBase<RuleFieldValueType> {
   // provider-typed fields: which provider list the value is picked from (and, at save time, which
   // role tag the referenced resource must carry).
   providerRole?: 'rendering' | 'billing';
+  individualProviderOnly?: boolean;
+  providerSources?: ProviderSourceKind[];
   itemCatalog?: FieldCatalogType;
 }
 
@@ -583,6 +592,42 @@ const providerFields = (prefix: 'renderingProvider' | 'billingProvider', noun: s
   ];
 };
 
+export const CARE_TEAM_PROVIDER_FIELD_IDS = [
+  'referringProvider.ref',
+  'orderingProvider.ref',
+  'supervisingProvider.ref',
+] as const;
+export type CareTeamProviderFieldId = (typeof CARE_TEAM_PROVIDER_FIELD_IDS)[number];
+
+const careTeamProviderField = (id: CareTeamProviderFieldId, label: string, noun: string, note = ''): RuleFieldDef => ({
+  id,
+  label,
+  group: 'careTeam',
+  valueType: 'provider',
+  operators: REF_OPS,
+  settable: true,
+  description:
+    `The claim's ${noun}${note}: an individual provider from the Rendering Providers page. Conditions compare against ` +
+    `that reference resource (or, when the ${noun} is the claim's rendering provider, the resource the rendering ` +
+    `provider was copied from). Setting it points the ${noun} at the chosen provider, or at the claim's rendering ` +
+    'provider as it stands when the action runs (see Provider sources) — that fails the rule when the claim has no ' +
+    'rendering provider or its rendering provider is an organization. Setting an empty value removes it.',
+  providerRole: 'rendering',
+  individualProviderOnly: true,
+  providerSources: [PROVIDER_SOURCE_KIND.renderingProvider],
+});
+
+const CARE_TEAM_PROVIDER_FIELDS: RuleFieldDef[] = [
+  careTeamProviderField('referringProvider.ref', 'Referring provider', 'referring provider'),
+  careTeamProviderField(
+    'orderingProvider.ref',
+    'Ordering provider',
+    'ordering provider',
+    ' (claim-level, separate from the ordering providers on service lines)'
+  ),
+  careTeamProviderField('supervisingProvider.ref', 'Supervising provider', 'supervising provider'),
+];
+
 // ---------------------------------------------------------------------------
 // Service line properties.
 //
@@ -943,6 +988,9 @@ export const RULE_FIELD_CATALOG: RuleFieldDef[] = [
     optionsDocNote: STATE_OPTIONS_DOC_NOTE,
   },
 
+  // --- Referring / ordering / supervising providers ---
+  ...CARE_TEAM_PROVIDER_FIELDS,
+
   // --- Billing provider ---
   ...providerFields('billingProvider', 'billing provider'),
   {
@@ -1293,6 +1341,20 @@ export function derivedPosValueProblem(value: ServiceLineSetValue): string | und
   return known.includes(value.source) ? undefined : 'Unknown place of service source';
 }
 
+export const EXACT_PROVIDER_SOURCE = 'exact' as const;
+export type ProviderSourceSelectValue = ProviderSourceKind | typeof EXACT_PROVIDER_SOURCE;
+
+export const PROVIDER_SOURCE_CATALOG: { value: ProviderSourceSelectValue; label: string; description: string }[] = [
+  { value: 'exact', label: 'Provider from list', description: 'An individual provider picked on the rule.' },
+  {
+    value: 'renderingProvider',
+    label: "Claim's rendering provider",
+    description:
+      "The claim's rendering provider as it stands when the action runs (including a rendering provider an earlier " +
+      'action set). A later change to the rendering provider does not move the role along with it.',
+  },
+];
+
 // One add-line field's format problem, or undefined when the value is acceptable. Shared by the rule
 // builder (per-field validation messages) and save-time validation; claim-dependent checks (e.g. a
 // pointer beyond the claim's diagnosis count) happen at apply time in the engine.
@@ -1562,7 +1624,7 @@ const FACILITY_REF_REGEX = /^Location\/[A-Za-z0-9.-]{1,64}$/;
 // Strict single-value check against a def's options / valueType / format. Used for exact-match
 // condition values and written values; fragment operators bypass it (a partial NPI is legitimate).
 const strictValueProblem = (
-  def: Pick<RuleFieldDef, 'valueType' | 'options' | 'format'>,
+  def: Pick<RuleFieldDef, 'valueType' | 'options' | 'format' | 'individualProviderOnly'>,
   value: string
 ): string | undefined => {
   if (def.options && !def.options.some((option) => option.value === value)) {
@@ -1572,6 +1634,9 @@ const strictValueProblem = (
   if (def.valueType === 'number' && !Number.isFinite(Number(value))) return NUMBER_VALUE_PROBLEM;
   if (def.valueType === 'provider' && !PROVIDER_REF_REGEX.test(value)) {
     return 'Must be a provider reference (Practitioner/<id> or Organization/<id>)';
+  }
+  if (def.valueType === 'provider' && def.individualProviderOnly && !value.startsWith('Practitioner/')) {
+    return 'Must be an individual provider (Practitioner/<id>)';
   }
   if (def.valueType === 'facility' && !FACILITY_REF_REGEX.test(value)) {
     return 'Must be a facility reference (Location/<id>)';
@@ -1588,7 +1653,7 @@ const strictValueProblem = (
 // regex operators require a compilable pattern; fragment operators skip the strict checks;
 // exact-match operators validate each value in full.
 export function ruleConditionValueProblem(
-  def: Pick<RuleFieldDef, 'valueType' | 'options' | 'format'>,
+  def: Pick<RuleFieldDef, 'valueType' | 'options' | 'format' | 'individualProviderOnly'>,
   operator: RuleOperator,
   value: RuleConditionValue | undefined
 ): string | undefined {
@@ -1609,11 +1674,19 @@ export function ruleConditionValueProblem(
 }
 
 // A setField value's problem, or undefined. Empty means "clear the property" and is allowed unless
-// the field's writer requires a value (requiredOnSet); non-empty values are validated in full.
+// the field's writer requires a value (requiredOnSet); non-empty values are validated in full. A
+// derived-source object is valid only for a field that lists that source in providerSources.
 export function setFieldValueProblem(
-  def: Pick<RuleFieldDef, 'valueType' | 'options' | 'format' | 'requiredOnSet'>,
-  value: string | null | undefined
+  def: Pick<
+    RuleFieldDef,
+    'valueType' | 'options' | 'format' | 'requiredOnSet' | 'individualProviderOnly' | 'providerSources'
+  >,
+  value: SetFieldValue | undefined
 ): string | undefined {
+  if (value != null && typeof value === 'object') {
+    if (!def.providerSources?.length) return 'This property does not accept a derived value';
+    return (def.providerSources as string[]).includes(value.source) ? undefined : 'Unknown provider source';
+  }
   const trimmed = value?.trim() ?? '';
   if (trimmed === '') return def.requiredOnSet ? VALUE_REQUIRED_PROBLEM : undefined;
   return strictValueProblem({ ...def, options: def.options && settableOptions(def.options) }, trimmed);
@@ -1765,7 +1838,8 @@ export function collectSetServiceValues(rule: { conditional: RuleConditional }):
   const values: string[] = [];
   forEachRuleAction(rule, (action) => {
     if (action.type !== 'setField' || action.field !== SERVICE_FIELD_ID) return;
-    if (action.value && !values.includes(action.value)) values.push(action.value);
+    const value = literalSetFieldValue(action.value);
+    if (value && !values.includes(value)) values.push(value);
   });
   return values;
 }
@@ -1779,7 +1853,7 @@ export function collectSetNioIds(rule: { conditional: RuleConditional }): string
   const ids: string[] = [];
   forEachRuleAction(rule, (action) => {
     if (action.type !== 'setField' || action.field !== NON_INSURANCE_PAYER_FIELD_ID) return;
-    const id = action.value?.trim();
+    const id = literalSetFieldValue(action.value)?.trim();
     if (id && !ids.includes(id)) ids.push(id);
   });
   return ids;
@@ -1794,7 +1868,7 @@ export function collectSetPayerIds(rule: { conditional: RuleConditional }): stri
   forEachRuleAction(rule, (action) => {
     // This is an action, so it is hard-coded to top-level field catalog
     if (action.type !== 'setField' || getFieldDef(action.field, 'claim')?.valueType !== 'payer') return;
-    const id = action.value?.trim();
+    const id = literalSetFieldValue(action.value)?.trim();
     if (id && !ids.includes(id)) ids.push(id);
   });
   return ids;
@@ -1808,7 +1882,8 @@ export function collectSetResourceRefs(rule: { conditional: RuleConditional }): 
     // This is an action, so it is hard-coded to top-level field catalog
     const def = getFieldDef(action.field, 'claim');
     if (def?.valueType !== 'provider' && def?.valueType !== 'facility') return;
-    const ref = action.value?.trim();
+    // A derived provider source names no reference resource: nothing to verify or prefetch.
+    const ref = literalSetFieldValue(action.value)?.trim();
     const key = `${action.field}|${ref}`;
     if (!ref || seen.has(key)) return;
     seen.add(key);

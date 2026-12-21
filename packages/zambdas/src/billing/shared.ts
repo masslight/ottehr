@@ -15,6 +15,7 @@ import {
   ChargeItemDefinition,
   ChargeItemDefinitionPropertyGroup,
   Claim,
+  ClaimCareTeam,
   ClaimItem,
   ClaimItemDetail,
   ClaimResponse,
@@ -951,6 +952,49 @@ export function setClaimRenderingProviderCareTeam(claim: Claim, provider: Refere
   }));
 }
 
+export const getClaimRenderingCareTeamMember = (claim: Claim): ClaimCareTeam | undefined =>
+  claim.careTeam?.find((member) => member.sequence === 1);
+
+export const CLAIM_CARE_TEAM_ROLE_CODE = {
+  referring: 'DN',
+  ordering: 'DK',
+  supervising: 'DQ',
+} as const;
+export type ClaimCareTeamRole = keyof typeof CLAIM_CARE_TEAM_ROLE_CODE;
+
+const careTeamMemberHasRole = (member: ClaimCareTeam, role: ClaimCareTeamRole): boolean =>
+  !!member.role?.coding?.some(
+    (coding) =>
+      coding.system === CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE &&
+      coding.code === CLAIM_CARE_TEAM_ROLE_CODE[role]
+  );
+
+export const getClaimCareTeamRoleMember = (claim: Claim, role: ClaimCareTeamRole): ClaimCareTeam | undefined =>
+  claim.careTeam?.find((member) => careTeamMemberHasRole(member, role));
+
+export function setClaimCareTeamRoleProvider(
+  claim: Claim,
+  role: ClaimCareTeamRole,
+  provider: Reference | undefined
+): void {
+  const others = (claim.careTeam ?? []).filter((member) => !careTeamMemberHasRole(member, role));
+  if (!provider) {
+    claim.careTeam = others.length ? others : undefined;
+    return;
+  }
+  const sequence = Math.max(2, ...others.map((member) => member.sequence)) + 1;
+  claim.careTeam = [
+    ...others,
+    {
+      sequence,
+      provider,
+      role: {
+        coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code: CLAIM_CARE_TEAM_ROLE_CODE[role] }],
+      },
+    },
+  ];
+}
+
 const PROTECTED_OVERRIDE_KEYS = new Set(['id', 'meta', 'resourceType', 'extension']);
 
 export function sanitizeOverrides(overrides?: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -1156,7 +1200,7 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     .sort((a, b) => (b.focal ? 1 : 0) - (a.focal ? 1 : 0))
     .map((entry) => entry.coverage?.reference)
     .filter((ref): ref is string => !!ref && ref.startsWith('Coverage/'));
-  const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const renderingRef = getClaimRenderingCareTeamMember(claim)?.provider?.reference;
 
   const queries = coverageRefs.map(
     (ref) => `/Coverage?_id=${ref.replace('Coverage/', '')}&_include=Coverage:subscriber`

@@ -79,8 +79,18 @@ import {
 } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_EXTENSION_URL } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { RULES_ENGINE_INSURANCES, RulesEngineInsurance } from 'utils/lib/types/data/billing/rules-engine.constants';
-import { FieldCatalogType, getServiceLinePropertyDef } from 'utils/lib/types/data/billing/rules-engine.field-catalog';
-import { ServiceLineSetOperation, ServiceLineSetValue } from 'utils/lib/types/data/billing/rules-engine.schemas';
+import {
+  CareTeamProviderFieldId,
+  FieldCatalogType,
+  getServiceLinePropertyDef,
+} from 'utils/lib/types/data/billing/rules-engine.field-catalog';
+import {
+  DerivedProviderSource,
+  PROVIDER_SOURCE_KIND,
+  ServiceLineSetOperation,
+  ServiceLineSetValue,
+  SetFieldValue,
+} from 'utils/lib/types/data/billing/rules-engine.schemas';
 import { isoDateRegex, taxIdRegex, zipRegex } from 'utils/lib/validation/regex';
 import { removeExtension, updateExtension } from '../../shared/helpers';
 import {
@@ -96,6 +106,7 @@ import {
   attachCoverageToClaim,
   buildClaimCoverageCopies,
   buildUpdatedClaimStatusTags,
+  ClaimCareTeamRole,
   claimHasRealCoverage,
   CODE_SYSTEM_NUBC_REVENUE,
   copySourceRef,
@@ -107,6 +118,8 @@ import {
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
   getClaimBillType,
+  getClaimCareTeamRoleMember,
+  getClaimRenderingCareTeamMember,
   getClaimService,
   getClaimSupportingInfo,
   getClaimType,
@@ -117,6 +130,7 @@ import {
   prepareWorkingCopy,
   removeClaimSupportingInfo,
   resourceDisplayName,
+  setClaimCareTeamRoleProvider,
   setClaimRenderingProviderCareTeam,
   setClia,
   setCoverageRelationship,
@@ -660,6 +674,23 @@ const providerReaders = (
   },
 });
 
+const CARE_TEAM_FIELD_ROLES: Record<CareTeamProviderFieldId, ClaimCareTeamRole> = {
+  'referringProvider.ref': 'referring',
+  'orderingProvider.ref': 'ordering',
+  'supervisingProvider.ref': 'supervising',
+};
+const careTeamFieldEntries = Object.entries(CARE_TEAM_FIELD_ROLES) as [CareTeamProviderFieldId, ClaimCareTeamRole][];
+
+const readCareTeamRoleRef = (m: RulesEngineClaimModel, role: ClaimCareTeamRole): string | undefined => {
+  const ref = getClaimCareTeamRoleMember(m.claim, role)?.provider?.reference;
+  if (!ref) return undefined;
+  const renderingRef = getClaimRenderingCareTeamMember(m.claim)?.provider?.reference;
+  return (ref === renderingRef && copySourceRef(m.renderingProvider)) || ref;
+};
+
+const careTeamRoleReaders = (): Record<string, FieldReader> =>
+  Object.fromEntries(careTeamFieldEntries.map(([fieldId, role]) => [fieldId, (m) => readCareTeamRoleRef(m, role)]));
+
 // The license lives only on individual (Practitioner) providers.
 const readLicense = (p: Provider | undefined): BillingProviderLicense | undefined =>
   p?.resourceType === 'Practitioner' ? getProviderLicense(p) : undefined;
@@ -754,6 +785,7 @@ const READERS: Record<string, FieldReader> = {
   ...providerReaders('renderingProvider', (m) => m.renderingProvider),
   'renderingProvider.licenseNumber': (m) => readLicense(m.renderingProvider)?.number || undefined,
   'renderingProvider.licenseState': (m) => readLicense(m.renderingProvider)?.state || undefined,
+  ...careTeamRoleReaders(),
   'billingProvider.ref': (m) => copySourceRef(m.billingProvider),
   ...providerReaders('billingProvider', (m) => m.billingProvider),
   'billingProvider.taxId': (m) => (m.billingProvider ? getTaxID(m.billingProvider) : undefined),
@@ -931,6 +963,30 @@ const setClaimResourceRef = (
   }
   // The rendering provider rides on careTeam sequence 1, and every item must point at it.
   setClaimRenderingProviderCareTeam(model.claim, { reference, display: resourceDisplayName(copy) });
+  return true;
+};
+
+const setCareTeamRoleRef = (model: RulesEngineClaimModel, role: ClaimCareTeamRole, value: string | null): boolean => {
+  if (!value) {
+    setClaimCareTeamRoleProvider(model.claim, role, undefined);
+    return true;
+  }
+  const original = model.referenceResources?.get(value);
+  if (original?.resourceType !== 'Practitioner' || !original.id) return false;
+  setClaimCareTeamRoleProvider(model.claim, role, {
+    reference: `Practitioner/${original.id}`,
+    display: resourceDisplayName(original),
+  });
+  return true;
+};
+
+const setCareTeamRoleFromRendering = (model: RulesEngineClaimModel, role: ClaimCareTeamRole): boolean => {
+  const rendering = getClaimRenderingCareTeamMember(model.claim)?.provider;
+  if (!rendering?.reference || model.renderingProvider?.resourceType !== 'Practitioner') return false;
+  setClaimCareTeamRoleProvider(model.claim, role, {
+    reference: rendering.reference,
+    display: rendering.display ?? resourceDisplayName(model.renderingProvider),
+  });
   return true;
 };
 
@@ -1401,6 +1457,12 @@ const WRITERS: Record<string, FieldWriter> = {
     if (!validOrEmpty(v, (s) => STATE_CODES.has(s))) return false;
     return setLicensePart(m.renderingProvider, 'state', v);
   },
+  ...Object.fromEntries(
+    careTeamFieldEntries.map(([fieldId, role]): [string, FieldWriter] => [
+      fieldId,
+      (m, v) => setCareTeamRoleRef(m, role, v),
+    ])
+  ),
   'billingProvider.ref': (m, v) => setClaimResourceRef(m, 'billingProvider', v),
   ...providerWriters('billingProvider', (m) => m.billingProvider),
   'billingProvider.taxId': (m, v) => {
@@ -1449,9 +1511,22 @@ const WRITERS: Record<string, FieldWriter> = {
 export const READABLE_FIELD_IDS: string[] = Object.keys(READERS);
 export const WRITABLE_FIELD_IDS: string[] = Object.keys(WRITERS);
 
+const DERIVED_SOURCE_WRITERS: Record<string, (m: RulesEngineClaimModel, value: DerivedProviderSource) => boolean> =
+  Object.fromEntries(
+    careTeamFieldEntries.map(([fieldId, role]) => [
+      fieldId,
+      (m: RulesEngineClaimModel, value: DerivedProviderSource) =>
+        value.source === PROVIDER_SOURCE_KIND.renderingProvider && setCareTeamRoleFromRendering(m, role),
+    ])
+  );
+
+export const DERIVED_SOURCE_WRITABLE_FIELD_IDS: string[] = Object.keys(DERIVED_SOURCE_WRITERS);
+
 // Apply a setField value to the model. Returns false when the field has no writer (unknown or
-// read-only field) or the writer could not apply the value; the engine holds the claim in that case.
-export const writeField = (model: RulesEngineClaimModel, fieldId: string, value: string | null): boolean => {
+// read-only field, or a derived source the field doesn't accept) or the writer could not apply the
+// value; the engine holds the claim in that case.
+export const writeField = (model: RulesEngineClaimModel, fieldId: string, value: SetFieldValue): boolean => {
+  if (value != null && typeof value === 'object') return DERIVED_SOURCE_WRITERS[fieldId]?.(model, value) ?? false;
   const writer = WRITERS[fieldId];
   if (!writer) return false;
   return writer(model, value?.trim() ?? null);

@@ -675,6 +675,89 @@ describe('rule value validation', () => {
   });
 });
 
+describe('referring / ordering / supervising provider fields', () => {
+  const CARE_TEAM_FIELDS = ['referringProvider.ref', 'orderingProvider.ref', 'supervisingProvider.ref'];
+  const def = (id: string): RuleFieldDef => {
+    const found = getFieldDef(id, 'claim');
+    if (!found) throw new Error(`missing field ${id}`);
+    return found;
+  };
+
+  it('parses a setField action with a literal, an empty, or a derived rendering-provider value', () => {
+    for (const value of ['Practitioner/doc-1', '', null, { source: 'renderingProvider' }]) {
+      expect(RuleActionSchema.safeParse({ type: 'setField', field: 'referringProvider.ref', value }).success).toBe(
+        true
+      );
+    }
+    expect(
+      RuleActionSchema.safeParse({ type: 'setField', field: 'referringProvider.ref', value: { source: 'nope' } })
+        .success
+    ).toBe(false);
+  });
+
+  it.each(CARE_TEAM_FIELDS)('%s takes an individual provider, the rendering provider, or empty', (id) => {
+    const field = def(id);
+    expect(field.settable).toBe(true);
+    expect(field.providerRole).toBe('rendering');
+    expect(setFieldValueProblem(field, 'Practitioner/doc-1')).toBeUndefined();
+    expect(setFieldValueProblem(field, { source: 'renderingProvider' })).toBeUndefined();
+    expect(setFieldValueProblem(field, '')).toBeUndefined(); // clears the role
+    expect(setFieldValueProblem(field, 'Organization/org-1')).toContain('individual provider');
+    expect(ruleConditionValueProblem(field, 'eq', 'Organization/org-1')).toContain('individual provider');
+    expect(ruleConditionValueProblem(field, 'notExists', undefined)).toBeUndefined();
+  });
+
+  it('rejects a derived provider source on any other field', () => {
+    expect(setFieldValueProblem(def('renderingProvider.ref'), { source: 'renderingProvider' })).toContain(
+      'does not accept a derived value'
+    );
+    expect(setFieldValueProblem(def('patient.state'), { source: 'renderingProvider' })).toContain(
+      'does not accept a derived value'
+    );
+    const problems = validateRuleFieldReferences({
+      name: 'My rule',
+      conditional: {
+        branches: [
+          {
+            condition: { type: 'all' },
+            outcome: {
+              type: 'actions',
+              actions: [
+                { type: 'setField', field: 'supervisingProvider.ref', value: { source: 'renderingProvider' } },
+                { type: 'setField', field: 'billingProvider.ref', value: { source: 'renderingProvider' } },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(problems).toEqual([
+      'rule "My rule" sets "billingProvider.ref" to an invalid value: This property does not accept a derived value',
+    ]);
+  });
+
+  it('collects literal refs for prefetch and save-time checks, but not derived sources', () => {
+    const refs = collectSetResourceRefs({
+      conditional: {
+        branches: [
+          {
+            condition: { type: 'all' },
+            outcome: {
+              type: 'actions',
+              actions: [
+                { type: 'setField', field: 'referringProvider.ref', value: 'Practitioner/doc-1' },
+                { type: 'setField', field: 'orderingProvider.ref', value: { source: 'renderingProvider' } },
+                { type: 'setField', field: 'supervisingProvider.ref', value: '' },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(refs).toEqual([{ field: 'referringProvider.ref', ref: 'Practitioner/doc-1' }]);
+  });
+});
+
 describe('validateRuleFieldReferences', () => {
   const ruleWith = (conditional: BillingRule['conditional']): { name: string; conditional: typeof conditional } => ({
     name: 'My rule',

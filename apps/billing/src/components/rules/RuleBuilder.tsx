@@ -32,6 +32,7 @@ import {
   DateSourceSelectValue,
   EXACT_DATE_SOURCE,
   EXACT_POS_SOURCE,
+  EXACT_PROVIDER_SOURCE,
   FIELD_CATALOGS,
   FieldCatalog,
   FieldCatalogType,
@@ -39,6 +40,8 @@ import {
   getServiceLinePropertyDef,
   POS_SOURCE_CATALOG,
   PosSourceSelectValue,
+  PROVIDER_SOURCE_CATALOG,
+  ProviderSourceSelectValue,
   RULE_VALUE_FORMATS,
   ruleConditionValueProblem,
   RuleFieldDef,
@@ -74,6 +77,7 @@ import {
   ServiceLineMatch,
   ServiceLineSetOperation,
   ServiceLineSetValue,
+  SetFieldValue,
 } from 'utils/lib/types/data/billing/rules-engine.schemas';
 import { HOLD_TAG_NAME } from 'utils/lib/types/data/billing/system-tags';
 import { valueToText } from '../../utils/format';
@@ -385,6 +389,7 @@ function FieldValueInput({
     return (
       <ProviderSelect
         providerRole={providerRole ?? 'billing'}
+        individualsOnly={'individualProviderOnly' in def && !!def.individualProviderOnly}
         multiple={multiple}
         value={value}
         onChange={onChange}
@@ -649,6 +654,72 @@ function PosOrSourceInput({
           inputRef={inputRef}
           // The only clearable scalar line property; an explicit empty entry means "clear it".
           allowEmptyOption
+        />
+      )}
+    </Box>
+  );
+}
+
+// Provider-or-derived-source input for a setField on a field that lists providerSources (the
+// referring / ordering / supervising providers) — parallel to PosOrSourceInput above. "Provider from
+// list" (the default) falls through to the field's usual provider picker via FieldValueInput.
+function ProviderOrSourceInput({
+  fieldId,
+  value,
+  onChange,
+  label,
+  required,
+  error,
+  helperText,
+  inputRef,
+  allowEmptyOption,
+  catalog,
+}: {
+  fieldId: string;
+  value: SetFieldValue | undefined;
+  onChange: (value: SetFieldValue) => void;
+  label?: string;
+  allowEmptyOption?: boolean;
+  catalog: FieldCatalogType;
+} & ValueInputValidationProps): ReactElement {
+  const source: ProviderSourceSelectValue = value && typeof value === 'object' ? value.source : EXACT_PROVIDER_SOURCE;
+  return (
+    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+      <FormControl size="small" sx={{ minWidth: 220 }}>
+        <InputLabel>Provider source</InputLabel>
+        <Select
+          label="Provider source"
+          value={source}
+          inputRef={source !== EXACT_PROVIDER_SOURCE ? inputRef : undefined}
+          onChange={(e) => {
+            const next = e.target.value as ProviderSourceSelectValue;
+            onChange(next === EXACT_PROVIDER_SOURCE ? '' : { source: next });
+          }}
+        >
+          {PROVIDER_SOURCE_CATALOG.map((option) => (
+            <MenuItem key={option.value} value={option.value}>
+              {option.label}
+            </MenuItem>
+          ))}
+        </Select>
+        {source !== EXACT_PROVIDER_SOURCE && helperText != null && (
+          <FormHelperText error={error}>{helperText}</FormHelperText>
+        )}
+      </FormControl>
+      {source === EXACT_PROVIDER_SOURCE && (
+        <FieldValueInput
+          fieldId={fieldId}
+          multiple={false}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(v) => onChange(typeof v === 'string' ? v : v[0] ?? '')}
+          label={label}
+          required={required}
+          error={error}
+          helperText={helperText}
+          inputRef={inputRef}
+          allowEmptyOption={allowEmptyOption}
+          catalog={catalog}
+          forSetField
         />
       )}
     </Box>
@@ -1387,32 +1458,50 @@ function ActionEditor({
             name={`${name}.value`}
             control={control}
             rules={{
-              validate: (v: string | null | undefined) =>
+              validate: (v: SetFieldValue | undefined) =>
                 setFieldDef ? setFieldValueProblem(setFieldDef, v) ?? true : true,
             }}
-            render={({ field: { ref, value: fieldValue, onChange }, fieldState: { error } }) => (
-              <FieldValueInput
-                fieldId={value.field}
-                multiple={false}
-                value={fieldValue}
-                onChange={(v) => onChange(typeof v === 'string' ? v : v[0] ?? '')}
-                label="New value"
-                required={!!setFieldDef?.requiredOnSet}
-                error={!!error}
-                helperText={
-                  error?.message ??
-                  formatHint(setFieldDef) ??
-                  // Selects get an explicit "— Clear property —" item instead of a hint.
-                  (setFieldDef && !setFieldDef.requiredOnSet && setFieldDef.valueType !== 'select'
-                    ? 'Blank clears the property'
-                    : undefined)
-                }
-                inputRef={ref}
-                allowEmptyOption={!!setFieldDef && !setFieldDef.requiredOnSet}
-                catalog={catalog}
-                forSetField
-              />
-            )}
+            render={({ field: { ref, value: fieldValue, onChange }, fieldState: { error } }) => {
+              const helperText =
+                error?.message ??
+                formatHint(setFieldDef) ??
+                // Selects get an explicit "— Clear property —" item instead of a hint.
+                (setFieldDef && !setFieldDef.requiredOnSet && setFieldDef.valueType !== 'select'
+                  ? 'Blank clears the property'
+                  : undefined);
+              if (setFieldDef && 'providerSources' in setFieldDef && setFieldDef.providerSources?.length) {
+                return (
+                  <ProviderOrSourceInput
+                    fieldId={value.field}
+                    value={fieldValue}
+                    onChange={onChange}
+                    label="New value"
+                    required={!!setFieldDef.requiredOnSet}
+                    error={!!error}
+                    helperText={helperText}
+                    inputRef={ref}
+                    allowEmptyOption={!setFieldDef.requiredOnSet}
+                    catalog={catalog}
+                  />
+                );
+              }
+              return (
+                <FieldValueInput
+                  fieldId={value.field}
+                  multiple={false}
+                  value={typeof fieldValue === 'object' && fieldValue != null ? '' : fieldValue}
+                  onChange={(v) => onChange(typeof v === 'string' ? v : v[0] ?? '')}
+                  label="New value"
+                  required={!!setFieldDef?.requiredOnSet}
+                  error={!!error}
+                  helperText={helperText}
+                  inputRef={ref}
+                  allowEmptyOption={!!setFieldDef && !setFieldDef.requiredOnSet}
+                  catalog={catalog}
+                  forSetField
+                />
+              );
+            }}
           />
         </>
       )}

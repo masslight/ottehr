@@ -29,6 +29,7 @@ import {
 } from 'utils/lib/types/data/billing/non-insurance-org.types';
 import { RULES_ENGINE_TYPES } from 'utils/lib/types/data/billing/rules-engine.constants';
 import {
+  CARE_TEAM_PROVIDER_FIELD_IDS,
   collectSetPayerIds,
   ERA_CARC_PROPERTY_CATALOG,
   ERA_SERVICE_LINE_PROPERTY_CATALOG,
@@ -41,6 +42,7 @@ import { describe, expect, it } from 'vitest';
 import { OYSTEHR_ADJUDICATION_SYSTEM, X12_ADJUSTMENT_GROUP_SYSTEM } from '../../../src/billing/claim-amounts';
 import { CARC_REASON_SYSTEM } from '../../../src/billing/manual-era';
 import {
+  DERIVED_SOURCE_WRITABLE_FIELD_IDS,
   ERA_CARC_READABLE_PROPERTY_IDS,
   ERA_SERVICE_LINE_READABLE_PROPERTY_IDS,
   EraServiceLine,
@@ -90,6 +92,8 @@ import {
   EXTENSION_CLAIM_FREQUENCY_CODE,
   EXTENSION_CLAIM_PATIENT_DISCHARGE_STATUS,
   EXTENSION_CLAIM_POINT_OF_ORIGIN_CODE,
+  getClaimCareTeamRoleMember,
+  getClaimRenderingCareTeamMember,
   LICENSE_TAG,
   PROVIDER_ROLE_TAG,
   setClaimItemOrderingProviders,
@@ -298,6 +302,8 @@ describe('field catalog / claim-model pairing', () => {
     expect([...READABLE_FIELD_IDS].sort()).toEqual([...catalogIds].sort());
     const settableIds = RULE_FIELD_CATALOG.filter((f) => f.settable).map((f) => f.id);
     expect([...WRITABLE_FIELD_IDS].sort()).toEqual([...settableIds].sort());
+    const derivedIds = RULE_FIELD_CATALOG.filter((f) => f.providerSources?.length).map((f) => f.id);
+    expect([...DERIVED_SOURCE_WRITABLE_FIELD_IDS].sort()).toEqual([...derivedIds].sort());
   });
 
   it('every service line property has a reader, and exactly the settable ones have writers', () => {
@@ -2278,6 +2284,167 @@ describe('provider/facility reference swap', () => {
     expect(writeField(m, 'renderingProvider.ref', '')).toBe(false); // no "clear the provider"
     expect(m.createdCopyIds).toBeUndefined();
     expect(m.claim.provider).toEqual({});
+  });
+});
+
+describe('referring / ordering / supervising providers', () => {
+  const DN = 'DN';
+  const roleCode = (m: RulesEngineClaimModel, sequence: number): string | undefined =>
+    m.claim.careTeam?.find((member) => member.sequence === sequence)?.role?.coding?.[0]?.code;
+
+  // A claim whose rendering provider is a working copy of Practitioner/doc-src, on careTeam 1 and 2.
+  const withRendering = (): RulesEngineClaimModel => {
+    const m = makeModel();
+    m.renderingProvider = {
+      ...m.renderingProvider!,
+      id: 'rendering-copy',
+      extension: [{ url: SOURCE_IDENTIFIER_SYSTEM, valueReference: { reference: 'Practitioner/doc-src' } }],
+    };
+    m.claim.careTeam = [
+      { sequence: 1, provider: { reference: 'Practitioner/rendering-copy', display: 'Smith' } },
+      { sequence: 2, provider: { reference: 'Practitioner/rendering-copy', display: 'Smith' } },
+    ];
+    return m;
+  };
+  const referrer: Practitioner = {
+    resourceType: 'Practitioner',
+    id: 'doc-ref',
+    name: [{ given: ['Rita'], family: 'Referrer' }],
+    meta: { tag: [{ system: PROVIDER_ROLE_TAG, code: 'rendering' }] },
+  };
+
+  it.each(CARE_TEAM_PROVIDER_FIELD_IDS)('%s reads empty when the claim has no such member', (fieldId) => {
+    expect(readField(withRendering(), fieldId, 'claim')).toBeUndefined();
+  });
+
+  it('points a role at a provider from the list, referenced as-is, after the rendering members', () => {
+    const m = withRendering();
+    m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
+
+    expect(writeField(m, 'referringProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+
+    const member = getClaimCareTeamRoleMember(m.claim, 'referring')!;
+    expect(member.sequence).toBe(3);
+    expect(member.provider).toEqual({ reference: 'Practitioner/doc-ref', display: 'Referrer, Rita' });
+    expect(roleCode(m, 3)).toBe(DN);
+    expect(m.createdCopyIds).toBeUndefined(); // no working copy
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+    // The rendering provider is untouched.
+    expect(getClaimRenderingCareTeamMember(m.claim)?.provider?.reference).toBe('Practitioner/rendering-copy');
+  });
+
+  it("points a role at the claim's rendering provider, reading back as the rendering provider's source", () => {
+    const m = withRendering();
+
+    expect(writeField(m, 'supervisingProvider.ref', { source: 'renderingProvider' })).toBe(true);
+    expect(writeField(m, 'orderingProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    expect(getClaimCareTeamRoleMember(m.claim, 'supervising')?.provider).toEqual({
+      reference: 'Practitioner/rendering-copy',
+      display: 'Smith',
+    });
+    expect(roleCode(m, 3)).toBe('DQ');
+    expect(roleCode(m, 4)).toBe('DK');
+    expect(readField(m, 'supervisingProvider.ref', 'claim')).toBe('Practitioner/doc-src');
+    expect(readField(m, 'orderingProvider.ref', 'claim')).toBe('Practitioner/doc-src');
+  });
+
+  it('follows a rendering provider an earlier action swapped in this run (its urn reference)', () => {
+    const m = withRendering();
+    m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
+    expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe(
+      `urn:uuid:${m.renderingProvider!.id}`
+    );
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+  });
+
+  it('replaces an existing member of the role, and an empty value removes it', () => {
+    const m = withRendering();
+    m.claim.careTeam!.push({
+      sequence: 3,
+      provider: { reference: 'Practitioner/old' },
+      role: {
+        coding: [
+          { system: 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-referring-provider-type', code: DN },
+        ],
+      },
+    });
+    m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
+
+    expect(writeField(m, 'referringProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+    expect(m.claim.careTeam!.filter((member) => member.role?.coding?.[0]?.code === DN)).toHaveLength(1);
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-ref');
+
+    expect(writeField(m, 'referringProvider.ref', '')).toBe(true);
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')).toBeUndefined();
+    expect(m.claim.careTeam).toHaveLength(2);
+  });
+
+  it('never mistakes a role member for the rendering provider on a claim without one', () => {
+    const m = makeModel();
+    m.renderingProvider = undefined;
+    m.referenceResources = new Map([['Practitioner/doc-ref', referrer]]);
+
+    expect(writeField(m, 'referringProvider.ref', 'Practitioner/doc-ref')).toBe(true);
+
+    expect(m.claim.careTeam?.[0]?.sequence).toBe(3);
+    expect(getClaimRenderingCareTeamMember(m.claim)).toBeUndefined();
+  });
+
+  it('fails the write for a missing or organization provider, or without an individual rendering provider', () => {
+    const m = withRendering();
+    expect(writeField(m, 'referringProvider.ref', 'Practitioner/doc-ref')).toBe(false); // nothing prefetched
+    m.referenceResources = new Map<string, Practitioner | Organization | Location>([
+      ['Organization/org-1', { resourceType: 'Organization', id: 'org-1', name: 'Group' }],
+    ]);
+    expect(writeField(m, 'referringProvider.ref', 'Organization/org-1')).toBe(false);
+
+    const orgRendering = withRendering();
+    orgRendering.renderingProvider = { resourceType: 'Organization', id: 'rendering-copy', name: 'Group' };
+    expect(writeField(orgRendering, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(false);
+
+    const noRendering = makeModel();
+    noRendering.renderingProvider = undefined;
+    expect(writeField(noRendering, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(false);
+
+    // A derived source on a field that doesn't take one has no writer.
+    expect(writeField(withRendering(), 'billingProvider.ref', { source: 'renderingProvider' })).toBe(false);
+    expect(m.claim.careTeam).toHaveLength(2);
+  });
+
+  it('runs as a rule action, conditioned on the role being empty', () => {
+    const m = withRendering();
+    const rule: BillingRule = {
+      id: 'r1',
+      name: 'Referring = rendering',
+      description: '',
+      enabled: true,
+      conditional: {
+        branches: [
+          {
+            condition: { type: 'field', field: 'referringProvider.ref', operator: 'notExists' },
+            outcome: {
+              type: 'actions',
+              actions: [{ type: 'setField', field: 'referringProvider.ref', value: { source: 'renderingProvider' } }],
+            },
+          },
+        ],
+      },
+    };
+
+    const result = executeRule(rule, m);
+    expect(result.error).toBeUndefined();
+    expect(result.held).toBe(false);
+    expect(result.appliedActions).toHaveLength(1);
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider?.reference).toBe('Practitioner/rendering-copy');
+    // A second run sees the role filled and changes nothing.
+    const before = structuredClone(m.claim.careTeam);
+    expect(executeRule(rule, m).appliedActions).toHaveLength(0);
+    expect(m.claim.careTeam).toEqual(before);
   });
 });
 

@@ -34,6 +34,7 @@ interface ProviderRefOption {
 interface ProviderSelectProps {
   // Which provider list to search: the same role tag the save-time check enforces.
   providerRole: 'rendering' | 'billing';
+  individualsOnly?: boolean;
   multiple: boolean;
   value: string | string[] | null | undefined;
   onChange: (value: string | string[]) => void;
@@ -72,7 +73,8 @@ const optionLabel = (option: ProviderRefOption, showTaxId?: boolean): string => 
 // (an edited rule) are resolved by id once, so they render readably instead of as a bare reference.
 function useProviderSearch(
   providerRole: 'rendering' | 'billing',
-  value: string | string[] | null | undefined
+  value: string | string[] | null | undefined,
+  individualsOnly?: boolean
 ): {
   options: ProviderRefOption[];
   known: Record<string, ProviderRefOption>;
@@ -84,7 +86,10 @@ function useProviderSearch(
   // Refs we've already tried to resolve by id — a deleted resource must not be re-fetched forever.
   const attempted = useRef(new Set<string>());
 
-  const options = useMemo(() => searched.map(toOption), [searched]);
+  const options = useMemo(
+    () => searched.filter((provider) => !individualsOnly || provider.kind === 'individual').map(toOption),
+    [searched, individualsOnly]
+  );
 
   useEffect(() => {
     if (options.length === 0) return;
@@ -124,6 +129,7 @@ const resolve = (
 
 export function ProviderSelect({
   providerRole,
+  individualsOnly,
   multiple,
   value,
   onChange,
@@ -135,7 +141,7 @@ export function ProviderSelect({
   showTaxId,
   fullWidth,
 }: ProviderSelectProps): ReactElement {
-  const { options, known, search } = useProviderSearch(providerRole, value);
+  const { options, known, search } = useProviderSearch(providerRole, value, individualsOnly);
   const labelOf = (option: ProviderRefOption): string => optionLabel(option, showTaxId);
 
   // Props shared by the single- and multi-select variants (the PayerSelect pattern).

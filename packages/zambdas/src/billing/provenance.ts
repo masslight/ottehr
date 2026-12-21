@@ -88,6 +88,7 @@ import { patientNameText } from './manual-era';
 import { getCLIA, getPlaceOfServiceCode } from './service-facility.helpers';
 import {
   buildUpdatedClaimStatusTags,
+  ClaimCareTeamRole,
   coverageGroupNumber,
   ERA_ICN_EXTENSION,
   ERA_ITEM_PROCEDURE_CODE_EXTENSION,
@@ -102,6 +103,8 @@ import {
   fhirName,
   formatAddress,
   getClaimBillType,
+  getClaimCareTeamRoleMember,
+  getClaimRenderingCareTeamMember,
   getClaimService,
   getClaimSupportingInfo,
   getClaimType,
@@ -194,6 +197,12 @@ function joinLinePriorAuthorizationNumbers(claim: Claim): string {
     .join('; ');
 }
 
+const CARE_TEAM_ROLE_FIELDS: { role: ClaimCareTeamRole; field: string; label: string }[] = [
+  { role: 'referring', field: 'referringProvider', label: 'Referring Provider' },
+  { role: 'ordering', field: 'orderingProvider', label: 'Ordering Provider (claim-level)' },
+  { role: 'supervising', field: 'supervisingProvider', label: 'Supervising Provider' },
+];
+
 function projectClaim(claim: Claim): FieldProjection[] {
   const institutional = claim.type != null && isInstitutionalClaim(claim);
   const out: FieldProjection[] = [
@@ -207,7 +216,7 @@ function projectClaim(claim: Claim): FieldProjection[] {
       value: formatClaimStatusValue(field, values[field.key]),
     });
   }
-  const rendering = claim.careTeam?.[0]?.provider;
+  const rendering = getClaimRenderingCareTeamMember(claim)?.provider;
   const sortedInsurance = sortClaimInsurance(claim);
   out.push(
     { field: 'diagnoses', label: 'Diagnoses', value: joinDiagnoses(claim) },
@@ -220,6 +229,10 @@ function projectClaim(claim: Claim): FieldProjection[] {
       ref: claim.provider?.reference,
     },
     { field: 'renderingProvider', label: 'Rendering Provider', value: refValue(rendering), ref: rendering?.reference },
+    ...CARE_TEAM_ROLE_FIELDS.map(({ role, field, label }) => {
+      const provider = getClaimCareTeamRoleMember(claim, role)?.provider;
+      return { field, label, value: refValue(provider), ref: provider?.reference };
+    }),
     { field: 'facility', label: 'Service Facility', value: refValue(claim.facility), ref: claim.facility?.reference },
     { field: 'payer', label: 'Payer', value: refValue(claim.insurer), ref: claim.insurer?.reference },
     {

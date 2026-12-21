@@ -231,6 +231,20 @@ export type PosSourceKind = (typeof POS_SOURCE_KIND)[keyof typeof POS_SOURCE_KIN
 export const DerivedPosSourceSchema = z.object({ source: z.literal(POS_SOURCE_KIND.facilityPlaceOfService) });
 export type DerivedPosSource = z.output<typeof DerivedPosSourceSchema>;
 
+export const PROVIDER_SOURCE_KIND = {
+  renderingProvider: 'renderingProvider',
+} as const;
+export type ProviderSourceKind = (typeof PROVIDER_SOURCE_KIND)[keyof typeof PROVIDER_SOURCE_KIND];
+
+export const DerivedProviderSourceSchema = z.object({ source: z.literal(PROVIDER_SOURCE_KIND.renderingProvider) });
+export type DerivedProviderSource = z.output<typeof DerivedProviderSourceSchema>;
+
+export const SetFieldValueSchema = z.union([z.string(), DerivedProviderSourceSchema]).nullable();
+export type SetFieldValue = z.output<typeof SetFieldValueSchema>;
+
+export const literalSetFieldValue = (value: SetFieldValue | undefined): string | undefined =>
+  typeof value === 'string' ? value : undefined;
+
 // A literal ISO date string (default; blank/omitted keeps addServiceLine's legacy implicit
 // fallback-to-first-line-date behavior) or a derived source.
 export const DateValueSchema = z.union([z.string(), DerivedDateSourceSchema]);
@@ -277,7 +291,7 @@ export const effectiveDiagnosisMode = (
 
 // --- Action ---
 export type RuleAction =
-  | { type: 'setField'; field: string; value: string | null }
+  | { type: 'setField'; field: string; value: SetFieldValue }
   | { type: 'applyTag'; tag: string }
   | { type: 'addServiceLine'; line: AddServiceLineInput }
   | {
@@ -309,7 +323,7 @@ const tagNameSchema = z
   .transform((tag) => (tag.toLowerCase() === HOLD_TAG_NAME.toLowerCase() ? HOLD_TAG_NAME : tag));
 
 export const RuleActionSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal(RULE_ACTION_TYPE.setField), field: z.string().min(1), value: z.string().nullable() }),
+  z.object({ type: z.literal(RULE_ACTION_TYPE.setField), field: z.string().min(1), value: SetFieldValueSchema }),
   z.object({ type: z.literal(RULE_ACTION_TYPE.applyTag), tag: tagNameSchema }),
   z.object({ type: z.literal(RULE_ACTION_TYPE.addServiceLine), line: AddServiceLineInputSchema }),
   z.object({
