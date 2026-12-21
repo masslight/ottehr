@@ -115,6 +115,7 @@ interface BlankButtonProps {
   invalid?: boolean;
   describedBy?: string;
   disabled?: boolean;
+  danger?: boolean;
 }
 
 /** The clickable value inside a sentence. Read-only surfaces get the same words as plain text. */
@@ -132,6 +133,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
   invalid,
   describedBy,
   disabled,
+  danger,
 }) => {
   if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
@@ -167,6 +169,7 @@ export const BlankButton: FC<BlankButtonProps> = ({
         boxDecorationBreak: 'clone',
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
+        ...(value && danger ? { color: theme.palette.error.dark } : {}),
         ...(!value && invalid
           ? { color: theme.palette.error.main, border: `1px solid ${theme.palette.error.main}` }
           : {}),

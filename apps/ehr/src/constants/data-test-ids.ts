@@ -876,6 +876,7 @@ export const dataTestIds = {
     knownAllergiesListItemDeleteButton: 'known-allergies-list-item-delete-button',
     knownAllergiesListItemStatusChip: 'known-allergies-list-item-status-chip',
     knownAllergiesAddButton: 'known-allergies-add-button',
+    knownAllergiesReactionBlank: 'known-allergies-reaction-blank',
   },
   medicalConditions: {
     medicalConditionsPageTitle: 'medical-conditions-title',
