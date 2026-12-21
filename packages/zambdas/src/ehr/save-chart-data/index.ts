@@ -73,6 +73,7 @@ import {
   getAllExamFieldsMetadata,
 } from '../../subscriptions/appointment/appointment-chart-data-prefilling/helpers';
 import { deleteResourceRequest } from '../delete-chart-data/helpers';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import {
   filterServiceRequestsFromFhir,
   getEncounterClinicAddress,
@@ -129,6 +130,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   console.log('Getting token');
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+  await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 
   console.timeLog('time', 'before fetching resources');
   console.log(`Getting encounter ${encounterId}`);
