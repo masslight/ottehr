@@ -22,6 +22,7 @@ import {
   LAB_ACCOUNT_NUMBER_SYSTEM,
   LAB_ORDER_TASK,
   LAB_RESULT_DOC_REF_CODING_CODE,
+  OYSTEHR_LAB_API_BASE,
   OYSTEHR_LAB_GUID_SYSTEM,
   OYSTEHR_LAB_OI_CODE_SYSTEM,
   OYSTEHR_LAB_ORDER_PLACER_ID_SYSTEM,
@@ -29,7 +30,6 @@ import {
 } from 'utils/lib/types/data/labs/labs.constants';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { index } from '../../src/ehr/lab/external/update-lab-order-resources/index';
-import { SECRETS } from '../data/secrets';
 import {
   addProcessIdMetaTagToResource,
   InsertFullAppointmentDataBaseResult,
@@ -49,6 +49,16 @@ vi.mock('../../src/shared/communication', async (importOriginal) => ({
 
 const TEST_CODING = { system: OYSTEHR_LAB_OI_CODE_SYSTEM, code: '005009', display: 'CBC With Differential' };
 
+// An order names its AOE questionnaire by the Labs API URL that serves it, and the zambda reads it from there.
+const AOE_QUESTIONNAIRE_URL = `${OYSTEHR_LAB_API_BASE}/canonical-questionnaire/lab/${randomUUID()}/compendium/1/item/${
+  TEST_CODING.code
+}/questionnaire`;
+const AOE_QUESTIONNAIRE: Questionnaire = {
+  resourceType: 'Questionnaire',
+  status: 'active',
+  item: [{ linkId: 'fasting-hours', text: 'Hours fasting', type: 'text', required: true }],
+};
+
 const z3Location = (z3Url: string): { bucketName: string; 'objectPath+': string } => {
   const [bucketName, ...objectPath] = z3Url.split('/z3/')[1].split('/');
   return { bucketName, 'objectPath+': objectPath.join('/') };
@@ -64,7 +74,6 @@ describe('update-lab-order-resources integration', () => {
   let labOrg: Organization;
   let orderingProvider: Practitioner;
   let orderingLocation: Location;
-  let aoeQuestionnaire: Questionnaire;
   const extraRefs: { resourceType: 'Observation' | 'Provenance'; id: string }[] = [];
 
   const tag = <T extends { resourceType: string }>(resource: T): T =>
@@ -139,18 +148,13 @@ describe('update-lab-order-resources integration', () => {
     providerProfile = setup.testUserM2MProfile;
     base = await insertInPersonAppointmentBase(oystehr, processId);
 
-    [labOrg, orderingProvider, aoeQuestionnaire] = await Promise.all([
+    [labOrg, orderingProvider] = await Promise.all([
       create<Organization>({
         resourceType: 'Organization',
         name: `IT Lab ${randomUUID().slice(0, 8)}`,
         identifier: [{ system: OYSTEHR_LAB_GUID_SYSTEM, value: randomUUID() }],
       }),
       create<Practitioner>({ resourceType: 'Practitioner', name: [{ given: ['Ordering'], family: 'Provider' }] }),
-      create<Questionnaire>({
-        resourceType: 'Questionnaire',
-        status: 'active',
-        item: [{ linkId: 'fasting-hours', text: 'Hours fasting', type: 'text', required: true }],
-      }),
     ]);
 
     orderingLocation = await create<Location>({
@@ -190,9 +194,8 @@ describe('update-lab-order-resources integration', () => {
       [
         orderingLocation?.id && { resourceType: 'Location' as const, id: orderingLocation.id },
         orderingProvider?.id && { resourceType: 'Practitioner' as const, id: orderingProvider.id },
-        aoeQuestionnaire?.id && { resourceType: 'Questionnaire' as const, id: aoeQuestionnaire.id },
       ]
-        .filter((ref): ref is { resourceType: 'Location' | 'Practitioner' | 'Questionnaire'; id: string } => !!ref)
+        .filter((ref): ref is { resourceType: 'Location' | 'Practitioner'; id: string } => !!ref)
         .map((ref) => oystehr.fhir.delete(ref).catch(() => undefined))
     );
     if (labOrg?.id) await oystehr.fhir.delete({ resourceType: 'Organization', id: labOrg.id }).catch(() => undefined);
@@ -305,13 +308,22 @@ describe('update-lab-order-resources integration', () => {
       create<QuestionnaireResponse>({
         resourceType: 'QuestionnaireResponse',
         status: 'in-progress',
-        questionnaire: `${SECRETS.FHIR_API}/Questionnaire/${aoeQuestionnaire.id}`,
+        questionnaire: AOE_QUESTIONNAIRE_URL,
         basedOn: [{ reference: `ServiceRequest/${serviceRequest.id}` }],
         encounter: { reference: `Encounter/${base.encounter.id}` },
         subject: { reference: `Patient/${base.patient.id}` },
       }),
     ]);
     const collectedAt = new Date(Date.now() - 15 * 60_000).toISOString();
+    const realFetch = globalThis.fetch;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
+      (input instanceof Request ? input.url : String(input)) === AOE_QUESTIONNAIRE_URL
+        ? new Response(JSON.stringify(AOE_QUESTIONNAIRE), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : realFetch(input, init)
+    );
 
     const { statusCode, output } = await invokeZambdaHandler<{ presignedLabelURL?: string }>(
       index,
@@ -323,7 +335,7 @@ describe('update-lab-order-resources integration', () => {
         userTimezone: 'America/New_York',
       },
       { token }
-    );
+    ).finally(() => fetchSpy.mockRestore());
 
     expect(statusCode).toBe(200);
     expect(output.presignedLabelURL).toEqual(expect.any(String));

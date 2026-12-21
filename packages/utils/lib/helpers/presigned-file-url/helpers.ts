@@ -33,29 +33,54 @@ export function assertZ3Url(url: string): string {
   return parsed.href;
 }
 
+export interface Z3Object {
+  bucketName: string;
+  'objectPath+': string;
+}
+
+/**
+ * The object a Z3 URL names, as the SDK's Z3 calls take it, and the project API that serves the URL. The object
+ * path stays as the URL writes it, percent-encoding included: the SDK puts it in the request path unchanged.
+ */
+export function parseZ3Url(url: string): { projectApiUrl: string; object: Z3Object } {
+  const parsed = new URL(assertZ3Url(url));
+  const [bucket, ...objectPath] = parsed.pathname.split('/').slice(3);
+  let bucketName: string;
+  try {
+    // The SDK encodes the bucket name itself.
+    bucketName = decodeURIComponent(bucket);
+  } catch {
+    throw new Error('Invalid file URL');
+  }
+  return { projectApiUrl: `${parsed.origin}/v1`, object: { bucketName, 'objectPath+': objectPath.join('/') } };
+}
+
+/**
+ * The SDK's Z3 service for the object a Z3 URL names, acting with the given token. For code that holds a file's
+ * URL and a token rather than an Oystehr client. The token only goes to the project API of the URL, which
+ * assertZ3Url has checked is Oystehr's.
+ */
+export function z3ForUrl(url: string, accessToken: string): { z3: Oystehr['z3']; object: Z3Object } {
+  const { projectApiUrl, object } = parseZ3Url(url);
+  const oystehr = new Oystehr({ accessToken, projectApiUrl });
+  return { z3: oystehr.z3, object };
+}
+
 export async function getPresignedURL(
   url: string,
   oystehrToken: string,
-  action: Z3GetPresignedUrlParams['action'] = 'download',
-  signal?: AbortSignal
+  action: Z3GetPresignedUrlParams['action'] = 'download'
 ): Promise<string> {
   console.log('getting presigned url');
 
-  const presignedURLResponse = await fetch(assertZ3Url(url), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${oystehrToken}`,
-    },
-    body: JSON.stringify({ action: action }),
-    signal,
-  });
+  const { z3, object } = z3ForUrl(url, oystehrToken);
 
-  if (!presignedURLResponse.ok) {
+  try {
+    const { signedUrl } = await z3.getPresignedUrl({ ...object, action });
+    return signedUrl;
+  } catch {
     throw new Error(`Failed to fetch presigned URL for ${url}`);
   }
-
-  const { signedUrl: presignedUrl } = await presignedURLResponse.json();
-  return presignedUrl;
 }
 
 /**
