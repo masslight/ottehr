@@ -1,8 +1,9 @@
 import CheckIcon from '@mui/icons-material/Check';
 import { alpha, Box, Divider, List, ListItemButton, TextField, Tooltip } from '@mui/material';
-import { FC, ReactNode, useRef, useState } from 'react';
+import { FC, ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { formatList } from 'src/shared/utils/formatList';
 import {
+  ALLERGY_REACTION_MAX_LENGTH,
   ALLERGY_REACTION_UNKNOWN,
   ALLERGY_REACTIONS,
   allergyReactionMatchesSearch,
@@ -26,19 +27,22 @@ export const reactionBlankText = (reactions: readonly string[]): string | undefi
 interface ReactionBlankProps {
   value: readonly string[];
   onCommit: (reactions: string[]) => void;
+  onDraftChange?: (reactions: string[]) => void;
   disabledReason?: string;
   dataTestId?: string;
 }
 
 const ReactionRow: FC<{
+  id: string;
   selected: boolean;
   active: boolean;
   onHover: () => void;
   onClick: () => void;
   color?: string;
   children: ReactNode;
-}> = ({ selected, active, onHover, onClick, color, children }) => (
+}> = ({ id, selected, active, onHover, onClick, color, children }) => (
   <ListItemButton
+    id={id}
     role="option"
     aria-selected={selected}
     selected={selected}
@@ -76,12 +80,24 @@ const ReactionRow: FC<{
   </ListItemButton>
 );
 
-export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disabledReason, dataTestId }) => {
+export const ReactionBlank: FC<ReactionBlankProps> = ({
+  value,
+  onCommit,
+  onDraftChange,
+  disabledReason,
+  dataTestId,
+}) => {
+  const id = useId();
+  const rowId = (row: number): string => `${id}-row-${row}`;
   const [draft, setDraftState] = useState<string[]>(() => normalizeAllergyReactions(value));
   const draftRef = useRef(draft);
   const setDraft = (next: string[]): void => {
     draftRef.current = normalizeAllergyReactions(next);
     setDraftState(draftRef.current);
+  };
+  const changeDraft = (next: string[]): void => {
+    setDraft(next);
+    onDraftChange?.(draftRef.current);
   };
   const [seen, setSeen] = useState(value);
   if (!sameReactions(value, seen)) {
@@ -108,10 +124,17 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
   const unknownRow = showUnknown ? rowCount - 1 : -1;
   const [activeState, setActive] = useState<number>();
   const active = activeState !== undefined && activeState < rowCount ? activeState : typed ? 0 : undefined;
+  const activeId = active === undefined ? undefined : rowId(active);
+  const keyboardMoved = useRef(false);
+  useEffect(() => {
+    if (!activeId || !keyboardMoved.current) return;
+    keyboardMoved.current = false;
+    document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
 
   const toggle = (name: string): void => {
     const others = draft.filter((reaction) => !isUnknownAllergyReaction(reaction));
-    setDraft(picked(name) ? others.filter((reaction) => !sameText(reaction, name)) : [...others, name]);
+    changeDraft(picked(name) ? others.filter((reaction) => !sameText(reaction, name)) : [...others, name]);
   };
 
   const clickRow = (name: string): void => {
@@ -120,7 +143,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
   };
 
   const pickUnknown = (close: () => void): void => {
-    setDraft([ALLERGY_REACTION_UNKNOWN]);
+    changeDraft([ALLERGY_REACTION_UNKNOWN]);
     close();
   };
 
@@ -160,6 +183,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                     if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rowCount) {
                       event.preventDefault();
                       const step = event.key === 'ArrowDown' ? 1 : -1;
+                      keyboardMoved.current = true;
                       setActive(
                         active === undefined ? (step > 0 ? 0 : rowCount - 1) : (active + step + rowCount) % rowCount
                       );
@@ -175,13 +199,21 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                     }
                   }}
                   inputRef={searchRef}
-                  inputProps={{ role: 'combobox', 'aria-expanded': true, autoComplete: 'off' }}
+                  inputProps={{
+                    role: 'combobox',
+                    'aria-expanded': true,
+                    'aria-controls': `${id}-list`,
+                    'aria-activedescendant': activeId,
+                    autoComplete: 'off',
+                    maxLength: ALLERGY_REACTION_MAX_LENGTH,
+                  }}
                 />
               </Box>
-              <List dense disablePadding role="listbox" aria-label="Reactions" aria-multiselectable>
+              <List id={`${id}-list`} dense disablePadding role="listbox" aria-label="Reactions" aria-multiselectable>
                 {shown.map((name, row) => (
                   <ReactionRow
                     key={name}
+                    id={rowId(row)}
                     selected={picked(name)}
                     active={active === row}
                     onHover={() => setActive(row)}
@@ -193,6 +225,7 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                 ))}
                 {showAdd && (
                   <ReactionRow
+                    id={rowId(addRow)}
                     selected={false}
                     active={active === addRow}
                     onHover={() => setActive(addRow)}
@@ -209,12 +242,13 @@ export const ReactionBlank: FC<ReactionBlankProps> = ({ value, onCommit, disable
                   <>
                     {unknownRow > 0 && <Divider component="li" sx={{ my: '6px' }} />}
                     <ReactionRow
+                      id={rowId(unknownRow)}
                       selected={unknownPicked}
                       active={active === unknownRow}
                       onHover={() => setActive(unknownRow)}
                       onClick={() => {
                         if (!unknownPicked) return pickUnknown(close);
-                        setDraft([]);
+                        changeDraft([]);
                         searchRef.current?.focus();
                       }}
                     >

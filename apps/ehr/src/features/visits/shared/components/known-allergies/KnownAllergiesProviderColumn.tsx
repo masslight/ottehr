@@ -533,6 +533,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
           <ReactionBlank
             value={reactions}
             onCommit={setReactions}
+            onDraftChange={setReactions}
             disabledReason={busyReason}
             dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
           />

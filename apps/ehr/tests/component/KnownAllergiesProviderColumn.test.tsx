@@ -684,6 +684,57 @@ describe('KnownAllergiesProviderColumn', () => {
       );
     });
 
+    it('ArrowUp from an empty search highlights "unknown", announces it and scrolls it into view', async () => {
+      const scrollIntoView = vi.fn();
+      const original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = scrollIntoView;
+      try {
+        const user = userEvent.setup();
+        mockChartData = { allergies: [savedAllergy([])] };
+        render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+        await user.click(reactionBlank());
+        const search = screen.getByRole('combobox', { name: 'Reaction' });
+        await user.keyboard('{ArrowUp}');
+
+        const unknown = option('unknown / patient unsure');
+        expect(search).toHaveAttribute('aria-controls', screen.getByRole('listbox', { name: 'Reactions' }).id);
+        expect(search).toHaveAttribute('aria-activedescendant', unknown.id);
+        expect(scrollIntoView.mock.contexts.at(-1)).toBe(unknown);
+      } finally {
+        Element.prototype.scrollIntoView = original;
+      }
+    });
+
+    it('a typed reaction stops at 200 characters, the most the server takes', async () => {
+      const user = userEvent.setup();
+      mockChartData = { allergies: [savedAllergy([])] };
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(reactionBlank());
+      const search = screen.getByRole('combobox', { name: 'Reaction' });
+      await user.click(search);
+      await user.paste('x'.repeat(250));
+
+      expect(search).toHaveValue('x'.repeat(200));
+    });
+
+    it('in the grey box, Add pressed while the reaction list is still open saves the picked reactions', async () => {
+      const user = userEvent.setup();
+      mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];
+      render(<KnownAllergiesProviderColumn />, { wrapper: createWrapper() });
+
+      await user.click(agentBlank());
+      await user.click(screen.getByRole('option', { name: 'Latex' }));
+      await user.click(greyBoxReactionBlank());
+      await user.click(await screen.findByRole('option', { name: 'hives' }));
+      act(() => addButton().click());
+
+      expect(mockChartDataArrayValueOnSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Latex', reactions: ['hives'] })
+      );
+    });
+
     it('in the grey box, Add saves the reactions with the allergy', async () => {
       const user = userEvent.setup();
       mockQuickPicks = [{ id: 'qp1', name: 'Latex', allergyId: 42 }];

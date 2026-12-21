@@ -26,6 +26,8 @@ export const ALLERGY_REACTIONS: readonly AllergyReactionOption[] = [
 ];
 
 export const ALLERGY_REACTION_UNKNOWN = 'unknown / patient unsure';
+export const ALLERGY_REACTION_MAX_LENGTH = 200;
+export const ALLERGY_REACTIONS_MAX = 30;
 
 const UNKNOWN_CODING: Coding = {
   system: 'http://terminology.hl7.org/CodeSystem/data-absent-reason',

@@ -1,3 +1,4 @@
+import { ALLERGY_REACTION_MAX_LENGTH, ALLERGY_REACTIONS_MAX } from 'utils/lib/fhir/allergy-reactions';
 import {
   isValidSupplementalO2FlowRate,
   SUPPLEMENTAL_O2_DELIVERY_TYPE_OTHER_MAX_LENGTH,
@@ -69,7 +70,7 @@ const instructionSchema = z
 
 const allergySchema = z
   .object({
-    reactions: z.array(z.string().max(200)).max(30).optional(),
+    reactions: z.array(z.string().max(ALLERGY_REACTION_MAX_LENGTH)).max(ALLERGY_REACTIONS_MAX).optional(),
   })
   .passthrough();
 
