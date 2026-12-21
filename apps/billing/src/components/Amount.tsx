@@ -9,12 +9,14 @@ export function Amount({
   sublabel,
   value,
   hint,
+  error,
   sx,
 }: {
   label: string;
   sublabel?: string;
   value: number;
   hint?: string;
+  error?: boolean;
   sx?: SxProps;
 }): ReactElement {
   return (
@@ -30,7 +32,7 @@ export function Amount({
         )}
       </Box>
       <Stack direction="row" alignItems="center" gap={0.5}>
-        <Typography variant="body1" fontWeight={600}>
+        <Typography variant="body1" fontWeight={600} color={error ? 'error.main' : undefined}>
           {formatCurrency(value)}
         </Typography>
         {hint && <WarningIconWithTooltip tooltipText={hint} />}
