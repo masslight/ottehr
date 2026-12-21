@@ -5,6 +5,7 @@ import { getPreferredPharmacyFromPatient } from 'utils/lib/fhir/patient';
 import { Secrets } from 'utils/lib/secrets';
 import { PatientAccountResponse } from 'utils/lib/types/api/patient-account';
 import { INVALID_RESOURCE_ID_ERROR, MISSING_REQUEST_BODY, MISSING_REQUIRED_PARAMETERS } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../shared/helpers';
@@ -35,14 +36,21 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 const performEffect = async (input: Input, oystehr: Oystehr): Promise<PatientAccountResponse> => {
   const { patientId } = input;
   console.log('performing effect for patient account get');
-  console.time('getAccountAndCoverageResourcesForPatient');
-  const accountAndCoverages = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
-  console.timeEnd('getAccountAndCoverageResourcesForPatient');
+  const [accountAndCoveragesResult, coverageChecksResult] = await Promise.allSettled([
+    (async () => {
+      console.time('getAccountAndCoverageResourcesForPatient');
+      const accountAndCoverages = await getAccountAndCoverageResourcesForPatient(patientId, oystehr);
+      console.timeEnd('getAccountAndCoverageResourcesForPatient');
+      return accountAndCoverages;
+    })(),
+    getPatientCoverageChecks(patientId, oystehr),
+  ]);
+  const accountAndCoverages = settledValueOrThrow(accountAndCoveragesResult);
   const pcpReference = accountAndCoverages.patient?.generalPractitioner?.[0]?.reference;
   const primaryCarePhysician = accountAndCoverages.patient?.contained?.find(
     (resource) => resource.resourceType === 'Practitioner' && `#${resource.id}` === pcpReference
   ) as Practitioner;
-  const coverageChecks = await getPatientCoverageChecks(patientId, oystehr);
+  const coverageChecks = settledValueOrThrow(coverageChecksResult);
   const { patient } = accountAndCoverages;
   const pharmacy = getPreferredPharmacyFromPatient(patient);
   return {

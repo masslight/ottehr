@@ -24,6 +24,19 @@ export const ERA_STATUS_LABELS: Record<EraClaimStatusCode, string> = {
   [ERA_CLAIM_STATUS_CODE.predetermination]: 'Predetermination',
 };
 
+export const ERA_STATUS_DESCRIPTIONS: Record<EraClaimStatusCode, string> = {
+  [ERA_CLAIM_STATUS_CODE.primary]: 'Processed as primary',
+  [ERA_CLAIM_STATUS_CODE.secondary]: 'Processed as secondary',
+  [ERA_CLAIM_STATUS_CODE.tertiary]: 'Processed as tertiary',
+  [ERA_CLAIM_STATUS_CODE.denied]: 'Denied',
+  [ERA_CLAIM_STATUS_CODE.primaryForwarded]: 'Processed as primary, forwarded to additional payer(s)',
+  [ERA_CLAIM_STATUS_CODE.secondaryForwarded]: 'Processed as secondary, forwarded to additional payer(s)',
+  [ERA_CLAIM_STATUS_CODE.tertiaryForwarded]: 'Processed as tertiary, forwarded to additional payer(s)',
+  [ERA_CLAIM_STATUS_CODE.reversal]: 'Reversal of previous payment',
+  [ERA_CLAIM_STATUS_CODE.notOurClaimForwarded]: 'Not our claim, forwarded to additional payer(s)',
+  [ERA_CLAIM_STATUS_CODE.predetermination]: 'Predetermination pricing only - no payment',
+};
+
 // CLP02 statuses a biller must not miss; the ERA screens show them in the error color
 export const isAdverseRemitStatus = (statusCode: EraClaimStatusCode | ''): boolean =>
   statusCode === ERA_CLAIM_STATUS_CODE.denied || statusCode === ERA_CLAIM_STATUS_CODE.reversal;

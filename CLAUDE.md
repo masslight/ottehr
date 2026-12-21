@@ -68,7 +68,7 @@ cd apps/ehr && npm run unit-tests
 cd apps/ehr && npm run component-tests
 
 # Run a specific EHR component test file
-npx vitest --config ./apps/ehr/vitest.config.component-tests.ts apps/ehr/tests/component/MyTest.test.tsx
+npm --prefix apps/ehr run component-tests -- --watch=false tests/component/MyTest.test.tsx
 
 # Zambda unit tests (offline — no Auth0 secrets or network needed; no globalSetup)
 cd packages/zambdas && npx vitest run --project unit

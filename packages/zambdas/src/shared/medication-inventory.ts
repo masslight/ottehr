@@ -32,13 +32,13 @@ import {
   sumStockEntries,
   withLotOnHand,
 } from 'utils/lib/fhir/medication-inventory';
+import { escapeFhirTokenSearchValue } from 'utils/lib/fhir/searchValue';
 import { InventoryLot } from 'utils/lib/types/api/config/in-house-medications';
 import { MEDICATION_IDENTIFIER_NAME_SYSTEM } from 'utils/lib/types/api/medication-administration.constants';
 import { VaccineFundingSource } from 'utils/lib/types/data/immunization/vaccine-funding-source';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 
 const INVENTORY_CATEGORY_PARAM = `${INVENTORY_STOCK_ENTRY_CATEGORY_SYSTEM}|${INVENTORY_STOCK_ENTRY_CODE}`;
-
-const escapeTokenSearchValue = (value: string): string => value.replace(/[,$|]/g, (char) => `\\${char}`); // Oystehr fails to match literal backslashes when they are escaped in token searches.
 
 interface InventoryLotKey {
   catalogMedicationId: string;
@@ -56,7 +56,7 @@ export async function findInventoryLotsByNumber(
       params: [
         { name: 'identifier', value: `${INVENTORY_LOT_DRUG_IDENTIFIER_SYSTEM}|${catalogMedicationId}` },
         { name: '_tag', value: `${INVENTORY_LOT_LOCATION_TAG_SYSTEM}|${locationId}` },
-        { name: 'lot-number', value: `|${escapeTokenSearchValue(lotNumber)}` },
+        { name: 'lot-number', value: `|${escapeFhirTokenSearchValue(lotNumber)}` },
       ],
     },
     oystehr
@@ -265,7 +265,9 @@ async function findCatalogMedicationByName(oystehr: Oystehr, name: string): Prom
   const medications = (
     await oystehr.fhir.search<Medication>({
       resourceType: 'Medication',
-      params: [{ name: 'identifier', value: `${MEDICATION_IDENTIFIER_NAME_SYSTEM}|${escapeTokenSearchValue(name)}` }],
+      params: [
+        { name: 'identifier', value: `${MEDICATION_IDENTIFIER_NAME_SYSTEM}|${escapeFhirTokenSearchValue(name)}` },
+      ],
     })
   ).unbundle();
   return medications.find(isCatalogMedication);
@@ -300,11 +302,14 @@ async function resolveAdministrationStockTarget(
   const encounterId = medicationAdministration.context?.reference?.replace('Encounter/', '');
   if (!contained || !lotNumber || !name || dose === undefined || !units || !encounterId) return undefined;
 
-  const encounter = await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId });
-  const locationId = getEncounterLocationId(encounter);
+  const [encounterResult, catalogResult] = await Promise.allSettled([
+    oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: encounterId }),
+    findOrderCatalogMedication(oystehr, contained, name),
+  ]);
+  const locationId = getEncounterLocationId(settledValueOrThrow(encounterResult));
   if (!locationId) return undefined;
 
-  const catalog = await findOrderCatalogMedication(oystehr, contained, name);
+  const catalog = settledValueOrThrow(catalogResult);
   const inventory = catalog ? getMedicationInventoryConfig(catalog) : undefined;
   if (!catalog?.id || !inventory) return undefined;
 

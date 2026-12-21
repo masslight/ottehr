@@ -8,9 +8,10 @@ import {
   EXPORT_CLAIMS_INCOMPLETE_CODE,
   EXPORT_CLAIMS_MATCH_LIMIT,
 } from 'utils/lib/types/data/billing/billing.constants';
-import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { ExportBillingClaimsInput, ExportBillingClaimsInputV2 } from 'utils/lib/types/data/billing/billing.schemas';
 import { CLAIMS_LIST_COLUMN_IDS, ClaimsListColumnId } from 'utils/lib/types/data/billing/claims-list-columns';
 import { claimExportHeaders, claimExportRow } from '../../../billing/claim-export-csv';
+import { walkClaimsByFilters } from '../../../billing/claim-filters';
 import {
   buildClaimFilterParams,
   CLAIM_LIST_PARAMS,
@@ -58,7 +59,9 @@ async function performEffect(
   params: ExportBillingClaimsCsvParams
 ): Promise<{ taskStatus: Task['status']; statusReason: string }> {
   const { taskId, secrets, columns = CLAIMS_LIST_COLUMN_IDS, ...filters } = params;
-  const { rows, incomplete } = await buildRows(oystehr, filters, columns);
+  const { rows, incomplete } = await ('filters' in filters
+    ? buildRowsV2(oystehr, filters, columns)
+    : buildRows(oystehr, filters, columns));
 
   const projectId = getSecret(SecretsKeys.PROJECT_ID, secrets);
   const projectApi = getSecret(SecretsKeys.PROJECT_API, secrets);
@@ -218,6 +221,42 @@ async function buildRows(
     rows,
     incomplete: false,
   };
+}
+
+async function buildRowsV2(
+  oystehr: Oystehr,
+  filters: Omit<ExportBillingClaimsInputV2, 'columns'>,
+  columns: readonly ClaimsListColumnId[]
+): Promise<ClaimExportRows> {
+  const rows: string[][] = [];
+  const exported = new Set<string>();
+  let walked = 0;
+  let total = 0;
+  let incomplete = false;
+  for await (const page of walkClaimsByFilters({ oystehr, params: filters, pageSize: EXPORT_PAGE_SIZE })) {
+    walked += page.consumed;
+    total = page.total;
+    incomplete = page.incomplete;
+
+    const fresh = page.claims.filter((claim) => !exported.has(claim.id));
+    fresh.forEach((claim) => exported.add(claim.id));
+    if (fresh.length) {
+      const items = await enrichAndMapClaims({
+        oystehr,
+        claims: fresh,
+        includedResources: page.includedResources,
+      });
+      rows.push(...items.map((item) => claimExportRow(item, columns)));
+    }
+
+    if (rows.length >= EXPORT_CLAIMS_MATCH_LIMIT) break;
+  }
+
+  if (rows.length > EXPORT_CLAIMS_MATCH_LIMIT || (rows.length === EXPORT_CLAIMS_MATCH_LIMIT && walked < total)) {
+    console.warn(`Export hit the ${EXPORT_CLAIMS_MATCH_LIMIT} row limit, so the CSV is partial`);
+    return { rows: rows.slice(0, EXPORT_CLAIMS_MATCH_LIMIT), incomplete: true };
+  }
+  return { rows, incomplete };
 }
 
 const taskOutput = (code: string, valueString: string): TaskOutput => ({

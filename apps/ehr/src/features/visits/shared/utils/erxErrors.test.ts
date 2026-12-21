@@ -1,7 +1,29 @@
+import { ADDRESS_LINE_1_MAX_LENGTH } from 'utils/lib/validation/constants';
 import { describe, expect, it } from 'vitest';
-import { getErxPatientSyncErrorMessage, isErxPatientNotSyncedError, isErxPermissionDeniedError } from './erxErrors';
+import {
+  getErxPatientSyncErrorMessage,
+  getErxPractitionerEnrollmentErrorMessage,
+  isErxPatientNotSyncedError,
+  isErxPermissionDeniedError,
+} from './erxErrors';
 
 describe('getErxPatientSyncErrorMessage', () => {
+  it('leaves other DoseSpot address line 1 errors to the generic patient-data message', () => {
+    const message =
+      'Error creating patient: ; {"Message":"The request is invalid.","ModelState":{"request.Address1":["The Address1 field is required."]}}';
+
+    expect(getErxPatientSyncErrorMessage({ code: '4006', message })).toBe('Something is wrong with patient data.');
+  });
+
+  it.each(['4006', '5000', undefined])('explains a DoseSpot address line 1 rejection under code %s', (code) => {
+    const message =
+      'Error creating patient: ; {"Message":"The request is invalid.","ModelState":{"request.Address1":["The field Address1 must be a string with a maximum length of 35."]}}';
+
+    expect(getErxPatientSyncErrorMessage({ code, message })).toBe(
+      `Patient's address line 1 is longer than ${ADDRESS_LINE_1_MAX_LENGTH} characters, which eRx does not accept. Please shorten it in the patient's record.`
+    );
+  });
+
   it('returns the generic message for non-4006 errors', () => {
     expect(getErxPatientSyncErrorMessage({ code: '5000', message: 'boom' })).toBe(
       'Something went wrong while trying to sync patient to eRx'
@@ -109,5 +131,22 @@ describe('isErxPatientNotSyncedError', () => {
     ['a string', 'eRx patient identifier must be included'],
   ])('does not match %s', (_label, error) => {
     expect(isErxPatientNotSyncedError(error)).toBe(false);
+  });
+});
+
+describe('getErxPractitionerEnrollmentErrorMessage', () => {
+  it('explains a DoseSpot address line 1 rejection', () => {
+    const message =
+      'Error creating clinician: ; {"Message":"The request is invalid.","ModelState":{"request.Address1":["The field Address1 must be a string with a maximum length of 35."]}}';
+
+    expect(getErxPractitionerEnrollmentErrorMessage({ code: '5000', message })).toBe(
+      `Your address line 1 is longer than ${ADDRESS_LINE_1_MAX_LENGTH} characters, which eRx does not accept. Please shorten it in your employee profile.`
+    );
+  });
+
+  it('keeps the generic message for any other failure', () => {
+    expect(getErxPractitionerEnrollmentErrorMessage({ code: '5000', message: 'boom' })).toBe(
+      'Enrolling practitioner to eRx failed'
+    );
   });
 });

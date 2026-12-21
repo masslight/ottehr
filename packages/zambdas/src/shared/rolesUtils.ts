@@ -10,19 +10,9 @@ import {
   STAFF_RULES,
 } from './accessPolicies';
 
-export async function getRoleId(roleName: string, token: string, projectApiUrl: string): Promise<string> {
-  const headers = {
-    accept: 'application/json',
-    'content-type': 'application/json',
-    Authorization: `Bearer ${token}`,
-  };
-
-  const existingRolesResponse = await fetch(`${projectApiUrl}/iam/role`, {
-    method: 'GET',
-    headers: headers,
-  });
-  const existingRoles = await existingRolesResponse.json();
-  const roleId = existingRoles.find((existingRole: any) => existingRole.name === roleName)?.id;
+export async function getRoleId(roleName: string, oystehr: Oystehr): Promise<string> {
+  const existingRoles = await oystehr.role.list();
+  const roleId = existingRoles.find((existingRole) => existingRole.name === roleName)?.id;
 
   if (!roleId) {
     throw new Error('Role not found');

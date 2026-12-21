@@ -12,6 +12,9 @@ const CATALOG_RETRY_BASE_DELAY_MS = 100;
 const waitBeforeCatalogRetry = (attempt: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, Math.random() * CATALOG_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1)));
 
+const reloadCatalog = (oystehr: Oystehr, catalog: List | undefined): Promise<List | undefined> =>
+  catalog?.id ? oystehr.fhir.get<List>({ resourceType: 'List', id: catalog.id }) : loadCustomFoldersCatalog(oystehr);
+
 export async function loadCustomFoldersCatalog(oystehr: Oystehr, opts: { required: true }): Promise<List>;
 export async function loadCustomFoldersCatalog(
   oystehr: Oystehr,
@@ -92,7 +95,7 @@ export const writeCustomFoldersCatalog = async ({
       if (attempt === MAX_CATALOG_WRITE_ATTEMPTS) break;
       console.warn(`${tag}: optimistic-lock conflict on attempt ${attempt} — refetching and retrying`);
       await waitBeforeCatalogRetry(attempt);
-      currentCatalog = await loadCustomFoldersCatalog(oystehr);
+      currentCatalog = await reloadCatalog(oystehr, currentCatalog);
       if (currentCatalog && onConflictRefetched?.(currentCatalog)) {
         console.log(`${tag}: refetch indicates work already done — treating as success`);
         return currentCatalog;

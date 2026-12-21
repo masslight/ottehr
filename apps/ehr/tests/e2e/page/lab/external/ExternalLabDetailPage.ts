@@ -103,10 +103,6 @@ export class ExternalLabDetailPage {
     ).toHaveCount(specimens.length);
 
     for (let i = 0; i < specimens.length; i++) {
-      const getNow = (): DateTime => (timezone ? DateTime.now().setZone(timezone) : DateTime.now());
-      const now = getNow();
-      const today = now.toFormat('yyyy-MM-dd');
-
       const card = sampleCollectionCards.nth(i);
       const specimen = specimens[i];
 
@@ -128,17 +124,24 @@ export class ExternalLabDetailPage {
         specimen.collectionInstructions
       );
 
+      const now = timezone ? DateTime.now().setZone(timezone) : DateTime.now();
+      const prefilledAt = [now, now.minus({ minutes: 1 })];
+      const anyOf = (values: string[]): RegExp => new RegExp(`^(${[...new Set(values)].join('|')})$`);
+      const expectedDates = prefilledAt.map((time) => time.toFormat('yyyy-MM-dd'));
+      const expectedTimes = prefilledAt.map((time) => time.toFormat('HH:mm'));
+
       const dateInput = card.getByTestId(detailPgTestIds.samples.collectionDate);
-      await expect(dateInput, `Confirming date input is ${today} (timezone: ${timezone})`).toHaveValue(today);
+      await expect(
+        dateInput,
+        `Confirming date input is ${expectedDates.join(' or ')} (timezone: ${timezone})`
+      ).toHaveValue(anyOf(expectedDates));
       await expect(dateInput).toBeEnabled();
 
-      // this could be flakey if by chance the time rolls over a minute, so we calculate a new now right before we check
-      const nowBeforeSubmit = getNow();
-      const expectedTime = nowBeforeSubmit.toFormat('HH:mm');
       const timeInput = card.getByTestId(detailPgTestIds.samples.collectionTime);
-      await expect(timeInput, `Confirming time input is ${expectedTime} (timezone: ${timezone})`).toHaveValue(
-        expectedTime
-      );
+      await expect(
+        timeInput,
+        `Confirming time input is ${expectedTimes.join(' or ')} (timezone: ${timezone})`
+      ).toHaveValue(anyOf(expectedTimes));
       await expect(timeInput).toBeEnabled();
     }
   }

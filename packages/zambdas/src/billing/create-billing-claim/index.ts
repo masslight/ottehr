@@ -19,7 +19,6 @@ import { getResourcesFromBatchInlineRequests } from 'utils/lib/fhir/helpers';
 import { getCandidPlanTypeCodeFromCoverage } from 'utils/lib/helpers/helpers';
 import { InternalError } from 'utils/lib/helpers/oystehrApi';
 import {
-  CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_CMS_PLACE_OF_SERVICE,
   CODE_SYSTEM_HL7_HCPCS,
   CODE_SYSTEM_ICD_10,
@@ -34,6 +33,7 @@ import {
   withArStageInitialization,
 } from 'utils/lib/types/data/billing/claim-status';
 import { FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -50,12 +50,14 @@ import {
   determineRulesEngineForClaim,
   ensureClaimInsurance,
   findRef,
+  getClaimTypeCoding,
   kickOffRulesEngine,
   payerDisplay,
   prepareWorkingCopy,
   resolvePayersByRef,
   resourceDisplayName,
   setClaimItemOrderingProviders,
+  setClaimItemPriorAuthorizationNumbers,
 } from '../shared';
 
 type CreateClaimParams = ValidatedZambdaInput<typeof CreateBillingClaimInputSchema>;
@@ -73,9 +75,8 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-  const response = await performEffect(oystehr, params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
 
@@ -88,27 +89,49 @@ interface OriginalResources {
   billingProvider?: ClaimProvider;
 }
 
+interface CreateClaimInput {
+  agent: ProvenanceAgent;
+  originals: OriginalResources;
+  payerName: string | undefined;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  params: CreateClaimParams,
+  authorizationHeader: string | undefined
+): Promise<CreateClaimInput> {
+  const [agentResult, originalsResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    (async () => {
+      // before any working copies get created, so a bad ordering provider leaves nothing behind
+      await assertOrderingProvidersExist(
+        oystehr,
+        (params.serviceLines ?? []).map((line) => line.orderingProvider)
+      );
+      const originals = await readOriginals(oystehr, params);
+      // Resolve the payer's display up front so the claim's references (and therefore its history
+      // records) carry friendly names.
+      const payerRef = originals.coverage?.payor?.[0]?.reference;
+      const payerName = payerRef
+        ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef))
+        : undefined;
+      return { originals, payerName };
+    })(),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(originalsResult) };
+}
+
 async function performEffect(
   oystehr: Oystehr,
   params: CreateClaimParams,
-  agent: ProvenanceAgent
+  { agent, originals, payerName }: CreateClaimInput
 ): Promise<{ claimId: string }> {
-  // before any working copies get created, so a bad ordering provider leaves nothing behind
-  await assertOrderingProvidersExist(
-    oystehr,
-    (params.serviceLines ?? []).map((line) => line.orderingProvider)
-  );
-  const originals = await readOriginals(oystehr, params);
   const copies = await createWorkingCopies(oystehr, originals);
 
   if (copies.patient?.id) {
     await linkPatientCopyViaPerson(oystehr, params.patientId, copies.patient.id);
   }
 
-  // Resolve the payer's display up front so the claim's references (and therefore its history
-  // records) carry friendly names.
-  const payerRef = copies.coverage?.payor?.[0]?.reference;
-  const payerName = payerRef ? payerDisplay((await resolvePayersByRef(oystehr, [payerRef])).get(payerRef)) : undefined;
   const claim = buildClaim(copies, params, payerName);
 
   // Create the claim and its creation Provenance atomically; the Provenance targets the claim's
@@ -248,8 +271,8 @@ function buildClaim(copies: OriginalResources, params: CreateClaimParams, payerN
   const claim: Claim = {
     resourceType: 'Claim',
     status: 'draft',
-    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }, ...statusTags] },
-    type: { coding: [{ system: CODE_SYSTEM_CLAIM_TYPE, code: 'professional' }] },
+    meta: { tag: [{ system: CURRENT_STATUS_TAG_SYSTEM, code: 'open' }, getClaimTypeCoding(), ...statusTags] },
+    type: { coding: [getClaimTypeCoding()] },
     use: 'claim',
     created: serviceDate,
     patient: { reference: `Patient/${copies.patient.id}` },
@@ -345,6 +368,10 @@ function buildClaim(copies: OriginalResources, params: CreateClaimParams, payerN
     setClaimItemOrderingProviders(
       claim,
       params.serviceLines.map((line) => line.orderingProvider)
+    );
+    setClaimItemPriorAuthorizationNumbers(
+      claim,
+      params.serviceLines.map((line) => line.priorAuthorizationNumber)
     );
     claim.total = { value: params.serviceLines.reduce((sum, l) => sum + l.charges, 0), currency: 'USD' };
   }

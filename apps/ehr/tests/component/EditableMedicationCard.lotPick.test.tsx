@@ -19,7 +19,7 @@ const lotWithoutManufacturer: InventoryLot = {
   locationId: 'loc-a',
   lotNumber: 'B456',
   expirationDate: inAYear,
-  ndc: 'ndc-B456',
+  ndc: '00409-4888-02',
   onHand: 10,
   unit: 'vial',
   status: 'active',
@@ -38,7 +38,7 @@ const savedOrder: ExtendedMedicationDataForResponse = {
   providerId: 'prov-1',
   lotNumber: 'A123',
   expDate: inAYear,
-  ndc: 'ndc-A123',
+  ndc: '00409-1234-01',
   manufacturer: 'Pfizer',
   effectiveDateTime: DateTime.now().toISO()!,
   providerCreatedTheOrder: 'Dr One',
@@ -233,7 +233,7 @@ describe('EditableMedicationCard - picking an inventory lot on a saved order', (
 
     await waitFor(() => expect(updateMedication).toHaveBeenCalledTimes(1));
     const sent = JSON.parse(JSON.stringify(updateMedication.mock.calls[0][0]));
-    expect(sent.orderData).toMatchObject({ lotNumber: 'B456', ndc: 'ndc-B456' });
+    expect(sent.orderData).toMatchObject({ lotNumber: 'B456', ndc: '00409-4888-02' });
     expect(sent.orderData).toHaveProperty('manufacturer', '');
   });
 
@@ -278,7 +278,7 @@ describe('EditableMedicationCard - administering an order applied from a templat
     expect(await saveAsAdministered(user)).toMatchObject({
       lotNumber: 'B456',
       inventoryLotId: 'lot-b',
-      ndc: 'ndc-B456',
+      ndc: '00409-4888-02',
     });
   });
 });

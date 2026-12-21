@@ -18,7 +18,7 @@ import { DR_REFLEX_TAG } from './lab-script-consts';
 import { createResultAttachmentDocRef } from './lab-script-helpers';
 
 // Creates a DiagnosticReport and Observation(s) to mock a reflex test
-// npm run mock-reflex-test ['local' | 'dev' | 'development' | 'testing' | 'staging'] [serviceRequest Id]
+// npm run mock-reflex-test ['local' | 'dev' | 'development' | 'testing' | 'staging'] [serviceRequest Id] [createAttachmentDocRef: true | false (default false)]
 
 const EXAMPLE_ENVS = ['local', 'development', 'dev', 'testing', 'staging', 'demo', 'production', 'etc'];
 const REFLEX_TEST_CODE: CodeableConcept = {
@@ -32,14 +32,21 @@ const REFLEX_TEST_CODE: CodeableConcept = {
 };
 
 const main = async (): Promise<void> => {
-  if (process.argv.length !== 4) {
+  if (process.argv.length !== 4 && process.argv.length !== 5) {
     console.log(`exiting, incorrect number of arguments passed\n`);
-    console.log(`Usage: npm run mock-reflex-test [${EXAMPLE_ENVS.join(' | ')}] [serviceRequest Id]\n`);
+    console.log(
+      `Usage: npm run mock-reflex-test [${EXAMPLE_ENVS.join(
+        ' | '
+      )}] [serviceRequest Id] [createAttachmentDocRef: true | false (default false)]\n`
+    );
     process.exit(1);
   }
 
   const ENV = process.argv[2];
   const serviceRequestId = process.argv[3];
+  const createAttachmentDocRefArg = process.argv[4];
+  const shouldCreateAttachmentDocRef =
+    createAttachmentDocRefArg !== undefined && createAttachmentDocRefArg.toLowerCase() !== 'false';
 
   let envConfig;
   try {
@@ -173,21 +180,23 @@ const main = async (): Promise<void> => {
     resource: reflexDR,
   });
 
-  const projectId = envConfig.PROJECT_ID;
-  if (!projectId) throw new Error(`Could not get projectId`);
-  const patientRef = serviceRequest.subject.reference?.startsWith('Patient/') ? serviceRequest.subject : undefined;
-  const attachmentDocRef = createResultAttachmentDocRef({
-    ENV,
-    projectId,
-    relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
-    encounterRef: serviceRequest?.encounter,
-    patientRef,
-  });
-  requests.push({
-    method: 'POST',
-    url: '/DocumentReference',
-    resource: attachmentDocRef,
-  });
+  if (shouldCreateAttachmentDocRef) {
+    const projectId = envConfig.PROJECT_ID;
+    if (!projectId) throw new Error(`Could not get projectId`);
+    const patientRef = serviceRequest.subject.reference?.startsWith('Patient/') ? serviceRequest.subject : undefined;
+    const attachmentDocRef = createResultAttachmentDocRef({
+      ENV,
+      projectId,
+      relatedDiagnosticReportReferences: [{ reference: drFullUrl }],
+      encounterRef: serviceRequest?.encounter,
+      patientRef,
+    });
+    requests.push({
+      method: 'POST',
+      url: '/DocumentReference',
+      resource: attachmentDocRef,
+    });
+  }
 
   console.log('making transaction request');
   const bundle = await oystehr.fhir.transaction({ requests });

@@ -105,7 +105,8 @@ export const useDownloadDocumentsZip = (): UseDownloadDocumentsZipReturn => {
         const addFile = async (file: ArchiveFile): Promise<void> => {
           let response: Response;
           try {
-            const presignedUrl = await getPresignedURL(file.z3Url, token, 'download', controller.signal);
+            const presignedUrl = await getPresignedURL(file.z3Url, token, 'download');
+            // Cancelling stops the download itself: fetch refuses a signal that was aborted while the link was fetched.
             response = await fetch(presignedUrl, {
               headers: { 'Cache-Control': 'no-cache' },
               signal: controller.signal,
