@@ -209,17 +209,23 @@ describe('check-eligibility', () => {
         subscriberId: '1',
       };
       const { oystehr } = makeOystehr();
-      await expect(
-        performEffect(oystehr, {
-          billingProvider: 'Organization/871c0563-24ae-43b7-aec0-232fb8c8c8b2',
-          coverage: cov,
-          patientId: 'patient-1',
-          servicedDate: '2026-01-01',
-        })
-      ).resolves.toEqual({
-        status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
-        dateISO: DateTime.now().toISO(),
-      });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+      try {
+        await expect(
+          performEffect(oystehr, {
+            billingProvider: 'Organization/871c0563-24ae-43b7-aec0-232fb8c8c8b2',
+            coverage: cov,
+            patientId: 'patient-1',
+            servicedDate: '2026-01-01',
+          })
+        ).resolves.toEqual({
+          status: InsuranceEligibilityCheckStatus.eligibilityNotChecked,
+          dateISO: DateTime.now().toISO(),
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
     it('creates CER and makes eligibility check request', async () => {
       const cov: BillingCoverageOption = {
