@@ -22,6 +22,7 @@ import {
 } from '../scheduleModel';
 import { dayHoursText, DayHoverCard, fitText } from './DayHoverCard';
 import { EDIT_HOURS, EditHoursPen, SHOW_PEN_ON_HOVER } from './EditHoursPen';
+import { HOURS_ROLE_HINT } from './ScheduleToolbar';
 
 export interface ProviderRow {
   provider: ProviderScheduleProvider;
@@ -212,8 +213,10 @@ export function WeekTable({
               <Box component="td" sx={{ verticalAlign: 'top', pr: 1, whiteSpace: 'nowrap', ...SHOW_PEN_ON_HOVER }}>
                 <Typography variant="body2" fontWeight={500}>
                   {row.provider.name}
-                  {onEditHours && (
+                  {onEditHours ? (
                     <EditHoursPen title={EDIT_HOURS} onClick={() => onEditHours(row.provider.practitionerId)} />
+                  ) : (
+                    <EditHoursPen disabled title={HOURS_ROLE_HINT} />
                   )}
                 </Typography>
                 {showLocations && (
@@ -359,8 +362,10 @@ export function MonthStrip({
                 >
                   {row.provider.name}
                 </Link>
-                {onEditHours && (
+                {onEditHours ? (
                   <EditHoursPen title={EDIT_HOURS} onClick={() => onEditHours(row.provider.practitionerId)} />
+                ) : (
+                  <EditHoursPen disabled title={HOURS_ROLE_HINT} />
                 )}
                 {showLocations && (
                   <Typography variant="caption" color="text.secondary" component="div">

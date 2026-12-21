@@ -824,6 +824,30 @@ describe('Groups in Week and Month', () => {
     await userEvent.click(day);
     expect(new URL(screen.getByTestId('url').textContent!, 'http://x').searchParams.get('view')).toBe('day');
   });
+  describe('Group month: why "Week" is disabled', () => {
+    const weekHint = async (group: string): Promise<void> => {
+      beforeFixtureDay();
+      const groups = [fixtureGroups()[group === LAB_GROUP ? 0 : 1]];
+      api.getProviderScheduleView.mockResolvedValue({ ...fixtureResponse(), groups });
+      wrap(
+        <ProviderSchedulePage />,
+        `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}&schedules=${group}`
+      );
+      await screen.findByTestId('schedule-month-calendar');
+      await userEvent.hover(screen.getAllByTitle(/^Edit the week of/)[0].parentElement!);
+    };
+
+    it('says a group with its own schedule is edited in Admin', async () => {
+      await weekHint(LAB_GROUP);
+      expect(await screen.findByText("A group's hours are edited in Admin.")).toBeTruthy();
+    });
+
+    it('says a group that books from its providers takes its hours from them, not Admin', async () => {
+      await weekHint(PEDS_GROUP);
+      expect(await screen.findByText("This group's hours come from its members' hours.")).toBeTruthy();
+      expect(screen.queryByText("A group's hours are edited in Admin.")).toBeNull();
+    });
+  });
 });
 
 describe('Find room counts', () => {
@@ -1878,17 +1902,23 @@ describe('Edit hours pencil by a name', () => {
     return within(grid).getByText(name);
   };
 
-  it('is not there for staff who cannot edit hours', async () => {
+  it('is disabled, with the same hover as the Hours switch, for staff who cannot edit hours', async () => {
     user.roles = ['Staff'];
     api.getProviderScheduleView.mockResolvedValue(withGroups());
     wrap(<ProviderSchedulePage />, dayUrl);
     await screen.findByTestId('schedule-day-grid');
     expect(screen.queryByRole('button', { name: 'Edit hours' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Edit hours in Admin' })).toBeNull();
+    const dayPens = screen.getAllByRole('button', { name: HOURS_ROLE_HINT });
+    expect(dayPens.length).toBeGreaterThan(0);
+    dayPens.forEach((pen) => expect((pen as HTMLButtonElement).disabled).toBe(true));
     cleanup();
     wrap(<ProviderSchedulePage />, `/schedule?view=month&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     await screen.findByTestId('schedule-month-strip');
     expect(screen.queryByRole('button', { name: 'Edit hours' })).toBeNull();
+    const monthPens = screen.getAllByRole('button', { name: HOURS_ROLE_HINT });
+    expect(monthPens.length).toBeGreaterThan(0);
+    monthPens.forEach((pen) => expect((pen as HTMLButtonElement).disabled).toBe(true));
   });
 
   it('Day: opens that provider alone in Week with Hours on and the date open in the day editor', async () => {

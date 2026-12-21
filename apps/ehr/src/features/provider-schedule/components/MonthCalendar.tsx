@@ -76,6 +76,7 @@ export function MonthCalendar({
   const headerCell = { p: 0.75, borderRight: border, borderBottom: border, bgcolor: '#FAFBFC' };
   // A group's month: its hours and what's left each day, with the day's hover; its hours are edited in Admin.
   const forGroup = [...days.values()].some((d) => !!d.group);
+  const forPooledGroup = [...days.values()].some((d) => d.group?.strategy === 'pools-providers');
   return (
     <Box sx={{ overflowX: 'auto', p: 2 }}>
       <Box
@@ -102,6 +103,8 @@ export function MonthCalendar({
                 !hoursMode || week[6] < now.date,
                 hoursMode
                   ? PAST_WEEK_HINT
+                  : forPooledGroup
+                  ? "This group's hours come from its members' hours."
                   : forGroup
                   ? "A group's hours are edited in Admin."
                   : canEditHours

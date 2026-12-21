@@ -19,7 +19,13 @@ import { DayHoursPanel, disabledHint, HoursPanelEmpty, WeekHoursPanel } from '..
 import { CHANGED_CHIP, HoursSelection, MonthCalendar, OutsideChip } from '../components/MonthCalendar';
 import { GroupRow, MonthStrip, ProviderRow, WeekTable } from '../components/ProviderTables';
 import { BookingCard, BookingTarget, VisitCard } from '../components/ScheduleCards';
-import { ScheduleMode, ScheduleOption, ScheduleToolbar, ScheduleView } from '../components/ScheduleToolbar';
+import {
+  HOURS_ROLE_HINT,
+  ScheduleMode,
+  ScheduleOption,
+  ScheduleToolbar,
+  ScheduleView,
+} from '../components/ScheduleToolbar';
 import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
   bookedCount,
@@ -287,8 +293,10 @@ export default function ProviderSchedulePage(): ReactElement {
   const pickedProviderName = scheduleOptions.find((p) => p.id === providerId)?.name ?? providers[0]?.name;
 
   // A group's pencil (Day column, Week and Month row): its own schedule opens in Admin; a pooled group's is disabled.
+  // Users who can't edit hours see it disabled, with the same hover as the "Hours" switch.
   const groupPen = (day: ProviderDay): ReactNode => {
-    if (!canEditHours || !day.group) return null;
+    if (!day.group) return null;
+    if (!canEditHours) return <EditHoursPen disabled title={HOURS_ROLE_HINT} />;
     if (day.group.strategy === 'pools-providers') {
       const names = day.group.members.map((m) => m.provider.name).join(', ');
       return (
@@ -328,8 +336,8 @@ export default function ProviderSchedulePage(): ReactElement {
     );
   } else if (view === 'day') {
     const pen = (day: ProviderDay): ReactNode => {
-      if (!canEditHours) return null;
       if (day.group) return groupPen(day);
+      if (!canEditHours) return <EditHoursPen disabled title={HOURS_ROLE_HINT} />;
       const past = day.date < now.date;
       return (
         <EditHoursPen
