@@ -323,7 +323,7 @@ export default function ProviderSchedulePage(): ReactElement {
           ? `${pickedProviderName ?? 'This provider'} has no schedule at the picked location${
               locationIds.length > 1 ? 's' : ''
             }.`
-          : 'No schedules at the picked locations.'}
+          : 'No schedules match your filters.'}
       </Empty>
     );
   } else if (view === 'day') {
@@ -799,7 +799,7 @@ function Legend({
     );
     items.push(item(sw({ boxShadow: 'inset 0 0 0 1px #ED6C02' }), 'Double-booked'));
     items.push(
-      item(sw({ background: 'repeating-linear-gradient(135deg,#ECEEF1 0 4px,#F5F6F8 4px 8px)' }), 'Not working')
+      item(sw({ background: 'repeating-linear-gradient(135deg,#ECEEF1 0 4px,#F5F6F8 4px 8px)' }), 'No scheduled hours')
     );
   }
   if (view === 'month' && groups)

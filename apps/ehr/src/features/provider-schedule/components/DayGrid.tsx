@@ -337,7 +337,12 @@ function DayColumn({
     >
       {notWorking &&
         !day.elsewhere.length &&
-        box(bounds, { background: '#F4F5F7', p: 1 }, 'off', <Typography variant="body2">Not working</Typography>)}
+        box(
+          bounds,
+          { background: '#F4F5F7', p: 1 },
+          'off',
+          <Typography variant="body2">No scheduled hours</Typography>
+        )}
       {offTime.map((r) => box(r, { background: HATCH }, `off-${r.start}`))}
       {day.elsewhere.flatMap((e) =>
         e.ranges.map((r) =>
@@ -459,7 +464,7 @@ function DayColumn({
               : elsewhereAt(day, hover)
               ? `At ${elsewhereAt(day, hover)} · click to book anyway`
               : notWorking
-              ? 'Not working · click to book anyway'
+              ? 'No scheduled hours · click to book anyway'
               : CUE[timeKind(day.ranges, hover)]}
           </Typography>
         )}

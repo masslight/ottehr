@@ -306,7 +306,7 @@ describe('AddVisit', () => {
 
         await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
         const dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00 PM–1:50 PM).")).toBeTruthy();
+        expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00 PM – 1:50 PM).")).toBeTruthy();
         expect(within(dialog).getByRole('button', { name: 'Book anyway' })).toBeTruthy();
         expect(within(dialog).getAllByText('Check before booking')).toHaveLength(1);
       } finally {

@@ -44,7 +44,7 @@ export const dayHoursText = (day: ProviderDay): string =>
 /** "8:30–12:00, 1:50–4:30 · 14 booked · 140 min open" (past days leave out the minutes open; req 5). */
 export const daySummaryText = (day: ProviderDay, now: Now): string =>
   isNotWorking(day)
-    ? elsewhereText(day) || 'Not working'
+    ? elsewhereText(day) || 'No scheduled hours'
     : [
         dayHoursText(day),
         `${bookedCount(day)} booked`,

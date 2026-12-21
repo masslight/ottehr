@@ -19,7 +19,7 @@ export function VisitHoverContent({ visit, providerName, serviceName }: VisitHov
         {[serviceName, reasonForVisit].filter(Boolean).join(' · ')}
       </Typography>
       <Typography variant="body2" color="text.secondary">
-        {formatTime(visit.start)}–{formatTime(visit.end)} · {length} min
+        {formatTime(visit.start)} – {formatTime(visit.end)} · {length} min
       </Typography>
       <Typography variant="body2" color="text.secondary">
         {providerName} · {visit.schedule.locationName}

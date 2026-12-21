@@ -184,7 +184,7 @@ export function VisitCard({ target, serviceName, onDoubleBook, onClose }: VisitC
   const rows: [string, ReactElement | string][] = [
     [
       'When',
-      `${formatDate(day.date)}, ${formatTime(visit.start)}–${formatTime(visit.end)} (${visit.end - visit.start} min)`,
+      `${formatDate(day.date)}, ${formatTime(visit.start)} – ${formatTime(visit.end)} (${visit.end - visit.start} min)`,
     ],
     ...(day.group ? [['Schedule', day.provider.name] as [string, string]] : []),
     // A visit on a group's own schedule has no provider until staff set one on the visit.

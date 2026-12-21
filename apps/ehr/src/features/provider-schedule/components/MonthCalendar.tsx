@@ -194,7 +194,7 @@ export function MonthCalendar({
                       {off
                         ? day.elsewhere.length === 0 && (
                             <Typography variant="caption" color="text.disabled">
-                              Not working
+                              No scheduled hours
                             </Typography>
                           )
                         : day.ranges.map((r) => (
@@ -223,7 +223,7 @@ export function MonthCalendar({
                     <>
                       {off && day.visits.length === 0 && day.elsewhere.length === 0 && (
                         <Typography variant="caption" color="text.disabled">
-                          Not working
+                          No scheduled hours
                         </Typography>
                       )}
                       {day.visits.slice(0, 3).map((v) => (

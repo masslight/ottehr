@@ -70,7 +70,7 @@ export const formatTime = (minutes: number): string =>
 
 /** [{510,720},{830,990}] → "8:30–12:00, 1:50–4:30" */
 export const formatRanges = (ranges: MinuteRange[]): string =>
-  ranges.map((r) => `${clock(r.start)}–${clock(r.end)}`).join(', ');
+  ranges.map((r) => `${formatTime(r.start)} – ${formatTime(r.end)}`).join(', ');
 
 /** "2026-11-19" → "Thu, Nov 19" */
 export const formatDate = (isoDate: string): string => DateTime.fromISO(isoDate).toFormat('ccc, LLL d');
@@ -720,7 +720,7 @@ export const bookingWarnings = (
   } else if (kind === 'blocked') {
     const before = [...ranges].reverse().find((r) => r.end <= start)!;
     const after = ranges.find((r) => r.start > start)!;
-    warnings.push(`Blocked on ${name}'s schedule (${formatTime(before.end)}–${formatTime(after.start)}).`);
+    warnings.push(`Blocked on ${name}'s schedule (${formatTime(before.end)} – ${formatTime(after.start)}).`);
   } else if (kind === 'before') {
     warnings.push(`Before ${name}'s hours (starts at ${formatTime(ranges[0].start)}).`);
   } else if (kind === 'after') {
@@ -731,22 +731,22 @@ export const bookingWarnings = (
       const next = ranges.find((r) => r.start >= range.end);
       warnings.push(
         next
-          ? `Runs ${Math.min(end, next.start) - range.end} min into blocked time (${formatTime(range.end)}–${formatTime(
-              next.start
-            )}).`
+          ? `Runs ${Math.min(end, next.start) - range.end} min into blocked time (${formatTime(
+              range.end
+            )} – ${formatTime(next.start)}).`
           : `Ends at ${formatTime(end)}, ${end - range.end} min past ${name}'s hours.`
       );
     }
   }
   for (const e of day.elsewhere) {
     for (const r of e.ranges.filter((range) => range.start < end && range.end > start)) {
-      warnings.push(`${name} is at ${e.locationName} then (${formatTime(r.start)}–${formatTime(r.end)}).`);
+      warnings.push(`${name} is at ${e.locationName} then (${formatTime(r.start)} – ${formatTime(r.end)}).`);
     }
   }
   if (serviceId) {
     const window = day.serviceWindows.find((w) => w.label && start >= w.start && start < w.end);
     if (window?.label && !window.serviceIds.includes(serviceId)) {
-      warnings.push(`${formatTime(window.start)}–${formatTime(window.end)} is for ${window.label}.`);
+      warnings.push(`${formatTime(window.start)} – ${formatTime(window.end)} is for ${window.label}.`);
     }
   }
   // The same line once (two visits by one patient at one time).
@@ -761,7 +761,7 @@ export const scheduleOverlapWarnings = (
 ): string[] =>
   others.flatMap((other) =>
     subtractRanges(mergeRanges(ranges), subtractRanges(mergeRanges(ranges), other.ranges)).map(
-      (r) => `Overlaps ${providerName}'s ${other.label} hours (${formatTime(r.start)}–${formatTime(r.end)}).`
+      (r) => `Overlaps ${providerName}'s ${other.label} hours (${formatTime(r.start)} – ${formatTime(r.end)}).`
     )
   );
 

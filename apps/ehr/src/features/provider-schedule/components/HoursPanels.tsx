@@ -110,9 +110,12 @@ export const disabledHint = (disabled: boolean, why: string, button: ReactElemen
   );
 
 const showSaveError = (error: unknown): void => {
-  enqueueSnackbar(isApiError(error) ? (error as APIError).message : 'Hours could not be saved. Please try again.', {
-    variant: 'error',
-  });
+  enqueueSnackbar(
+    isApiError(error) ? (error as APIError).message : 'Something went wrong! Schedule changes could not be saved.',
+    {
+      variant: 'error',
+    }
+  );
 };
 
 const outsideList = (visits: PlacedVisit[], withDate?: boolean): ReactElement => (
@@ -196,7 +199,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
           ranges: toLocation(targets[i][0], date, drafts[i]),
         });
       }
-      enqueueSnackbar(`Saved hours for ${formatDate(date)}.`, { variant: 'success' });
+      enqueueSnackbar('Schedule changes saved successfully!', { variant: 'success' });
       onClose();
     } catch (error) {
       showSaveError(error);
@@ -218,7 +221,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
   return (
     <PanelShell
       title={formatDate(date)}
-      sub={`${provider.name} · normal ${weekday}: ${formatRanges(normal) || 'not working'}`}
+      sub={`${provider.name} · normal ${weekday}: ${formatRanges(normal) || 'no scheduled hours'}`}
     >
       {targets.map((group, i) => (
         <Box key={group[0].scheduleId}>
@@ -226,7 +229,7 @@ export function DayHoursPanel({ provider, date, onClose }: DayHoursPanelProps): 
             <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
               {scheduleLabel(group[0])}
               <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
-                normal: {formatRanges(normalOn(group[0], date)) || 'not working'}
+                normal: {formatRanges(normalOn(group[0], date)) || 'no scheduled hours'}
               </Typography>
             </Typography>
           )}
@@ -418,7 +421,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
           { variant: 'success' }
         );
       } else {
-        enqueueSnackbar(`Saved the week of ${formatShortDate(monday)}.`, { variant: 'success' });
+        enqueueSnackbar('Schedule changes saved successfully!', { variant: 'success' });
       }
       onClose();
     } catch (error) {
@@ -469,7 +472,7 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
               </Typography>
               {d < now.date ? (
                 <Typography variant="body2" color="text.disabled">
-                  Past · {formatRanges(rangesOn(schedule, d)) || 'not working'}
+                  Past · {formatRanges(rangesOn(schedule, d)) || 'no scheduled hours'}
                 </Typography>
               ) : (
                 <HoursRangesEditor

@@ -102,7 +102,7 @@ describe('Schedule page views', () => {
     const linColumn = within(grid).getByTestId(`schedule-column-${LIN}`);
     expect(within(linColumn).getAllByTestId('schedule-visit')).toHaveLength(3);
     expect(within(linColumn).getByText(/Noah Diaz/)).toBeTruthy();
-    expect(within(grid).getAllByText('Not working').length).toBeGreaterThan(0);
+    expect(within(grid).getAllByText('No scheduled hours').length).toBeGreaterThan(0);
     expect(api.getProviderScheduleView).toHaveBeenCalledWith(
       clients.oystehrZambda,
       expect.objectContaining({ startDate: FIXTURE_DATE, endDate: FIXTURE_DATE, locationIds: [NORTHSIDE] })
@@ -127,7 +127,7 @@ describe('Schedule page views', () => {
     );
     const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40 AM$/ });
     expect(getComputedStyle(noah).opacity).toBe('0.4');
-    expect(daySummaryText(day, BEFORE)).toBe('8:30–12:00, 1:50–4:30 · 0 booked · 370 min open');
+    expect(daySummaryText(day, BEFORE)).toBe('8:30 AM – 12:00 PM, 1:50 PM – 4:30 PM · 0 booked · 370 min open');
   });
 
   it('colors visits and service-only hours by visit type, with a legend (C1)', async () => {
@@ -169,11 +169,11 @@ describe('Schedule page views', () => {
       />
     );
     const column = screen.getByTestId(`schedule-column-${WHITAKER}`);
-    expect(within(column).getByText('Not working')).toBeTruthy();
+    expect(within(column).getByText('No scheduled hours')).toBeTruthy();
     // The grid runs 8am–6pm when nobody works; the 12th row is 10:00.
     const rowTop = column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2;
     fireEvent.mouseMove(column, { clientY: rowTop });
-    expect(within(column).getByText('Not working · click to book anyway')).toBeTruthy();
+    expect(within(column).getByText('No scheduled hours · click to book anyway')).toBeTruthy();
     fireEvent.click(column, { clientY: rowTop });
     expect(onBook).toHaveBeenCalledWith(whitaker, H(10));
   });
@@ -682,9 +682,9 @@ describe('Groups in Week and Month', () => {
     expect(screen.getByText('Own schedule · 2 at a time')).toBeTruthy();
     expect(screen.getByText('Pooled · 2 providers')).toBeTruthy();
     const lab = screen.getByRole('button', { name: 'Lab, Thu, Nov 19' });
-    expect(lab.textContent).toBe('8:00–12:00' + '3 booked · 30 more');
+    expect(lab.textContent).toBe('8:00 AM – 12:00 PM' + '3 booked · 30 more');
     expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toBe(
-      '8:00–12:00, 1:00–5:00' + '2 providers · 820 min open'
+      '8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM' + '2 providers · 820 min open'
     );
     await userEvent.click(lab);
     expect(onOpenDay).toHaveBeenCalledWith(FIXTURE_DATE);
@@ -728,7 +728,7 @@ describe('Groups in Week and Month', () => {
     await userEvent.hover(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }));
     const lab = await screen.findByRole('tooltip');
     expect(within(lab).getByText('Thu, Nov 19 · Northside · 2 at a time')).toBeTruthy();
-    expect(within(lab).getByText('8:00–12:00 · 3 booked · 30 more')).toBeTruthy();
+    expect(within(lab).getByText('8:00 AM – 12:00 PM · 3 booked · 30 more')).toBeTruthy();
     expect(within(lab).getAllByText('2 open')).toHaveLength(2);
     await userEvent.unhover(screen.getByRole('button', { name: 'Lab, Thu, Nov 19' }));
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
@@ -736,7 +736,7 @@ describe('Groups in Week and Month', () => {
     await userEvent.hover(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }));
     const peds = await screen.findByRole('tooltip');
     expect(within(peds).getByText('Thu, Nov 19 · Northside · Avery Lin, Priya Nair')).toBeTruthy();
-    expect(within(peds).getByText('8:00–12:00, 1:00–5:00 · 2 providers · 820 min open')).toBeTruthy();
+    expect(within(peds).getByText('8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM · 2 providers · 820 min open')).toBeTruthy();
     expect(within(peds).getAllByText('AL').length).toBeGreaterThan(0);
     expect(within(peds).getByText('PN')).toBeTruthy();
   });
@@ -786,7 +786,7 @@ describe('Groups in Week and Month', () => {
       '2026-11-21',
       '2026-11-22',
     ]);
-    expect(within(grid).getByText('8:00–12:00, 1:00–5:00 · 3 booked · 820 min open')).toBeTruthy();
+    expect(within(grid).getByText('8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM · 3 booked · 820 min open')).toBeTruthy();
     // Its column books like Day: the members' visits with initials, "N open" bands.
     const day = within(grid).getByTestId(`schedule-column-${FIXTURE_DATE}`);
     expect(within(day).getByRole('button', { name: /^Mia Chen, 10:00 AM$/ })).toBeTruthy();
@@ -820,7 +820,7 @@ describe('Groups in Week and Month', () => {
     expect(within(day).getByText('30 more')).toBeTruthy();
     expect(within(day).queryByText(/Zoe Kim/)).toBeNull();
     await userEvent.hover(day);
-    expect(await screen.findByText('8:00–12:00 · 3 booked · 30 more')).toBeTruthy();
+    expect(await screen.findByText('8:00 AM – 12:00 PM · 3 booked · 30 more')).toBeTruthy();
     await userEvent.click(day);
     expect(new URL(screen.getByTestId('url').textContent!, 'http://x').searchParams.get('view')).toBe('day');
   });
@@ -903,7 +903,7 @@ describe('Booking card', () => {
     );
     const card = screen.getByTestId('schedule-booking-card');
     expect(within(card).getByText('Check before booking')).toBeTruthy();
-    expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00 PM–1:50 PM).")).toBeTruthy();
+    expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00 PM – 1:50 PM).")).toBeTruthy();
     expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
@@ -923,7 +923,7 @@ describe('Booking card', () => {
         onClose={vi.fn()}
       />
     );
-    expect(screen.getByText('Marcus Ortega is at Riverside then (1:00 PM–5:00 PM).')).toBeTruthy();
+    expect(screen.getByText('Marcus Ortega is at Riverside then (1:00 PM – 5:00 PM).')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
@@ -1101,7 +1101,7 @@ describe('Hours editor', () => {
         ranges: [],
       })
     );
-    expect(enqueueSnackbar).toHaveBeenCalledWith('Saved hours for Thu, Nov 19.', { variant: 'success' });
+    expect(enqueueSnackbar).toHaveBeenCalledWith('Schedule changes saved successfully!', { variant: 'success' });
   });
   it('shows one set of rows per schedule even when the hours match, and saves only the one edited', async () => {
     const provider = fixtureResponse().providers[1];
@@ -1218,7 +1218,7 @@ describe('Overlapping schedules at one location', () => {
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     expect(screen.queryByText(/Overlaps/)).toBeNull();
     await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
-    expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00 PM–1:30 PM).")).toBeTruthy();
+    expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00 PM – 1:30 PM).")).toBeTruthy();
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     await userEvent.click(save);
@@ -1236,7 +1236,7 @@ describe('Overlapping schedules at one location', () => {
     wrap(<WeekHoursPanel provider={nairSplit()} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
     // Rows: Wed Nov 18 (no hours), Thu Nov 19 (8:00–12:00); Mon and Tue are past.
     await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
-    expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00 PM–1:30 PM).")).toBeTruthy();
+    expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00 PM – 1:30 PM).")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

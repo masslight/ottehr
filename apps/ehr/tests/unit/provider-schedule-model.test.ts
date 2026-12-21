@@ -62,9 +62,9 @@ const [lin, nair, ortega, whitaker] = providers.map((p) => buildProviderDay(p, F
 
 describe('provider schedule model', () => {
   it('builds one day per provider across schedules and locations', () => {
-    expect(formatRanges(lin.ranges)).toBe('8:30–12:00, 1:50–4:30');
+    expect(formatRanges(lin.ranges)).toBe('8:30 AM – 12:00 PM, 1:50 PM – 4:30 PM');
     expect(lin.visits).toHaveLength(3);
-    expect(formatRanges(nair.ranges)).toBe('8:00–12:00, 1:00–5:00');
+    expect(formatRanges(nair.ranges)).toBe('8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM');
     expect(ortega.parts.map((p) => p.locationName)).toEqual(['Northside', 'Riverside']);
     expect(ortega.changed).toBe(true);
     expect(whitaker.changed).toBe(true);
@@ -174,7 +174,7 @@ describe('provider schedule model', () => {
       "Overlaps Noah Diaz's visit at 9:40 AM (10 min).",
       "Overlaps Leo Park's visit at 9:40 AM (10 min).",
     ]);
-    expect(bookingWarnings(lin, H(12, 10))).toEqual(["Blocked on Avery Lin's schedule (12:00 PM–1:50 PM)."]);
+    expect(bookingWarnings(lin, H(12, 10))).toEqual(["Blocked on Avery Lin's schedule (12:00 PM – 1:50 PM)."]);
     expect(bookingWarnings(lin, H(8))).toEqual(["Before Avery Lin's hours (starts at 8:30 AM)."]);
     expect(bookingWarnings(lin, H(16, 30))).toEqual(["After Avery Lin's hours (ends at 4:30 PM)."]);
     expect(bookingWarnings(lin, H(11))).toEqual([]);
@@ -249,7 +249,7 @@ describe('provider schedule model', () => {
     expect(isNotWorking(day)).toBe(true);
     expect(bookingWarnings(day, H(14))).toEqual([
       "Marcus Ortega isn't working at Northside that day.",
-      'Marcus Ortega is at Riverside then (1:00 PM–5:00 PM).',
+      'Marcus Ortega is at Riverside then (1:00 PM – 5:00 PM).',
     ]);
     expect(bookingWarnings(day, H(9))).toEqual(["Marcus Ortega isn't working at Northside that day."]);
   });
@@ -262,15 +262,15 @@ describe('provider schedule model', () => {
     };
     const day = buildProviderDay(ortegaHere, FIXTURE_DATE);
     expect(day.elsewhere).toEqual([{ locationName: 'Riverside', ranges: [{ start: H(13), end: H(17) }] }]);
-    expect(bookingWarnings(day, H(14))).toContain('Marcus Ortega is at Riverside then (1:00 PM–5:00 PM).');
+    expect(bookingWarnings(day, H(14))).toContain('Marcus Ortega is at Riverside then (1:00 PM – 5:00 PM).');
     expect(bookingWarnings(day, H(9))).toEqual([]);
     expect(gridBounds([day]).end).toBe(H(17));
   });
 
   it('adds the length and service warnings on Add Visit (req 15, 43)', () => {
-    expect(bookingWarnings(lin, H(11, 50), 20)).toEqual(['Runs 10 min into blocked time (12:00 PM–1:50 PM).']);
+    expect(bookingWarnings(lin, H(11, 50), 20)).toEqual(['Runs 10 min into blocked time (12:00 PM – 1:50 PM).']);
     expect(bookingWarnings(lin, H(16, 20), 20)).toEqual(["Ends at 4:40 PM, 10 min past Avery Lin's hours."]);
-    expect(bookingWarnings(nair, H(13), 20, SICK_SERVICE.id)).toEqual(['1:00 PM–5:00 PM is for Well visits only.']);
+    expect(bookingWarnings(nair, H(13), 20, SICK_SERVICE.id)).toEqual(['1:00 PM – 5:00 PM is for Well visits only.']);
     expect(bookingWarnings(nair, H(13), 20, WELL_SERVICE.id)).toEqual([]);
   });
 
@@ -316,8 +316,8 @@ describe('provider schedule model', () => {
       ],
     };
     expect(scheduleOverlapWarnings('Priya Nair', [{ start: H(8, 30), end: H(12) }], [well])).toEqual([
-      "Overlaps Priya Nair's Well hours (8:30 AM–9:00 AM).",
-      "Overlaps Priya Nair's Well hours (11:00 AM–12:00 PM).",
+      "Overlaps Priya Nair's Well hours (8:30 AM – 9:00 AM).",
+      "Overlaps Priya Nair's Well hours (11:00 AM – 12:00 PM).",
     ]);
     expect(scheduleOverlapWarnings('Priya Nair', [{ start: H(9), end: H(11) }], [well])).toEqual([]);
     expect(
@@ -331,9 +331,11 @@ describe('provider schedule model', () => {
     it('shows Chicago hours and visits in Denver time; Add Visit keeps location time', () => {
       Settings.defaultZone = 'America/Denver';
       const day = buildProviderDay(providers[0], FIXTURE_DATE);
-      expect(formatRanges(day.ranges)).toBe('7:30–11:00, 12:50–3:30');
+      expect(formatRanges(day.ranges)).toBe('7:30 AM – 11:00 AM, 12:50 PM – 3:30 PM');
       expect(day.visits[0].start).toBe(H(8, 40));
-      expect(formatRanges(buildProviderDay(providers[0], FIXTURE_DATE, true).ranges)).toBe('8:30–12:00, 1:50–4:30');
+      expect(formatRanges(buildProviderDay(providers[0], FIXTURE_DATE, true).ranges)).toBe(
+        '8:30 AM – 12:00 PM, 1:50 PM – 4:30 PM'
+      );
     });
   });
 
@@ -388,7 +390,7 @@ describe('provider schedule model', () => {
     it('a pooled group adds up its members: hours, visits with initials, how many are free', () => {
       expect(peds.group?.strategy).toBe('pools-providers');
       expect(peds.group?.members.map((m) => m.provider.name)).toEqual(['Avery Lin', 'Priya Nair']);
-      expect(formatRanges(peds.ranges)).toBe('8:00–12:00, 1:00–5:00');
+      expect(formatRanges(peds.ranges)).toBe('8:00 AM – 12:00 PM, 1:00 PM – 5:00 PM');
       expect(peds.visits.map((v) => [v.visit.patientName, v.member?.initials])).toEqual([
         ['Noah Diaz', 'AL'],
         ['Leo Park', 'AL'],
