@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS, MedicationUnitOptions } from '../../../fhir/medication-administration';
 import { isDashed542Ndc, NDC_FORMAT_ERROR_MESSAGE, toDashed542Ndc } from '../../data/billing/billing.constants';
-import type { MvxManufacturer } from '../../data/immunization/vaccine-codes';
+import type { MvxManufacturer, NdcVaccineLookupResult } from '../../data/immunization/vaccine-codes';
 import { VaccineFundingSource, VaccineFundingSourceSchema } from '../../data/immunization/vaccine-funding-source';
 import { findCvxVaccine } from '../../data/immunization/vaccine-lookup';
 
@@ -248,7 +248,8 @@ export interface LookupNdcResponse {
     packageDescription?: string;
     rxcuis: string[];
   };
-  comparedBy?: 'rxcui' | 'name';
+  comparedBy?: 'rxcui' | 'name' | 'cvx';
+  vaccine?: NdcVaccineLookupResult;
 }
 
 export const GetMedicationInventoryInputSchema = z.object({
