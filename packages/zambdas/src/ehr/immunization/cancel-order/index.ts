@@ -12,6 +12,7 @@ import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { createBillingClient } from '../../../billing/shared';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, validateJsonBody } from '../../../shared/helpers';
+import { administrationLotKey } from '../../../shared/medication-inventory';
 import { makeOrderDeleteRequests } from '../../../shared/medication-order-delete';
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
@@ -80,7 +81,12 @@ export async function cancelImmunizationOrder(
       ...cleanup.requests,
     ],
   });
-  const stockWarnings = await syncVaccineStock(oystehr, orderId, `Practitioner/${userPractitionerId}`);
+  const stockWarnings = await syncVaccineStock(
+    oystehr,
+    orderId,
+    `Practitioner/${userPractitionerId}`,
+    administrationLotKey(medicationAdministration)
+  );
   return {
     retainedCptCodes: cleanup.retainedCptCodes,
     billingReviewRequired: cleanup.billingReviewRequired,

@@ -819,6 +819,27 @@ describe('vaccine stock - a dose whose lot was corrected after it was given', ()
   });
 
   it.each([
+    ['no lot has the expiration date on the order any more', OTHER],
+    ['another lot with the number has the expiration date on the order', '2027-07-31'],
+  ])(
+    'keeps the dose on its lot when a save of the order overtakes its cancellation and %s',
+    async (_case, expiration) => {
+      const store = await givenThenCorrected(expiration);
+      const given = structuredClone(store.orders.get('order-1')) as MedicationAdministration & { id: string };
+      store.beforeStockWrite = () => {
+        store.beforeStockWrite = undefined;
+        return store.oystehr.fhir.update(given);
+      };
+
+      await cancel(store);
+
+      expect(store.orders.get('order-1')?.status).toBe('completed');
+      expect(stockChanges(store)).toEqual([GIVEN]);
+      expect([onHand(store, 'lot-a'), onHand(store, 'lot-a-other')]).toEqual([4, 5]);
+    }
+  );
+
+  it.each([
     ['another lot with the same number', { expDate: OTHER }, [GIVEN, RETURNED, ['lot-a-other', -1, 'administered']]],
     ['a lot with another number', { lot: 'B1' }, [GIVEN, RETURNED, ['lot-b', -1, 'administered']]],
     ['an expiration date that no lot with the number has', { expDate: '2029-03-31' }, [GIVEN, RETURNED]],
