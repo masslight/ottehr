@@ -17,6 +17,10 @@ import {
 } from '../../src/ehr/immunization/common';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
+vi.mock('../../src/ehr/easy-chart-shared/visit-lock', () => ({
+  assertVisitAllowsOrders: vi.fn().mockResolvedValue(undefined),
+}));
+
 const practitioner: Practitioner = {
   resourceType: 'Practitioner',
   id: 'pr-1',

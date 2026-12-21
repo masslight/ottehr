@@ -189,7 +189,6 @@ describe('get-eligibility integration', () => {
   let fetchSpy: MockInstance<typeof fetch>;
   let eligibilityChecks: { url: string; eligibilityRequestId: string }[] = [];
   const secrets = loadZambdaSecrets();
-  const prevalidationEligibilityCheckUrl = `${secrets.PROJECT_API}/rcm/eligibility-check`;
   const checkedAt = DateTime.now().toUTC().toISO()!;
   const visitStart = DateTime.now().toUTC().minus({ days: 3 }).set({ hour: 17, minute: 0, second: 0, millisecond: 0 });
 
@@ -288,9 +287,7 @@ describe('get-eligibility integration', () => {
     });
     expect(output.secondary).toBeUndefined();
 
-    expect(eligibilityChecks).toEqual([
-      { url: prevalidationEligibilityCheckUrl, eligibilityRequestId: expect.any(String) },
-    ]);
+    expect(eligibilityChecks).toEqual([{ url: SDK_ELIGIBILITY_CHECK_URL, eligibilityRequestId: expect.any(String) }]);
     const eligibilityRequest = await oystehr.fhir.get<CoverageEligibilityRequest>({
       resourceType: 'CoverageEligibilityRequest',
       id: eligibilityChecks[0].eligibilityRequestId,

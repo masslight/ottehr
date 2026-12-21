@@ -47,6 +47,7 @@ import {
   findRef,
   getClaimBillType,
   getClaimPcn,
+  getClaimRenderingProvider,
   getClaimSupportingInfo,
   getEraCheckNumber,
   getEraSource,
@@ -219,7 +220,7 @@ export function claimDetailsLayer(
 
   const renderingProvider = findRef<Practitioner | Organization>(
     lookups.providers,
-    claim.careTeam?.[0]?.provider?.reference
+    getClaimRenderingProvider(claim)?.reference
   );
 
   const facility = findRef<Location>(lookups.locations, claim.facility?.reference);

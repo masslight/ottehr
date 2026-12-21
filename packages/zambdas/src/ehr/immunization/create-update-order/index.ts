@@ -4,6 +4,7 @@ import { Encounter, MedicationAdministration } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { createReference } from 'utils/lib/fhir/helpers';
 import { mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   PRACTITIONER_ORDERED_MEDICATION_CODE,
@@ -19,6 +20,7 @@ import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../.
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import {
   applyOrderAdministrationDetails,
   IMMUNIZATION_ORDER_CREATED_DATETIME_EXTENSION_URL,
@@ -79,10 +81,11 @@ async function createImmunizationOrder(
   input: CreateUpdateImmunizationOrderRequest,
   { userPractitionerId, encounter }: ImmunizationOrderValidationOutput
 ): Promise<CreateUpdateImmunizationOrderResponse> {
-  const { details, administrationDetails } = input;
+  const { encounterId, details, administrationDetails } = input;
   if (!encounter) {
     throw new Error('Encounter is required to create an immunization order');
   }
+  await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
   if (!encounter.subject) {
     throw new Error(`Encounter ${encounter.id} has no subject`);
   }
@@ -130,6 +133,8 @@ export async function updateImmunizationOrder(
     resourceType: 'MedicationAdministration',
     id: orderId!,
   });
+  const storedEncounterId = getIdFromReference(medicationAdministration.context?.reference);
+  if (storedEncounterId) await assertVisitAllowsOrders(oystehr, storedEncounterId, ZAMBDA_NAME);
   // administered orders are edited through administer-immunization-order, which keeps statements and CPT lines in sync
   if (administrationDetails && medicationAdministration.status !== 'in-progress') {
     const currentStatus = mapFhirToOrderStatus(medicationAdministration);

@@ -6,7 +6,7 @@ import {
   EXPORT_CLAIMS_INCOMPLETE_CODE,
   EXPORT_CLAIMS_MATCH_LIMIT,
 } from 'utils/lib/types/data/billing/billing.constants';
-import { ExportBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { ExportBillingClaimsInput, ExportBillingClaimsRequest } from 'utils/lib/types/data/billing/billing.schemas';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLAIM_SEARCH_TEXT_MATCH_LIMIT } from '../../../src/billing/claim-search';
@@ -120,7 +120,7 @@ const patient = {
   ],
 } as Resource;
 
-const makeTask = (filters: ExportBillingClaimsInput): Task =>
+const makeTask = (filters: ExportBillingClaimsRequest): Task =>
   ({
     resourceType: 'Task',
     id: 'task-1',
@@ -389,6 +389,55 @@ describe('sub-export-billing-claims-csv', () => {
     const csv = await uploadedCsv();
     expect(csv).toContain('in-range');
     expect(csv).not.toContain('out-of-range');
+  });
+
+  it('exports a V2 request, applying its filters', async () => {
+    stubSearches({
+      searchTextMatches: [
+        makeClaim('big', { total: { value: 500, currency: 'USD' } }),
+        makeClaim('small', { total: { value: 5, currency: 'USD' } }),
+      ],
+    });
+
+    await runExport(makeTask({ filters: [{ field: 'billed', op: 'gte', value: 100 }], columns: ['claimId'] }));
+
+    expect(await csvRows()).toEqual(['Claim ID', 'big']);
+  });
+
+  it('hydrates only the claims a V2 in-memory filter keeps', async () => {
+    stubSearches({
+      searchTextMatches: [servicedOn('in-range', '2026-01-15'), servicedOn('out-of-range', '2026-03-01')] as Claim[],
+    });
+
+    await runExport(
+      makeTask({ filters: [{ field: 'serviceDate', op: 'between', from: '2026-01-01', to: '2026-01-31' }] })
+    );
+
+    const csv = await uploadedCsv();
+    expect(csv).toContain('in-range');
+    expect(csv).not.toContain('out-of-range');
+    const hydration = claimSearches().find((search) => search.params.some((param: any) => param.name === '_id'));
+    expect(hydration.params).toContainEqual({ name: '_id', value: 'in-range' });
+  });
+
+  // A capped scan can match none of the claims it checked while leaving others unchecked: an empty
+  // CSV then means "couldn't see every claim", not "no claim matches".
+  it('flags an empty V2 export whose search could not see every match', async () => {
+    stubSearches({ searchTextMatches: [], searchTextTotal: CLAIM_SEARCH_TEXT_MATCH_LIMIT + 1 });
+
+    await runExport(makeTask({ searchText: 'Smith', filters: [] }));
+
+    expect(await csvRows()).toHaveLength(1);
+    expect(outputValue(EXPORT_CLAIMS_INCOMPLETE_CODE)).toBe('true');
+  });
+
+  it('refuses a V2 Task that also carries V1 filters', async () => {
+    stubSearches({ claimPages: [[makeClaim('claim-1'), patient]] });
+
+    await expect(
+      runExport(makeTask({ filters: [], tag: ['urgent'] } as unknown as ExportBillingClaimsRequest))
+    ).rejects.toBeDefined();
+    expect(mockOystehrClient.z3.uploadFile).not.toHaveBeenCalled();
   });
 
   it('refuses a Task carrying filters the claims list would not accept', async () => {
