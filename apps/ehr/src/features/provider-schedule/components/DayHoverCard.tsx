@@ -55,7 +55,7 @@ export const daySummaryText = (day: ProviderDay, now: Now): string =>
 const groupSummaryText = (day: ProviderDay, now: Now, fitLength: number): string =>
   isNotWorking(day) ? daySummaryText(day, now) : `${dayHoursText(day)} · ${groupCountText(day, now, fitLength)}`;
 
-/** "3 fit 30m · first 9:10am", "No 30m room" or "Doesn't offer sick visits" (req 19, F2). */
+/** "3 fit 30m · first 9:10 AM", "No 30m room" or "Doesn't offer sick visits" (req 19, F2). */
 export const fitText = (day: ProviderDay, now: Now, fitLength: number): string | undefined => {
   if (!fitLength || day.date < now.date || isNotWorking(day)) return undefined;
   if (day.fit && !day.fit.offers) return noOfferText(day.fit);

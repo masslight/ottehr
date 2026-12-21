@@ -199,7 +199,7 @@ export function MonthCalendar({
                           )
                         : day.ranges.map((r) => (
                             <Typography key={r.start} variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                              {formatTime(r.start).slice(0, -2)}–{formatTime(r.end).slice(0, -2)}
+                              {formatTime(r.start).slice(0, -3)}–{formatTime(r.end).slice(0, -3)}
                             </Typography>
                           ))}
                       {outside.length > 0 && <OutsideChip count={outside.length} />}
@@ -239,7 +239,7 @@ export function MonthCalendar({
                           }}
                         >
                           <Box component="span" color="text.secondary" sx={{ mr: 0.5 }}>
-                            {formatTime(v.start).slice(0, -2)}
+                            {formatTime(v.start).slice(0, -3)}
                           </Box>
                           {v.visit.serviceAbbreviation && <b>{v.visit.serviceAbbreviation} </b>}
                           {v.visit.patientName}

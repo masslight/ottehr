@@ -187,7 +187,7 @@ describe('AddVisit', () => {
         expect(within(length).getByText('40 min')).toBeTruthy();
         await screen.findByDisplayValue('Avery Lin · Northside');
         // The office's time, labelled with the office's timezone, whatever the browser's timezone is.
-        expect(screen.getByDisplayValue('Thu, Nov 19 at 9:00am CST')).toBeTruthy();
+        expect(screen.getByDisplayValue('November 19, 9:00 AM CST')).toBeTruthy();
         await selectServiceCategory(user, screen);
         expect(within(length).getByText('40 min')).toBeTruthy();
         expect(within(length).getByText(/is usually 15 min/)).toBeTruthy();
@@ -306,7 +306,7 @@ describe('AddVisit', () => {
 
         await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
         const dialog = await screen.findByRole('dialog');
-        expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
+        expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00 PM–1:50 PM).")).toBeTruthy();
         expect(within(dialog).getByRole('button', { name: 'Book anyway' })).toBeTruthy();
         expect(within(dialog).getAllByText('Check before booking')).toHaveLength(1);
       } finally {

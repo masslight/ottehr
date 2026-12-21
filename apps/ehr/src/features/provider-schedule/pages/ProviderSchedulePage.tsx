@@ -307,7 +307,7 @@ export default function ProviderSchedulePage(): ReactElement {
 
   let body: ReactNode;
   if (!hasLocations) {
-    body = <Empty>Pick at least one location.</Empty>;
+    body = <Empty>Please select a location</Empty>;
   } else if (viewQuery.isError) {
     body = <Alert severity="error">The schedule couldn't be loaded. Please try again.</Alert>;
   } else if (viewQuery.isLoading || !viewQuery.data) {

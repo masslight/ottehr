@@ -245,7 +245,7 @@ export function ScheduleOverridesComponent({
       return 'Please select a date for each schedule override';
     }
     if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) return BAD_TIMES_MESSAGE;
-    if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must not be before start date';
+    if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must be after start date';
     if (lines.some((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS)) {
       return `An override can cover at most ${MAX_OVERRIDE_RANGE_DAYS} days`;
     }

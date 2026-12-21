@@ -86,7 +86,7 @@ export default function ScheduleOverridesDialog({
             handleConfirm();
           }}
         >
-          Confirm schedule change
+          Confirm Schedule Change
         </Button>
         <Button variant="text" onClick={handleClose} size="medium" sx={buttonSx}>
           Cancel

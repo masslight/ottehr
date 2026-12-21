@@ -109,7 +109,7 @@ describe('ScheduleOverridesComponent validation', () => {
       await userEvent.click(screen.getByLabelText('End date'));
       await userEvent.keyboard('01102030');
       await save();
-      expect(setToastMessage).toHaveBeenLastCalledWith('Override end date must not be before start date');
+      expect(setToastMessage).toHaveBeenLastCalledWith('Override end date must be after start date');
       expect(screen.queryByText(CONFIRM_DIALOG_TITLE)).not.toBeInTheDocument();
       expect(update).not.toHaveBeenCalled();
     });

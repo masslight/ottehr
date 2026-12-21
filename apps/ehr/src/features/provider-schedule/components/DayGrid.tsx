@@ -185,7 +185,7 @@ export function DayGrid({
                 fontWeight: onHour ? 600 : 400,
               }}
             >
-              {onHour ? formatTime(m).replace(':00', '') : formatTime(m).slice(0, -2)}
+              {onHour ? formatTime(m).replace(':00', '') : formatTime(m).slice(0, -3)}
             </Typography>
           );
         })}

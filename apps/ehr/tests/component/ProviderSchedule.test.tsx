@@ -125,7 +125,7 @@ describe('Schedule page views', () => {
         serviceName={() => undefined}
       />
     );
-    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40am$/ });
+    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40 AM$/ });
     expect(getComputedStyle(noah).opacity).toBe('0.4');
     expect(daySummaryText(day, BEFORE)).toBe('8:30–12:00, 1:50–4:30 · 0 booked · 370 min open');
   });
@@ -151,7 +151,7 @@ describe('Schedule page views', () => {
   it('Day view tells screen readers a visit has arrived', async () => {
     wrap(<ProviderSchedulePage />, `/schedule?view=day&date=${FIXTURE_DATE}&location=${NORTHSIDE}`);
     const grid = await screen.findByTestId('schedule-day-grid');
-    expect(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40am.*, arrived$/ })).toBeTruthy();
+    expect(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40 AM.*, arrived$/ })).toBeTruthy();
   });
 
   it('a day off can be booked after a warning, like other closed time', () => {
@@ -212,7 +212,7 @@ describe('Schedule page views', () => {
 
   it('asks for a location before loading anything', async () => {
     wrap(<ProviderSchedulePage />, '/schedule?location=');
-    expect(await screen.findByText('Pick at least one location.')).toBeTruthy();
+    expect(await screen.findByText('Please select a location')).toBeTruthy();
     expect(api.getProviderScheduleView).not.toHaveBeenCalled();
   });
 
@@ -492,7 +492,7 @@ describe('Find room by visit type (F2)', () => {
     expect(getComputedStyle(within(grid).getByTestId(`schedule-column-${LIN}`)).opacity).toBe('1');
     // Nair's Well schedule opens at 8:00, so her first 30-minute opening is 8:00, not the merged day's 8:00–12:00 twice.
     const openings = screen.getByTestId('schedule-first-openings');
-    expect(within(openings).getByText('Priya Nair 8:00am')).toBeTruthy();
+    expect(within(openings).getByText('Priya Nair 8:00 AM')).toBeTruthy();
     expect(within(openings).queryByText(/Marcus Ortega/)).toBeNull();
   });
 });
@@ -512,12 +512,12 @@ describe('Groups and the Schedules field', () => {
     expect(within(grid).getByText('Avery Lin, Priya Nair')).toBeTruthy();
     // Lab takes 2 at a time; three visits at 9:00 sit side by side and are over its room.
     const lab = within(grid).getByTestId(`schedule-column-${LAB_GROUP}`);
-    expect(within(lab).getAllByRole('button', { name: /9:00am, double-booked$/ })).toHaveLength(3);
+    expect(within(lab).getAllByRole('button', { name: /9:00 AM, double-booked$/ })).toHaveLength(3);
     // The pooled column repeats the members' visits with their initials.
     const peds = within(grid).getByTestId(`schedule-column-${PEDS_GROUP}`);
     expect(within(peds).getAllByText('AL').length).toBeGreaterThan(0);
     expect(within(peds).getByText(/Mia Chen/)).toBeTruthy();
-    expect(within(peds).getByRole('button', { name: /^Mia Chen, 10:00am$/ })).toBeTruthy();
+    expect(within(peds).getByRole('button', { name: /^Mia Chen, 10:00 AM$/ })).toBeTruthy();
   });
 
   it('a group column shows how many more visits it takes at each time', () => {
@@ -553,11 +553,11 @@ describe('Groups and the Schedules field', () => {
       />
     );
     // Lin is the first of two members: her lane starts a third of the way across and takes half of the rest.
-    const mia = screen.getByRole('button', { name: /^Mia Chen, 10:00am$/ });
+    const mia = screen.getByRole('button', { name: /^Mia Chen, 10:00 AM$/ });
     expect(getComputedStyle(mia).left).toContain('33%');
     expect(getComputedStyle(mia).width).toContain('33.5%');
     // Her two 9:40 visits share her lane side by side, each half as wide.
-    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40am/ });
+    const noah = screen.getByRole('button', { name: /^Noah Diaz, 9:40 AM/ });
     expect(getComputedStyle(noah).width).toMatch(/0\.5 \* \(33\.5% - 6px\)|\(33\.5% - 6px\) \/ 2/);
     expect(screen.getAllByText('2 open').length).toBeGreaterThan(0);
   });
@@ -694,9 +694,9 @@ describe('Groups in Week and Month', () => {
     wrap(<WeekTable {...tableProps} groupRows={groupRows()} fitLength={30} onOpenDay={vi.fn()} />);
     const lab = screen.getByRole('button', { name: 'Lab, Thu, Nov 19' });
     expect(lab.textContent).toContain('3 booked · 14 more');
-    expect(lab.textContent).toContain('14 fit 30m · first 8:00am');
+    expect(lab.textContent).toContain('14 fit 30m · first 8:00 AM');
     expect(screen.getByRole('button', { name: 'Pediatrics group, Thu, Nov 19' }).textContent).toContain(
-      '26 fit 30m · first 8:00am'
+      '26 fit 30m · first 8:00 AM'
     );
   });
 
@@ -789,7 +789,7 @@ describe('Groups in Week and Month', () => {
     expect(within(grid).getByText('8:00–12:00, 1:00–5:00 · 3 booked · 820 min open')).toBeTruthy();
     // Its column books like Day: the members' visits with initials, "N open" bands.
     const day = within(grid).getByTestId(`schedule-column-${FIXTURE_DATE}`);
-    expect(within(day).getByRole('button', { name: /^Mia Chen, 10:00am$/ })).toBeTruthy();
+    expect(within(day).getByRole('button', { name: /^Mia Chen, 10:00 AM$/ })).toBeTruthy();
     expect(within(day).getAllByText('2 open').length).toBeGreaterThan(0);
     expect(screen.queryByRole('group', { name: /Visits|Hours/ })).toBeNull();
     expect(screen.queryByText(/Groups show in Day only/)).toBeNull();
@@ -831,8 +831,8 @@ describe('Find room counts', () => {
     const provider = fixtureResponse().providers[0];
     provider.schedules[0].days[0].visits = [];
     const empty = buildProviderDay(provider, FIXTURE_DATE); // 8:30–12:00 and 1:50–4:30
-    expect(fitText(empty, BEFORE, 30)).toBe('12 fit 30m · first 8:30am');
-    expect(fitText(lin, BEFORE, 30)).toBe('10 fit 30m · first 8:30am');
+    expect(fitText(empty, BEFORE, 30)).toBe('12 fit 30m · first 8:30 AM');
+    expect(fitText(lin, BEFORE, 30)).toBe('10 fit 30m · first 8:30 AM');
   });
 });
 
@@ -903,7 +903,7 @@ describe('Booking card', () => {
     );
     const card = screen.getByTestId('schedule-booking-card');
     expect(within(card).getByText('Check before booking')).toBeTruthy();
-    expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00pm–1:50pm).")).toBeTruthy();
+    expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00 PM–1:50 PM).")).toBeTruthy();
     expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
@@ -923,7 +923,7 @@ describe('Booking card', () => {
         onClose={vi.fn()}
       />
     );
-    expect(screen.getByText('Marcus Ortega is at Riverside then (1:00pm–5:00pm).')).toBeTruthy();
+    expect(screen.getByText('Marcus Ortega is at Riverside then (1:00 PM–5:00 PM).')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
   });
 
@@ -994,8 +994,8 @@ describe('Visit length on the booking card (L2)', () => {
       />
     );
     expect(screen.getByText('30 min')).toBeTruthy();
-    expect(screen.getByText("Overlaps Noah Diaz's visit at 9:40am (10 min).")).toBeTruthy();
-    expect(screen.getByText("Overlaps Leo Park's visit at 9:40am (10 min).")).toBeTruthy();
+    expect(screen.getByText("Overlaps Noah Diaz's visit at 9:40 AM (10 min).")).toBeTruthy();
+    expect(screen.getByText("Overlaps Leo Park's visit at 9:40 AM (10 min).")).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(9, 30), length: 30 }), 'http://x');
     expect(url.searchParams.get('scheduleLength')).toBe('30');
@@ -1218,7 +1218,7 @@ describe('Overlapping schedules at one location', () => {
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
     expect(screen.queryByText(/Overlaps/)).toBeNull();
     await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
-    expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
+    expect(await screen.findByText("Overlaps Priya Nair's Well hours (1:00 PM–1:30 PM).")).toBeTruthy();
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
     await userEvent.click(save);
@@ -1236,7 +1236,7 @@ describe('Overlapping schedules at one location', () => {
     wrap(<WeekHoursPanel provider={nairSplit()} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
     // Rows: Wed Nov 18 (no hours), Thu Nov 19 (8:00–12:00); Mon and Tue are past.
     await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
-    expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00pm–1:30pm).")).toBeTruthy();
+    expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00 PM–1:30 PM).")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
@@ -1280,7 +1280,7 @@ describe('Week editor with two schedules (R3-C4)', () => {
     start: `${date}T${time}:00-06:00`,
   });
   /**
-   * Dr. Nair: a sick visit at 11:45 that runs past the Sick + follow-up schedule's 8–12, and a 2:00pm well
+   * Dr. Nair: a sick visit at 11:45 that runs past the Sick + follow-up schedule's 8–12, and a 2:00 PM well
    * visit inside the Well schedule's 1–5.
    */
   const nairOn = (date: string): ReturnType<typeof fixtureResponse>['providers'][number] => {
@@ -1340,7 +1340,7 @@ describe('Admin Schedule tab for a provider schedule', () => {
   const workingHours = (): HTMLElement => screen.getByTestId('provider-working-hours');
   const saveAll = async (): Promise<void> => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Schedule Change' }));
   };
 
   it('one Save Changes saves the edits on two weekdays, then the overrides', async () => {
@@ -1397,7 +1397,7 @@ describe('Admin Schedule tab for a provider schedule', () => {
     expect(save).toBeEnabled();
     await userEvent.click(save);
     expect(await screen.findByText(/Check the times/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Confirm schedule change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirm Schedule Change' })).toBeNull();
     expect(api.saveProviderHours).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
@@ -1438,7 +1438,7 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     await typeTime(screen.getByLabelText('Start'), '01:00 PM');
     await typeTime(screen.getByLabelText('End'), '05:00 PM');
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Schedule Change' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
     const saved = update.mock.calls[0][0].scheduleOverrides[date];
     expect(saved.ranges).toEqual([{ start: '13:00', end: '17:00' }]);
@@ -1496,7 +1496,7 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
   };
   const saveAndConfirm = async (update: ReturnType<typeof vi.fn>): Promise<void> => {
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm schedule change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm Schedule Change' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
   };
 
@@ -2016,7 +2016,7 @@ describe('Booking past times', () => {
     afternoonOfFixtureDay();
     wrap(<ProviderSchedulePage />, dayUrl);
     const grid = await screen.findByTestId('schedule-day-grid');
-    await userEvent.click(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40am/ }));
+    await userEvent.click(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40 AM/ }));
     const visitCard = await screen.findByTestId('schedule-visit-card');
     const doubleBook = within(visitCard).getByRole('button', { name: 'Double book' });
     expect(doubleBook).toBeEnabled();

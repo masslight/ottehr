@@ -12,8 +12,6 @@ import { useProviderScheduleViewQuery } from '../providerSchedule.queries';
 import {
   bookingWarnings,
   buildProviderDay,
-  formatDate,
-  formatTime,
   minutesOnDate,
   nowIn,
   ProviderDay,
@@ -24,7 +22,7 @@ import {
 export interface ScheduleBooking {
   /** "Avery Lin · Northside" */
   whereLabel: string;
-  /** "Thu, Nov 19 at 9:40am CST" */
+  /** "November 19, 9:40 AM CST" */
   whenLabel: string;
   startISO: string;
   date: string;
@@ -134,14 +132,12 @@ export const useScheduleBooking = (): ScheduleBooking | undefined => {
   return useMemo(() => {
     if (!valid) return undefined;
     const schedules = provider?.schedules ?? [];
-    // The office's time, labelled with its timezone ("8:30am CST"), as Add Visit books in office time.
+    // The office's time, labelled with its timezone ("November 19, 8:30 AM CST"), as Add Visit's slot picker writes it.
     const timezone = schedules[0]?.timezone;
     const at = timezone ? start.setZone(timezone) : start;
     return {
       whereLabel: provider ? `${provider.name} · ${schedules[0]?.locationName ?? ''}` : '',
-      whenLabel: `${formatDate(at.toISODate()!)} at ${formatTime(at.hour * 60 + at.minute)}${
-        timezone ? ` ${at.toFormat('ZZZZ')}` : ''
-      }`,
+      whenLabel: at.toFormat(timezone ? 'MMMM d, h:mm a ZZZZ' : 'MMMM d, h:mm a'),
       startISO: startParam,
       date,
       ...(lengthMinutes && { lengthMinutes }),

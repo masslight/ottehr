@@ -64,9 +64,9 @@ const clock = (minutes: number): string => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}`;
 };
 
-/** 580 → "9:40am" */
+/** 580 → "9:40 AM", as the Tracking Board writes times */
 export const formatTime = (minutes: number): string =>
-  `${clock(minutes)}${minutes % MINUTES_PER_DAY < 720 ? 'am' : 'pm'}`;
+  `${clock(minutes)} ${minutes % MINUTES_PER_DAY < 720 ? 'AM' : 'PM'}`;
 
 /** [{510,720},{830,990}] → "8:30–12:00, 1:50–4:30" */
 export const formatRanges = (ranges: MinuteRange[]): string =>
@@ -753,7 +753,7 @@ export const bookingWarnings = (
   return [...new Set(warnings)];
 };
 
-/** "Overlaps Priya Nair's Well hours (11:00am–12:00pm)." for each stretch `ranges` share with another schedule's. */
+/** "Overlaps Priya Nair's Well hours (11:00 AM–12:00 PM)." for each stretch `ranges` share with another schedule's. */
 export const scheduleOverlapWarnings = (
   providerName: string,
   ranges: MinuteRange[],
