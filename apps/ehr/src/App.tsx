@@ -114,7 +114,7 @@ setupSentry({
 });
 
 const InPersonRoutingLazy = lazy(() => import('./features/visits/in-person/routing/InPersonRouting'));
-const EmbedRoutingLazy = lazy(() => import('./features/external-labs/embed/EmbedRouting'));
+const EmbedRoutingLazy = lazy(() => import('./features/embed/EmbedRouting'));
 
 const HiddenOnEmbedRoutes: FC<PropsWithChildren> = ({ children }) => (useIsEmbedRoute() ? null : <>{children}</>);
 
@@ -218,7 +218,7 @@ function App(): ReactElement {
         )}
         <Routes>
           <Route
-            path="/embed/:id/*"
+            path="/embed/*"
             element={
               <ProtectedRoute
                 showWhenAuthenticated={

@@ -41,10 +41,11 @@ vi.mock('src/features/external-labs/pages/OrderDetails', () => ({
   OrderDetailsPage: () => <div data-testid="dr-result-page" />,
 }));
 
+import { EMBED_SIGN_OUT_LABEL } from 'src/components/embed/EmbedFrame';
 import { useLabOrderRowNavigation } from 'src/features/external-labs/components/labs-orders/useLabOrderRowNavigation';
-import { EMBED_MESSAGES, EMBED_SIGN_OUT_LABEL } from 'src/features/external-labs/embed/EmbedLayout';
-import EmbedRouting from 'src/features/external-labs/embed/EmbedRouting';
+import { EMBED_MESSAGES } from 'src/features/external-labs/embed/EmbedLayout';
 import { EmbedExternalLabsUrlsProvider } from 'src/features/external-labs/embed/externalLabsUrls';
+import { ExternalLabsVisitRoutes } from 'src/features/external-labs/embed/ExternalLabsVisitRoutes';
 import { readEmbedSessionEnd, useEndEmbedSession } from 'src/hooks/useEndEmbedSession';
 import { ReflexLabDTO } from 'utils/lib/types/data/labs/labs.types';
 
@@ -57,7 +58,7 @@ const renderEmbed = (url: string): void => {
   render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
-        <Route path="/embed/:id/*" element={<EmbedRouting />} />
+        <Route path="/embed/:id/*" element={<ExternalLabsVisitRoutes />} />
       </Routes>
       <LocationProbe />
     </MemoryRouter>

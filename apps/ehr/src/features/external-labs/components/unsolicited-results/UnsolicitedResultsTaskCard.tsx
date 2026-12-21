@@ -2,6 +2,7 @@ import { Box, Button, Paper, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { UnsolicitedResultTaskRowDTO } from 'utils/lib/types/data/labs/labs.types';
 import { formatDateForLabs } from 'utils/lib/utils/dateUtils';
+import { useExternalLabsUrls } from '../../embed/externalLabsUrls';
 
 interface UnsolicitedResultsTaskCardProps {
   task: UnsolicitedResultTaskRowDTO;
@@ -9,6 +10,7 @@ interface UnsolicitedResultsTaskCardProps {
 
 export const UnsolicitedResultsTaskCard: React.FC<UnsolicitedResultsTaskCardProps> = ({ task }) => {
   const navigate = useNavigate();
+  const { unsolicitedUrl } = useExternalLabsUrls();
 
   return (
     <Paper
@@ -33,7 +35,7 @@ export const UnsolicitedResultsTaskCard: React.FC<UnsolicitedResultsTaskCardProp
       <Button
         variant="contained"
         sx={{ whiteSpace: 'nowrap', textTransform: 'none', borderRadius: '100px', minWidth: '100px' }}
-        onClick={() => navigate(task.actionUrl)}
+        onClick={() => navigate(unsolicitedUrl(task.actionUrl))}
       >
         {task.actionText}
       </Button>

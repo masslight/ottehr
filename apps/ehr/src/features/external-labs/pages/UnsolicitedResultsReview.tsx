@@ -10,10 +10,12 @@ import { useGetUnsolicitedResultsDetail } from 'src/features/visits/shared/store
 import { useApiClients } from 'src/hooks/useAppClients';
 import { TaskReviewedParameters, UnsolicitedResultsRequestType } from 'utils/lib/types/data/labs/labs.types';
 import { DetailsWithResults } from '../components/details/DetailsWithResults';
+import { useExternalLabsUrls } from '../embed/externalLabsUrls';
 
 export const UnsolicitedResultsReview: React.FC = () => {
   const { oystehrZambda } = useApiClients();
   const navigate = useNavigate();
+  const { unsolicitedInboxUrl } = useExternalLabsUrls();
   const urlParams = useParams();
   const queryClient = useQueryClient();
   const [markingAsReviewed, setMarkingAsReviewed] = useState<boolean>(false);
@@ -47,7 +49,8 @@ export const UnsolicitedResultsReview: React.FC = () => {
           }),
         ]);
         const patientId = data?.unsolicitedLabDTO.patientId;
-        navigate(`/patient/${patientId}`); // todo somehow this needs to select the lab tab
+        // Embed routes have no patient page, so reviewing returns to the unsolicited inbox.
+        navigate(unsolicitedInboxUrl ?? `/patient/${patientId}`);
       } catch (e) {
         console.log('error: ', e);
       } finally {
@@ -77,7 +80,8 @@ export const UnsolicitedResultsReview: React.FC = () => {
               labOrder={data.unsolicitedLabDTO}
               markTaskAsReviewed={markAsReviewed}
               loading={loadingResources || markingAsReviewed}
-              onBack={() => navigate(-1)}
+              // An embed link can open this page first, so back goes to the inbox rather than browser history.
+              onBack={() => (unsolicitedInboxUrl ? navigate(unsolicitedInboxUrl) : navigate(-1))}
             />
           </DetailPageContainer>
         </Box>

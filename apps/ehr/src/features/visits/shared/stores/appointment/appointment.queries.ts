@@ -329,7 +329,9 @@ export function useDisplayUnsolicitedResultsIcon(
 }
 
 export function useGetUnsolicitedResultsTasks(
-  input: GetUnsolicitedResultsTasksInput
+  input: GetUnsolicitedResultsTasksInput,
+  /** The embed inbox runs whenever lab orders are on; the flag only gates the full Ottehr inbox. */
+  options?: { ignoreInboxFlag?: boolean }
 ): UseQueryResult<GetUnsolicitedResultsTasksOutput | null, Error> {
   const apiClient = useOystehrAPIClient();
   const { requestType } = input;
@@ -345,7 +347,7 @@ export function useGetUnsolicitedResultsTasks(
       return null;
     },
 
-    enabled: Boolean(apiClient && FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED),
+    enabled: Boolean(apiClient && (FEATURE_FLAGS.UNSOLICITED_RESULTS_INBOX_ENABLED || options?.ignoreInboxFlag)),
   });
 }
 

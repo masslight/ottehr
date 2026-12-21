@@ -33,13 +33,22 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id: appointmentIdFromUrl } = useParams();
-  const { isEmbed, listUrl } = useExternalLabsUrls();
+  const { isEmbed, listUrl, unsolicitedInboxUrl } = useExternalLabsUrls();
   const openPdf = (url: string | null | undefined): void => {
     if (url) {
       window.open(url, '_blank');
     }
   };
   const { mutate: cancelTask, isPending: isCancelling } = useCancelMatchUnsolicitedResultTask();
+
+  /** Where to go after rejecting. Embed routes have no tasks screen. */
+  const getRejectExitUrl = (): string => {
+    if (!isEmbed) return '/tasks';
+    // Opened from a visit's labs: back to that visit's lab list.
+    if (appointmentIdFromUrl) return listUrl(appointmentIdFromUrl);
+    // Opened from the embed unsolicited results inbox: back to the inbox.
+    return unsolicitedInboxUrl ?? '/tasks';
+  };
 
   // todo later, this function is pretty much duplicated from /external-labs/pages/UnsolicitedResultsMatch.tsx
   // we should deduplicate
@@ -56,8 +65,7 @@ export const FinalCardView: FC<FinalCardViewProps> = ({
               queryClient.invalidateQueries({ queryKey: [GET_TASKS_KEY], exact: false }),
               queryClient.invalidateQueries({ queryKey: ['get unsolicited results resources'], exact: false }),
             ]);
-            // Embed routes have no tasks screen, so they stay on the lab list.
-            navigate(isEmbed && appointmentIdFromUrl ? listUrl(appointmentIdFromUrl) : '/tasks');
+            navigate(getRejectExitUrl());
           },
           onError: (error) => {
             console.error('Cancel task failed:', error);

@@ -3,18 +3,21 @@ import { useGetUnsolicitedResultsTasks } from 'src/features/visits/shared/stores
 import PageContainer from 'src/layout/PageContainer';
 import { UnsolicitedResultsRequestType } from 'utils/lib/types/data/labs/labs.types';
 import { UnsolicitedResultsTaskCard } from '../components/unsolicited-results/UnsolicitedResultsTaskCard';
+import { useExternalLabsUrls } from '../embed/externalLabsUrls';
 
 // this page is temporary and should be replaced/ absorbed by tasks dashboard
 // we needed a quick fix solution for unsolicited results hence this page was born
 // hopefully a lot of this code can be reused for the tasks board as the ui is identical
 export const UnsolicitedResultsInbox: React.FC = () => {
-  const { data, isLoading } = useGetUnsolicitedResultsTasks({
-    requestType: UnsolicitedResultsRequestType.GET_UNSOLICITED_RESULTS_TASKS,
-  });
+  const { isEmbed } = useExternalLabsUrls();
+  const { data, isLoading } = useGetUnsolicitedResultsTasks(
+    { requestType: UnsolicitedResultsRequestType.GET_UNSOLICITED_RESULTS_TASKS },
+    { ignoreInboxFlag: isEmbed }
+  );
   const unsolicitedTaskRows = data?.unsolicitedResultsTasks || [];
 
   return (
-    <PageContainer>
+    <PageContainer showEnvFooter={!isEmbed}>
       <Stack sx={{ p: '0px 16px 40px 16px' }} gap={'16px'}>
         <Typography variant="h4" color="primary.dark">
           Unsolicited Results

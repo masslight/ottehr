@@ -57,7 +57,8 @@ const RedirectToLabList: FC = () => {
   return <Navigate to={{ pathname: EMBED_EXTERNAL_LABS_URLS.listUrl(id), search }} replace />;
 };
 
-const EmbedRouting: FC = () => (
+/** External lab screens for one visit, under /embed/:id/. */
+export const ExternalLabsVisitRoutes: FC = () => (
   <Routes>
     <Route element={<EmbedLayout />}>
       <Route index element={<RedirectToLabList />} />
@@ -69,5 +70,3 @@ const EmbedRouting: FC = () => (
     </Route>
   </Routes>
 );
-
-export default EmbedRouting;

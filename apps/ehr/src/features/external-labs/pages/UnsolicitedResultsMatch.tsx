@@ -36,6 +36,7 @@ import { APIErrorCode } from 'utils/lib/types/errors';
 import { formatDateForLabs } from 'utils/lib/utils/dateUtils';
 import { UnsolicitedPatientMatchSearchCard } from '../components/unsolicited-results/UnsolicitedPatientMatchSearchCard';
 import { UnsolicitedVisitMatchCard } from '../components/unsolicited-results/UnsolicitedVisitMatchCard';
+import { useExternalLabsUrls } from '../embed/externalLabsUrls';
 
 type OystehrSdkError = Oystehr.OystehrSdkError;
 
@@ -45,6 +46,9 @@ export const UnsolicitedResultsMatch: React.FC = () => {
   const { mutate: cancelTask, isPending: isCancelling } = useCancelMatchUnsolicitedResultTask();
   const { mutate: matchResult, isPending: isMatching, error: matchError } = useFinalizeUnsolicitedResultMatch();
   const navigate = useNavigate();
+  const { isEmbed, unsolicitedUrl, unsolicitedInboxUrl } = useExternalLabsUrls();
+  // Embed routes have no tasks screen, so matching or rejecting returns to the unsolicited inbox.
+  const exitUrl = unsolicitedInboxUrl ?? '/tasks';
   const [selectedPatient, setSelectedPatient] = useState<SearchResultParsedPatient | undefined>();
   const [confirmedSelectedPatient, setConfirmedSelectedPatient] = useState<SearchResultParsedPatient | undefined>();
   const [srIdForConfirmedMatchedVisit, setSrIdForConfirmedMatchedVisit] = useState<string>('');
@@ -110,7 +114,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
               queryKey: [GET_TASKS_KEY],
               exact: false,
             });
-            navigate('/tasks');
+            navigate(exitUrl);
           },
           onError: (error) => {
             console.error('Cancel task failed:', error);
@@ -140,7 +144,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
               queryKey: [GET_TASKS_KEY],
               exact: false,
             });
-            navigate('/tasks');
+            navigate(exitUrl);
           },
           onError: (error) => {
             console.error('Matching unsolicited result failed:', error);
@@ -162,7 +166,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
     extraContent?: JSX.Element
   ): JSX.Element => {
     return (
-      <PageContainer>
+      <PageContainer showEnvFooter={!isEmbed}>
         <DetailPageContainer>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <Typography variant="h4" sx={{ fontWeight: '600px', color: 'primary.dark' }}>
@@ -182,7 +186,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
   const viewResultsLink = (
     <Link
       sx={{ mt: 1, cursor: 'pointer' }}
-      onClick={() => navigate(`/unsolicited-results/${diagnosticReportId}/review`)}
+      onClick={() => navigate(unsolicitedUrl(`/unsolicited-results/${diagnosticReportId}/review`))}
     >
       Click here to view the results
     </Link>
@@ -208,7 +212,7 @@ export const UnsolicitedResultsMatch: React.FC = () => {
   }
 
   return (
-    <PageContainer>
+    <PageContainer showEnvFooter={!isEmbed}>
       <DetailPageContainer>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="h4" sx={{ fontWeight: '600px', color: 'primary.dark' }}>
@@ -339,7 +343,8 @@ export const UnsolicitedResultsMatch: React.FC = () => {
           )}
         </Paper>
         <Button
-          onClick={() => navigate(-1)}
+          // An embed link can open this page first, so back goes to the inbox rather than browser history.
+          onClick={() => (unsolicitedInboxUrl ? navigate(unsolicitedInboxUrl) : navigate(-1))}
           variant="outlined"
           sx={{ borderRadius: '50px', textTransform: 'none', fontWeight: 500, fontSize: '15px', width: '100px' }}
         >
