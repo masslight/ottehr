@@ -1,6 +1,7 @@
 import Oystehr, { LabOrderableItemListParams, LabOrderableItemListResponse } from '@oystehr/sdk';
 import { OrderableItemSearchResult } from 'utils/lib/types/data/labs/labs.types';
 import { EXTERNAL_LAB_ERROR } from 'utils/lib/types/errors';
+import { isRefusedByOystehr } from '../../../shared/sdk-error';
 
 export type OrderableItemSearch =
   | { textSearch: string }
@@ -39,7 +40,7 @@ export const getOrderableItems = async (
       response = await lab.orderableItemList({ ...searchParams, ...(cursor && { cursor }) });
     } catch (error) {
       // A request the Labs API never answered is not a lab error, as it was not when this was a fetch.
-      if (!(error instanceof Oystehr.OystehrSdkError) || error.statusCode === undefined) throw error;
+      if (!isRefusedByOystehr(error)) throw error;
       throw EXTERNAL_LAB_ERROR(`Failed to fetch orderable items: ${error.statusCode}`);
     }
 

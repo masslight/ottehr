@@ -2,6 +2,7 @@ import Oystehr, { TelemedCreateMeetingResponse } from '@oystehr/sdk';
 import { Appointment, Encounter, RelatedPerson } from 'fhir/r4b';
 import { getRelatedPersonsForPatient } from 'utils/lib/auth/user-auth.helper';
 import { getPatientFromAppointment } from '../../shared/appointment/helpers';
+import { isRefusedByOystehr } from '../../shared/sdk-error';
 import { CreateTelemedVideoRoomResponse } from '../../shared/types/telemed/video-room.types';
 
 export const createVideoRoom = async (
@@ -39,7 +40,7 @@ const execCreateVideoRoomRequest = async (
     // (now carrying the live addressString) and let the caller join that meeting. This keeps
     // init-telemed-session idempotent and avoids tearing down a call that may already be in progress.
     // The check is on the HTTP status: the error's `code` is the response body's own when the body has one.
-    if (error instanceof Oystehr.OystehrSdkError && error.statusCode === 409) {
+    if (isRefusedByOystehr(error) && error.statusCode === 409) {
       console.log('Telemed video room already exists for this encounter; reusing the existing meeting');
       return getExistingVideoRoomEncounter(oystehr, encounter.id);
     }

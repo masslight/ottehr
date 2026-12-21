@@ -1,6 +1,7 @@
 import Oystehr, { LabOrderableItemQuestionnaireGetParams } from '@oystehr/sdk';
 import { Questionnaire } from 'fhir/r4b';
 import { OYSTEHR_LAB_API_BASE } from 'utils/lib/types/data/labs/labs.constants';
+import { isRefusedByOystehr } from '../../../shared/sdk-error';
 
 const QUESTIONNAIRE_PATH =
   /^\/canonical-questionnaire\/lab\/([^/]+)\/compendium\/([^/]+)\/item\/([^/]+)\/questionnaire$/;
@@ -49,7 +50,7 @@ export async function getOrderableItemQuestionnaire(
   try {
     return await lab.orderableItemQuestionnaireGet(item);
   } catch (error) {
-    if (!(error instanceof Oystehr.OystehrSdkError) || error.statusCode === undefined) throw error;
+    if (!isRefusedByOystehr(error)) throw error;
     throw new Error(`Failed to fetch Questionnaire at ${questionnaireUrl}: ${error.statusCode}`);
   }
 }
