@@ -95,7 +95,7 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
 
   const finish = onFinished ?? ((): void => navigate(getImmunizationMARUrl(appointmentId!)));
 
-  const [entered, setEntered] = useState<ImmunizationFormValues>(() => {
+  const initialForm = (): ImmunizationFormValues => {
     const empty = emptyImmunizationForm();
     if (!isCreating) return empty;
     const { administrationDetails, hasNavigatedAway: _hasNavigatedAway, ...details } = draft;
@@ -103,7 +103,8 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
       details: { ...empty.details, ...details },
       administrationDetails: { ...empty.administrationDetails, ...administrationDetails },
     };
-  });
+  };
+  const [entered, setEntered] = useState<ImmunizationFormValues>(initialForm);
   // The default provider is not the user's change, so it starts no draft.
   const values = useMemo<ImmunizationFormValues>(
     () =>
@@ -114,6 +115,15 @@ export const ImmunizationOrderCreateEdit: React.FC<ImmunizationOrderCreateEditPr
   );
   const [dirty, setDirty] = useState(false);
   const [orderAttempted, setOrderAttempted] = useState(false);
+  const [formOrderId, setFormOrderId] = useState(orderId);
+  if (formOrderId !== orderId) {
+    setFormOrderId(orderId);
+    if (isCreating) {
+      setEntered(initialForm());
+      setDirty(false);
+      setOrderAttempted(false);
+    }
+  }
 
   const changeValues = (next: ImmunizationFormValues): void => {
     setDirty(true);

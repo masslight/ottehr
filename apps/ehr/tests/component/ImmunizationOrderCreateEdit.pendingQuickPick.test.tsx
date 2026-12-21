@@ -100,6 +100,19 @@ const SAVED_MMR_ORDER = {
   },
   administrationDetails: { cptCodes: [], lot: 'MMR-LOT-9', expDate: '2027-03-31', ndc: '00006-4681-00', mvx: 'MSD' },
 };
+const SAVED_TDAP_ORDER = {
+  id: 'order-2',
+  status: 'pending',
+  details: {
+    medication: { id: '115', name: 'Tdap', catalogId: 'catalog-115' },
+    dose: '0.7',
+    units: 'ml',
+    orderedProvider: { id: 'prov-2', name: 'Dr. Other' },
+    orderedDateTime: '2026-11-09T10:00:00Z',
+    manufacturer: 'GlaxoSmithKline',
+  },
+  administrationDetails: { cptCodes: [], lot: 'TDAP-LOT-7', expDate: '2027-05-31', ndc: '58160-0842-11', mvx: 'SKB' },
+};
 
 let catalogRequests: { load: () => void; fail: () => void }[];
 let navigate: NavigateFunction;
@@ -150,7 +163,9 @@ describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command pal
   beforeEach(() => {
     catalogRequests = [];
     execute.mockImplementation(({ id }: { id: string }) => {
-      if (id === 'get-immunization-orders') return Promise.resolve({ output: { orders: [SAVED_MMR_ORDER] } });
+      if (id === 'get-immunization-orders') {
+        return Promise.resolve({ output: { orders: [SAVED_MMR_ORDER, SAVED_TDAP_ORDER] } });
+      }
       if (id !== 'get-in-house-medications') return Promise.resolve({ output: {} });
       return new Promise((resolve, reject) => {
         catalogRequests.push({
@@ -228,6 +243,30 @@ describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command pal
     expect(heading()).toBe('Order Immunization');
     expect(dose()).toHaveValue(0.5);
     expect(administrationSummary()).not.toBeInTheDocument();
+    expect(pendingPick()).toBeNull();
+  });
+
+  it("opens a new order from the draft, with none of the saved order's lot details, when the quick pick is for the vaccine of the saved order", async () => {
+    openApp('/in-person/appt-A/immunization/order/order-2');
+    catalogRequests[0].load();
+    await waitFor(() => expect(dose()).toHaveValue(0.7));
+    expect(vaccine()).toHaveTextContent('Tdap');
+    expect(administrationSummary()).toHaveTextContent('Lot TDAP-LOT-7');
+
+    choosePickInPalette();
+
+    await waitFor(() => expect(dose()).toHaveValue(0.5));
+    expect(heading()).toBe('Order Immunization');
+    expect(vaccine()).toHaveTextContent('Tdap');
+    expect(administrationSummary()).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(useImmunizationOrderStore.getState().getDraft('enc-appt-A')).toMatchObject({
+        administrationDetails: { lot: '', expDate: '', ndc: '', mvx: '' },
+      })
+    );
+    const draft = useImmunizationOrderStore.getState().getDraft('enc-appt-A');
+    expect(draft.manufacturer).toBeUndefined();
+    expect(draft.orderedProvider).toBeUndefined();
     expect(pendingPick()).toBeNull();
   });
 });
