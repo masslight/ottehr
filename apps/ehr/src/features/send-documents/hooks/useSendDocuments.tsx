@@ -45,7 +45,16 @@ const previewInputFor = (source: DocumentPacketSource | undefined): DocumentPack
   return undefined;
 };
 
-export const useSendDocuments = (source: DocumentPacketSource | undefined): UseSendDocumentsResult => {
+export interface UseSendDocumentsOptions {
+  /** Called once a send has been queued and the dialog closed, e.g. to clear the selection it was made from. */
+  onQueued?: () => void;
+}
+
+export const useSendDocuments = (
+  source: DocumentPacketSource | undefined,
+  options: UseSendDocumentsOptions = {}
+): UseSendDocumentsResult => {
+  const { onQueued } = options;
   const previewInput = previewInputFor(source);
   const [isOpen, setIsOpen] = useState(false);
   // Every queued send is tracked independently, so sending a second packet for the same visit never abandons
@@ -106,8 +115,9 @@ export const useSendDocuments = (source: DocumentPacketSource | undefined): UseS
       setActiveTaskIds((prev) => [...prev, taskId]);
       setIsOpen(false);
       enqueueSnackbar('Sending documents…', { variant: 'info' });
+      onQueued?.();
     },
-    [source, sendMutation, finishJob]
+    [source, sendMutation, finishJob, onQueued]
   );
 
   // React to each polled Task reaching a terminal state.

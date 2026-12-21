@@ -24,8 +24,13 @@ import {
 import { documentLabelGroups, hasNothingToSend } from '../model/documents';
 import { buildDefaultFormValues } from '../model/form';
 import { applySaveAsPcp, canAddRecipient, canSend, emptyRecipient } from '../model/recipients';
+import { PacketDocumentListItem } from '../model/selected-documents';
 import { PacketVisitOption, SendDocumentsFormValues } from '../model/types';
 import { RecipientFields } from './RecipientFields';
+import { SelectedDocumentsList } from './SelectedDocumentsList';
+
+/** Docs-table sends email the original files as one zip instead of the faxed PDF. */
+const ZIP_EMAIL_NOTE = 'The recipient gets a link to download the selected files as a .zip archive.';
 
 interface SendDocumentsFormProps {
   /** Only a single-visit or referral packet has a document checklist; other sources send a fixed set. */
@@ -36,6 +41,8 @@ interface SendDocumentsFormProps {
   senderFaxNumber?: string;
   /** When given, the user picks which visits to fax; shown only when there is more than one. */
   visits?: PacketVisitOption[];
+  /** The files being sent (Docs-table sends), listed above the recipients. */
+  documents?: PacketDocumentListItem[];
   isSending: boolean;
   onSubmit: (values: SendDocumentsFormValues) => void;
   /** The `id` of the `<form>`: the dialog's Send Documents button, which lives in the dialog footer, submits it. */
@@ -47,6 +54,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   sourceType,
   senderFaxNumber,
   visits,
+  documents,
   isSending,
   onSubmit,
   formId,
@@ -68,6 +76,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
   const tooManyVisits = selectedAppointmentIds.length > DOCUMENT_PACKET_MAX_VISITS;
   const { included, excluded } = documentLabelGroups(preview?.documents ?? []);
   const isReferral = sourceType === 'referral';
+  const emailsZip = sourceType === 'documents' || sourceType === 'document';
   const managesPcp = Boolean(preview) && !isReferral;
   const sendEnabled =
     canSend(recipients, preview ? included.length > 0 : true) && visitSelectionValid && !tooManyVisits;
@@ -127,6 +136,8 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
           </Stack>
         )}
 
+        {documents && documents.length > 0 && <SelectedDocumentsList documents={documents} />}
+
         {showVisitPicker && (
           <>
             <Typography variant="subtitle1" sx={{ color: theme.palette.primary.dark, fontWeight: 600, mb: 1 }}>
@@ -185,6 +196,7 @@ export const SendDocumentsForm: FC<SendDocumentsFormProps> = ({
                 : undefined
             }
             onRemove={index > 0 ? () => recipientsArray.remove(index) : undefined}
+            emailNote={emailsZip ? ZIP_EMAIL_NOTE : undefined}
           />
         ))}
 

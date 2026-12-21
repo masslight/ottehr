@@ -1,24 +1,47 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const PATIENT_ID = '11111111-1111-1111-1111-111111111111';
 const DOCUMENT_ID = '22222222-2222-2222-2222-222222222222';
+const OLDER_DOCUMENT_ID = '33333333-3333-3333-3333-333333333333';
+const ARCHIVE_ID = '44444444-4444-4444-4444-444444444444';
 const mockUseSendDocuments = vi.fn();
 const mockOpen = vi.fn();
 const mockSearchDocuments = vi.fn();
+const mockEnqueueSnackbar = vi.fn();
 
-// The fax slice owns sending; this page's job is to hand it the row the user picked.
+const document = (id: string, docName: string, whenAddedDate: string): any => ({ id, docName, whenAddedDate });
+let mockDocuments: any[] = [];
+
+vi.mock('notistack', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('notistack')>()),
+  enqueueSnackbar: (...args: unknown[]) => mockEnqueueSnackbar(...args),
+}));
+
+// The fax slice owns sending; this page's job is to hand it the documents the user picked.
+let mockOnQueued: (() => void) | undefined;
 vi.mock('src/features/send-documents/hooks/useSendDocuments', () => ({
-  useSendDocuments: (source: unknown) => {
+  useSendDocuments: (source: unknown, options?: { onQueued?: () => void }) => {
     mockUseSendDocuments(source);
+    mockOnQueued = options?.onQueued;
     return { isOpen: false, open: mockOpen, close: vi.fn(), isSending: false };
   },
 }));
 vi.mock('src/features/send-documents/ui/SendDocumentsDialog', () => ({
-  SendDocumentsDialog: ({ title }: { title?: string }) => (
-    <div data-testid="send-documents-dialog" data-title={title} />
+  SendDocumentsDialog: ({
+    title,
+    documents,
+  }: {
+    title?: string;
+    documents?: { id: string; excludedReason?: string }[];
+  }) => (
+    <div
+      data-testid="send-documents-dialog"
+      data-title={title}
+      data-documents={JSON.stringify(documents?.map((item) => [item.id, Boolean(item.excludedReason)]) ?? [])}
+    />
   ),
 }));
 vi.mock('../../src/hooks/useGetPatient', () => ({
@@ -29,7 +52,7 @@ vi.mock('../../src/hooks/useGetPatient', () => ({
 }));
 vi.mock('../../src/hooks/useGetPatientDocs', () => ({
   useGetPatientDocs: () => ({
-    documents: [],
+    documents: mockDocuments,
     isLoadingDocuments: false,
     documentsFolders: [],
     isLoadingFolders: false,
@@ -67,44 +90,125 @@ vi.mock('src/features/visits/shared/components/patient/docs/PatientDocumentsExpl
     ActionRename: 'ActionRename',
     ActionDelete: 'ActionDelete',
   },
-  PatientDocumentsExplorerTable: ({ documentTableActions }: any) => (
-    <button
-      onClick={() => documentTableActions.onDocumentSend(DOCUMENT_ID)}
-      data-can-send={String(documentTableActions.isActionAllowed(DOCUMENT_ID, 'ActionSend'))}
-      data-can-rename={String(documentTableActions.isActionAllowed(DOCUMENT_ID, 'ActionRename'))}
-    >
-      Fax document row
-    </button>
+  isDocumentSendable: (document: { docName: string }) => !document.docName.endsWith('.zip'),
+  PatientDocumentsExplorerTable: ({ documentTableActions, selectedDocumentIds, onSelectedDocumentIdsChange }: any) => (
+    <>
+      <button
+        onClick={() => documentTableActions.onDocumentSend(DOCUMENT_ID)}
+        data-can-send={String(documentTableActions.isActionAllowed(DOCUMENT_ID, 'ActionSend'))}
+        data-can-rename={String(documentTableActions.isActionAllowed(DOCUMENT_ID, 'ActionRename'))}
+      >
+        Fax document row
+      </button>
+      <button onClick={() => onSelectedDocumentIdsChange([DOCUMENT_ID, ARCHIVE_ID, OLDER_DOCUMENT_ID])}>
+        Select three
+      </button>
+      <button onClick={() => onSelectedDocumentIdsChange([ARCHIVE_ID])}>Select archive</button>
+      <span data-testid="selected-count">{selectedDocumentIds.length}</span>
+    </>
   ),
 }));
 vi.mock('../../src/components/CustomBreadcrumbs', () => ({ default: () => <div /> }));
 vi.mock('../../src/components/DateSearch', () => ({ default: () => <div /> }));
 
+import { dataTestIds } from '../../src/constants/data-test-ids';
 import { PatientDocumentsExplorer } from '../../src/features/visits/shared/components/patient/docs/PatientDocumentsExplorer';
 import PatientDocumentsExplorerPage from '../../src/pages/PatientDocumentsExplorerPage';
 
+const renderPage = (): void => {
+  render(
+    <MemoryRouter initialEntries={[`/patient/${PATIENT_ID}/docs`]}>
+      <Routes>
+        <Route path="/patient/:id/docs" element={<PatientDocumentsExplorerPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+};
+
 describe('PatientDocumentsExplorerPage fax action', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockDocuments = [
+      document(DOCUMENT_ID, 'Visit Note.pdf', '2026-05-02T00:00:00.000Z'),
+      document(OLDER_DOCUMENT_ID, 'PhotoID.png', '2026-05-01T00:00:00.000Z'),
+      document(ARCHIVE_ID, 'Medical Record.zip', '2026-04-01T00:00:00.000Z'),
+    ];
+  });
 
-  it('faxes only the document selected from its row', async () => {
+  it('sends the selected documents oldest first, listing an unsupported file without sending it', async () => {
     const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={[`/patient/${PATIENT_ID}/docs`]}>
-        <Routes>
-          <Route path="/patient/:id/docs" element={<PatientDocumentsExplorerPage />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderPage();
 
-    await user.click(screen.getByRole('button', { name: 'Fax document row' }));
+    await user.click(screen.getByRole('button', { name: 'Select three' }));
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
 
     expect(mockUseSendDocuments.mock.calls.at(-1)?.[0]).toEqual({
-      type: 'document',
+      type: 'documents',
       patientId: PATIENT_ID,
-      documentReferenceId: DOCUMENT_ID,
+      documentReferenceIds: [OLDER_DOCUMENT_ID, DOCUMENT_ID],
+    });
+    expect(mockOpen).toHaveBeenCalledTimes(1);
+    const dialog = screen.getByTestId('send-documents-dialog');
+    expect(dialog).toHaveAttribute('data-title', 'Send documents');
+    expect(JSON.parse(dialog.getAttribute('data-documents')!)).toEqual([
+      [ARCHIVE_ID, true],
+      [OLDER_DOCUMENT_ID, false],
+      [DOCUMENT_ID, false],
+    ]);
+  });
+
+  it('clears the selection once a send from it is queued', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Select three' }));
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
+    act(() => mockOnQueued?.());
+
+    expect(screen.getByTestId('selected-count')).toHaveTextContent('0');
+  });
+
+  it('asks for a selection instead of opening an empty dialog', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
+
+    expect(mockEnqueueSnackbar).toHaveBeenCalledWith('Please select the documents you want to send.', {
+      variant: 'default',
+    });
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('does not open the dialog when none of the selected documents can be sent', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Select archive' }));
+    await user.click(screen.getByTestId(dataTestIds.patientDocsPage.sendSelectedDocumentsButton));
+
+    expect(mockEnqueueSnackbar).toHaveBeenCalledWith(expect.stringMatching(/None of the selected documents/), {
+      variant: 'error',
+    });
+    expect(mockOpen).not.toHaveBeenCalled();
+  });
+
+  it('faxes only the document selected from its row, leaving the selection alone', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Select three' }));
+    await user.click(screen.getByRole('button', { name: 'Fax document row' }));
+    act(() => mockOnQueued?.());
+
+    expect(mockUseSendDocuments.mock.calls.at(-1)?.[0]).toEqual({
+      type: 'documents',
+      patientId: PATIENT_ID,
+      documentReferenceIds: [DOCUMENT_ID],
     });
     expect(mockOpen).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('send-documents-dialog')).toHaveAttribute('data-title', 'Send document');
+    expect(screen.getByTestId('selected-count')).toHaveTextContent('3');
   });
 
   it('names no source until a row is picked', () => {

@@ -7,6 +7,7 @@ import {
   RECIPIENT_CREDENTIAL_NEEDS_NAME_MESSAGE,
 } from 'utils/lib/types/api/document-packet.types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { dataTestIds } from '../../src/constants/data-test-ids';
 import { UseSendDocumentsResult } from '../../src/features/send-documents/hooks/useSendDocuments';
 import { SendDocumentsFormValues } from '../../src/features/send-documents/model/types';
 import { SendDocumentsDialog } from '../../src/features/send-documents/ui/SendDocumentsDialog';
@@ -289,5 +290,68 @@ describe('SendDocumentsDialog validation', () => {
 
     expect(screen.getByRole('button', { name: 'Send Documents' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+});
+
+describe('SendDocumentsForm for documents chosen in the Docs table', () => {
+  const renderDocumentsForm = (): void => {
+    const controller: UseSendDocumentsResult = {
+      isOpen: true,
+      open: vi.fn(),
+      close: vi.fn(),
+      sourceType: 'documents',
+      isLoadingPreview: false,
+      previewError: false,
+      isSending: false,
+      send: vi.fn(),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SendDocumentsDialog
+          controller={controller}
+          title="Send documents"
+          documents={[
+            { id: 'doc-1', name: 'PhotoID.png' },
+            { id: 'doc-2', name: 'Medical Record.zip', excludedReason: 'This file type cannot be faxed or emailed' },
+            { id: 'doc-3', name: 'Visit Note.pdf' },
+          ]}
+        />
+      </QueryClientProvider>
+    );
+  };
+
+  it('lists the files being sent, greying out the one that cannot be sent and saying why', () => {
+    renderDocumentsForm();
+
+    const list = screen.getByTestId(dataTestIds.sendDocumentsDialog.documentList);
+    expect(list).toHaveTextContent('Selected Documents (2)');
+    expect(
+      screen
+        .getAllByTestId(new RegExp(`^${dataTestIds.sendDocumentsDialog.documentListItem}-doc-`))
+        .map((item) => item.textContent)
+    ).toEqual(['PhotoID.png', 'Medical Record.zipThis file type cannot be faxed or emailed', 'Visit Note.pdf']);
+    expect(screen.getByTestId(`${dataTestIds.sendDocumentsDialog.documentListItem}-doc-2`)).toHaveAttribute(
+      'data-excluded',
+      'true'
+    );
+  });
+
+  it('tells the user an emailed recipient gets the files as a zip', async () => {
+    const user = userEvent.setup();
+    renderDocumentsForm();
+
+    expect(screen.queryByTestId(`${dataTestIds.sendDocumentsDialog.emailNote}-0`)).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Email' }));
+
+    expect(screen.getByTestId(`${dataTestIds.sendDocumentsDialog.emailNote}-0`)).toHaveTextContent(/\.zip/);
+  });
+
+  it('says nothing about a zip when a visit is emailed as a PDF', async () => {
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole('radio', { name: 'Email' }));
+
+    expect(screen.queryByTestId(`${dataTestIds.sendDocumentsDialog.emailNote}-0`)).toBeNull();
   });
 });

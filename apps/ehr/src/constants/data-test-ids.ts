@@ -156,6 +156,9 @@ export const dataTestIds = {
     removeRecipient: 'send-documents-dialog-remove-recipient',
     sendButton: 'send-documents-dialog-send-button',
     cancelButton: 'send-documents-dialog-cancel-button',
+    documentList: 'send-documents-dialog-document-list',
+    documentListItem: 'send-documents-dialog-document',
+    emailNote: 'send-documents-dialog-email-note',
   },
   medicalRecordDateRangeDialog: {
     root: 'medical-record-date-range-dialog',
@@ -648,6 +651,7 @@ export const dataTestIds = {
   patientDocsPage: {
     sendDocumentButton: (documentId: string) => `send-document-button-${documentId}`,
     downloadSelectedDocumentsButton: 'download-selected-documents-button',
+    sendSelectedDocumentsButton: 'send-selected-documents-button',
   },
   addInsuranceDialog: {
     id: 'add-insurance-dialog',

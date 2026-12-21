@@ -1,5 +1,5 @@
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { Box, Checkbox, FormControlLabel, IconButton, Radio, RadioGroup, Tooltip } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, IconButton, Radio, RadioGroup, Tooltip, Typography } from '@mui/material';
 import { FC } from 'react';
 import { Controller, useFormContext, useWatch } from 'react-hook-form';
 import { PhoneInput } from 'src/components/input/PhoneInput';
@@ -18,10 +18,12 @@ interface RecipientFieldsProps {
   /** Present only for the original single-visit flow, which is the only flow that manages the PCP. */
   onSaveAsPcpChange?: (value: boolean) => void;
   onRemove?: () => void;
+  /** Shown under the email field: how an emailed recipient receives the documents. */
+  emailNote?: string;
 }
 
 /** One recipient row. Text/phone fields bind to the parent react-hook-form context by name. */
-export const RecipientFields: FC<RecipientFieldsProps> = ({ index, isPcp, onSaveAsPcpChange, onRemove }) => {
+export const RecipientFields: FC<RecipientFieldsProps> = ({ index, isPcp, onSaveAsPcpChange, onRemove, emailNote }) => {
   const { control, getValues } = useFormContext<SendDocumentsFormValues>();
   const channel = useWatch({ control, name: `recipients.${index}.channel` });
 
@@ -111,13 +113,25 @@ export const RecipientFields: FC<RecipientFieldsProps> = ({ index, isPcp, onSave
       />
 
       {channel === 'email' ? (
-        <TextInput
-          name={field('email')}
-          label="Recipient Email"
-          required
-          validate={(value) => isPacketEmailValid(value) || 'Enter a valid email address'}
-          dataTestId={`${dataTestIds.sendDocumentsDialog.email}-${index}`}
-        />
+        <Box>
+          <TextInput
+            name={field('email')}
+            label="Recipient Email"
+            required
+            validate={(value) => isPacketEmailValid(value) || 'Enter a valid email address'}
+            dataTestId={`${dataTestIds.sendDocumentsDialog.email}-${index}`}
+          />
+          {emailNote && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', mt: 0.5 }}
+              data-testid={`${dataTestIds.sendDocumentsDialog.emailNote}-${index}`}
+            >
+              {emailNote}
+            </Typography>
+          )}
+        </Box>
       ) : (
         <PhoneInput
           name={field('faxNumber')}

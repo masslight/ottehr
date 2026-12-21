@@ -1,6 +1,7 @@
 import DownloadIcon from '@mui/icons-material/Download';
 import ScannerIcon from '@mui/icons-material/Scanner';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
+import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import { Box, debounce, GridLegacy as Grid, IconButton, Stack, TextField, Typography, useTheme } from '@mui/material';
 import { Patient } from 'fhir/r4b';
@@ -11,6 +12,7 @@ import DateSearch, { CustomFormEventHandler } from 'src/components/DateSearch';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { useSendDocuments } from 'src/features/send-documents/hooks/useSendDocuments';
+import { PacketDocumentListItem, planDocumentsSend } from 'src/features/send-documents/model/selected-documents';
 import { SendDocumentsDialog } from 'src/features/send-documents/ui/SendDocumentsDialog';
 import { useDownloadDocumentsZip } from 'src/hooks/useDownloadDocumentsZip';
 import {
@@ -30,6 +32,7 @@ import { PatientDocumentFoldersColumn, PatientDocumentFoldersColumnSkeleton } fr
 import {
   DocumentTableActions,
   DocumentTableActionType,
+  isDocumentSendable,
   PatientDocumentsExplorerTable,
 } from './PatientDocumentsExplorerTable';
 import { UploadDocumentDialog, UploadDocumentMode } from './UploadDocumentDialog';
@@ -59,6 +62,13 @@ export type PatientDocumentsPickerOptions = {
   preselectLatestVisit?: boolean;
   /** Every change of the selection; `documentsById` holds each document listed so far. */
   onSelectionChange: (selectedIds: string[], documentsById: ReadonlyMap<string, PatientDocumentInfo>) => void;
+};
+
+/** What the open send dialog is sending, and whether it came from the table's selection (cleared once queued). */
+type DocumentsSendRequest = {
+  documentIds: string[];
+  items: PacketDocumentListItem[];
+  fromSelection: boolean;
 };
 
 const isDocumentOfVisit = (document: PatientDocumentInfo, visit: DocumentVisitRef): boolean =>
@@ -125,7 +135,7 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
   const [selectedFolder, setSelectedFolder] = useState<PatientDocumentsFolder | undefined>(undefined);
   const [uploadMode, setUploadMode] = useState<UploadDocumentMode | null>(null);
   const [pendingSelectInternalName, setPendingSelectInternalName] = useState<string | null>(null);
-  const [documentIdToSend, setDocumentIdToSend] = useState<string | null>(null);
+  const [sendRequest, setSendRequest] = useState<DocumentsSendRequest | null>(null);
   const [selectedDocumentIds, setSelectedDocumentIds] = useState<DataTableRowId[]>(picker?.initialSelectedIds ?? []);
   const { downloadDocumentsZip, isDownloading: isDownloadingDocuments } = useDownloadDocumentsZip();
 
@@ -216,15 +226,34 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
 
   const packetSource = useMemo(
     () =>
-      documentIdToSend ? ({ type: 'document', patientId, documentReferenceId: documentIdToSend } as const) : undefined,
-    [documentIdToSend, patientId]
+      sendRequest
+        ? ({ type: 'documents', patientId, documentReferenceIds: sendRequest.documentIds } as const)
+        : undefined,
+    [sendRequest, patientId]
   );
-  const sendDocumentsController = useSendDocuments(packetSource);
+  const sentFromSelection = sendRequest?.fromSelection ?? false;
+  const handleSendQueued = useCallback(() => {
+    if (sentFromSelection) setSelectedDocumentIds([]);
+  }, [sentFromSelection]);
+  const sendDocumentsController = useSendDocuments(packetSource, { onQueued: handleSendQueued });
   const { open: openSendDialog, isOpen: isSendDialogOpen } = sendDocumentsController;
 
   useEffect(() => {
-    if (!isSendDialogOpen) setDocumentIdToSend(null);
+    if (!isSendDialogOpen) setSendRequest(null);
   }, [isSendDialogOpen]);
+
+  const startSend = useCallback(
+    (selected: PatientDocumentInfo[], fromSelection: boolean): void => {
+      const plan = planDocumentsSend(selected, isDocumentSendable);
+      if (plan.status === 'blocked') {
+        enqueueSnackbar(plan.message, { variant: fromSelection && selected.length === 0 ? 'default' : 'error' });
+        return;
+      }
+      setSendRequest({ documentIds: plan.documentIds, items: plan.items, fromSelection });
+      openSendDialog();
+    },
+    [openSendDialog]
+  );
 
   // A dialog left open across navigation must not file into another patient or visit.
   const uploadTarget = useRef({ patientId, uploadEncounterId });
@@ -238,11 +267,18 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
 
   const handleDocumentSend = useCallback(
     (documentId: string): void => {
-      setDocumentIdToSend(documentId);
-      openSendDialog();
+      const document = documents?.find((candidate) => candidate.id === documentId);
+      if (document) startSend([document], false);
     },
-    [openSendDialog]
+    [documents, startSend]
   );
+
+  const handleSendSelectedDocuments = useCallback((): void => {
+    startSend(
+      (documents ?? []).filter((document) => selectedDocumentIds.includes(document.id)),
+      true
+    );
+  }, [documents, selectedDocumentIds, startSend]);
 
   useEffect(() => {
     if (!pendingSelectInternalName) return;
@@ -509,6 +545,17 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
 
             {!picker && (
               <RoundedButton
+                variant="outlined"
+                startIcon={<SendOutlinedIcon fontSize="small" />}
+                onClick={handleSendSelectedDocuments}
+                data-testid={dataTestIds.patientDocsPage.sendSelectedDocumentsButton}
+              >
+                Send
+              </RoundedButton>
+            )}
+
+            {!picker && (
+              <RoundedButton
                 disabled={isDownloadingDocuments}
                 loading={isDownloadingDocuments}
                 variant="outlined"
@@ -544,7 +591,11 @@ export const PatientDocumentsExplorer: FC<PatientDocumentsExplorerProps> = ({
           onUploaded={handleUploaded}
         />
       )}
-      <SendDocumentsDialog controller={sendDocumentsController} title="Send document" />
+      <SendDocumentsDialog
+        controller={sendDocumentsController}
+        title={sendRequest && sendRequest.items.length > 1 ? 'Send documents' : 'Send document'}
+        documents={sendRequest?.items}
+      />
     </Stack>
   );
 };

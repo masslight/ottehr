@@ -4,6 +4,7 @@ import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { UseSendDocumentsResult } from '../hooks/useSendDocuments';
 import { hasNothingToSend } from '../model/documents';
+import { PacketDocumentListItem } from '../model/selected-documents';
 import { PacketVisitOption } from '../model/types';
 import { SendDocumentsForm } from './SendDocumentsForm';
 
@@ -13,10 +14,17 @@ interface SendDocumentsDialogProps {
   title?: string;
   /** When given, the user picks which of these visits to send. */
   visits?: PacketVisitOption[];
+  /** The files being sent, listed at the top; excluded ones are shown greyed out. */
+  documents?: PacketDocumentListItem[];
 }
 
 /** Dialog shell: shows the loading/error/empty states, and mounts the form once the preview has loaded. */
-export const SendDocumentsDialog: FC<SendDocumentsDialogProps> = ({ controller, title = 'Send documents', visits }) => {
+export const SendDocumentsDialog: FC<SendDocumentsDialogProps> = ({
+  controller,
+  title = 'Send documents',
+  visits,
+  documents,
+}) => {
   const { preview } = controller;
   const nothingToSend = Boolean(preview) && hasNothingToSend(preview!.documents);
   // Sources without a document checklist have nothing to wait for, so the form mounts immediately.
@@ -67,6 +75,7 @@ export const SendDocumentsDialog: FC<SendDocumentsDialogProps> = ({ controller, 
           sourceType={controller.sourceType}
           senderFaxNumber={controller.senderFaxNumber}
           visits={visits}
+          documents={documents}
           isSending={controller.isSending}
           onSubmit={controller.send}
           formId={formId}
