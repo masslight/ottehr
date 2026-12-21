@@ -246,9 +246,7 @@ function App(): ReactElement {
                 <Route path="/logout" element={<Logout />} />
                 <Route path="/visits" element={<AppointmentsPage />} />
                 <Route path="/visits/add" element={<AddPatient />} />
-                {FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED && (
-                  <Route path="/schedule" element={<ProviderSchedulePage />} />
-                )}
+                <Route path="/schedule" element={<ProviderSchedulePage />} />
                 <Route path="/visit/:id" element={<VisitDetailsPage />} />
                 <Route path="/profile" element={<EmployeeProfilePage />} />
                 <Route path="/patients" element={<PatientsPage />} />
@@ -322,9 +320,7 @@ function App(): ReactElement {
                 <Route path="/logout" element={<Logout />} />
                 <Route path="/visits" element={<AppointmentsPage />} />
                 <Route path="/visits/add" element={<AddPatient />} />
-                {FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED && (
-                  <Route path="/schedule" element={<ProviderSchedulePage />} />
-                )}
+                <Route path="/schedule" element={<ProviderSchedulePage />} />
                 <Route path="/visit/:id" element={<VisitDetailsPage />} />
                 <Route path="/profile" element={<EmployeeProfilePage />} />
                 <Route path="/patient/:id" element={<PatientPage />} />

@@ -24,9 +24,7 @@ export type NavbarItems = {
 };
 
 // Schedule sits right after Tracking Board for everyone who sees the Tracking Board.
-const scheduleNavbarItem: NavbarItems = FEATURE_FLAGS.PROVIDER_SCHEDULE_ENABLED
-  ? { Schedule: { urls: ['/schedule'] } }
-  : {};
+const scheduleNavbarItem: NavbarItems = { Schedule: { urls: ['/schedule'] } };
 
 const administratorNavbarItems: NavbarItems = {
   'Tracking Board': { urls: ['/visits', '/visit'] },
