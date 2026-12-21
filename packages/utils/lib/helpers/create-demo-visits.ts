@@ -104,6 +104,10 @@ export const hasAttorneyInformationPage = (): boolean => {
   return questionnaireHasPage(ServiceMode['in-person'], 'attorney-mva-page');
 };
 
+export const hasPaymentOptionPage = (): boolean => {
+  return questionnaireHasPage(ServiceMode['in-person'], 'payment-option-page');
+};
+
 const getAllPaperworkSteps = (
   patientInfo: PatientInfo,
   birthDate: { day: string; month: string; year: string } | undefined

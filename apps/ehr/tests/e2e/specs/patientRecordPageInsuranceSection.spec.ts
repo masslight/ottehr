@@ -1,7 +1,11 @@
 import { test } from '@playwright/test';
 import { Organization, QuestionnaireItemAnswerOption } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { hasAttorneyInformationPage, hasEmployerInformationPage } from 'utils/lib/helpers/create-demo-visits';
+import {
+  hasAttorneyInformationPage,
+  hasEmployerInformationPage,
+  hasPaymentOptionPage,
+} from 'utils/lib/helpers/create-demo-visits';
 import {
   getAttorneyInformationStepAnswers,
   getConsentStepAnswers,
@@ -87,6 +91,7 @@ const NEW_PATIENT_INSURANCE_PLAN_TYPE_2 = '14 - EPO';
 const insuranceSection = PATIENT_RECORD_CONFIG.FormFields.insurance;
 
 test.describe('Insurance Information Section non-mutating tests', () => {
+  test.skip(!hasPaymentOptionPage(), 'Intake paperwork has no payment-option-page, so insurance cannot be harvested');
   // Serial so the shared appointment is created once. Without it, fullyParallel spreads these tests
   // across workers and beforeAll — an appointment creation plus the harvest wait — runs once per
   // worker. These tests only read, so serializing them costs far less than the extra setups.
@@ -289,6 +294,7 @@ test.describe('Insurance Information Section non-mutating tests', () => {
 });
 
 test.describe('Insurance Information Section mutating tests', () => {
+  test.skip(!hasPaymentOptionPage(), 'Intake paperwork has no payment-option-page, so insurance cannot be harvested');
   let resourceHandler: ResourceHandler;
 
   test.beforeAll(async () => {
