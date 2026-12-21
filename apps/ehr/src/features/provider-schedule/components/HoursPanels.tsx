@@ -308,19 +308,28 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
   const together = schedules.length === 1;
   const [scheduleIndex, setScheduleIndex] = useState(0);
   const schedule = schedules[scheduleIndex];
-  const [draft, setDraft] = useState<MinuteRange[][]>(() => dates.map((d) => rangesOn(schedule, d)));
+  // One draft per schedule, so switching between the schedule buttons keeps unsaved edits.
+  const [drafts, setDrafts] = useState<MinuteRange[][][]>(() => schedules.map((s) => dates.map((d) => rangesOn(s, d))));
+  const draft = drafts[scheduleIndex];
+  const setDraft = (update: (prev: MinuteRange[][]) => MinuteRange[][]): void =>
+    setDrafts((all) => all.map((d, k) => (k === scheduleIndex ? update(d) : d)));
   const [copyWeeks, setCopyWeeks] = useState(4);
   const save = useSaveProviderHoursMutation();
 
-  const pickSchedule = (index: number): void => {
-    setScheduleIndex(index);
-    setDraft(dates.map((d) => rangesOn(schedules[index], d)));
-  };
+  const pickSchedule = (index: number): void => setScheduleIndex(index);
 
   const scheduleProvider = { ...provider, schedules: [schedule] };
   const days = dates.map((d) => buildProviderDay(scheduleProvider, d));
   const editableIdx = dates.map((_, i) => i).filter((i) => editable(schedule, dates[i]));
-  const bad = editableIdx.some((i) => hasBadRanges(draft[i]));
+  // The other schedules with unsaved edits; Save saves them too.
+  const otherChanged = schedules
+    .map((s, k) => k)
+    .filter(
+      (k) =>
+        k !== scheduleIndex &&
+        editableIdx.some((i) => !sameMinuteRanges(rangesOn(schedules[k], dates[i]), mergeRanges(drafts[k][i])))
+    );
+  const bad = [scheduleIndex, ...otherChanged].some((k) => editableIdx.some((i) => hasBadRanges(drafts[k][i])));
   const [tried, setTried] = useState(false);
   const outside = editableIdx.flatMap((i) => visitsOutside(days[i].visits, mergeRanges(draft[i])));
   const overlaps = editableIdx.flatMap((i) =>
@@ -409,6 +418,13 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         })),
         ...(copyForwardWeeks && { copyForwardWeeks }),
       });
+      for (const k of otherChanged) {
+        await save.mutateAsync({
+          action: 'save-week',
+          scheduleId: schedules[k].scheduleId,
+          days: editableIdx.map((i) => ({ date: dates[i], ranges: toLocation(schedules[k], dates[i], drafts[k][i]) })),
+        });
+      }
       if (copyForwardWeeks) {
         const sunday = dates[6];
         const set = response.savedDates.filter((d) => d > sunday).length;
@@ -528,7 +544,9 @@ export function WeekHoursPanel({ provider, monday, now, onClose }: WeekHoursPane
         </Button>
         <Button
           sx={{ ml: 'auto !important', textTransform: 'none' }}
-          onClick={() => setDraft(dates.map((d, i) => (editable(schedule, d) ? normalOn(schedule, d) : draft[i])))}
+          onClick={() =>
+            setDraft(() => dates.map((d, i) => (editable(schedule, d) ? normalOn(schedule, d) : draft[i])))
+          }
         >
           Reset week to normal
         </Button>

@@ -34,7 +34,7 @@ const UNTIL_MIDNIGHT = [{ label: 'Until midnight', getValue: () => DateTime.now(
 interface HoursRangesEditorProps {
   ranges: MinuteRange[];
   onChange: (ranges: MinuteRange[]) => void;
-  /** Label of the add link: "+ hours" (day editor, Admin) or "+ Hours" (week editor). */
+  /** Label of the add link, "+ Hours" by default. */
   addLabel?: string;
   /** Shows "Not working" next to the add link when the day has hours. */
   onNotWorking?: () => void;
@@ -45,11 +45,11 @@ interface HoursRangesEditorProps {
   lead?: ReactNode;
 }
 
-/** "From [start] to [end]." per stretch in 10-minute steps, with ✕ per sentence and "+ hours" (req 27, 36). */
+/** "From [start] to [end]." per stretch in 10-minute steps, with ✕ per sentence and "+ Hours" (req 27, 36). */
 export function HoursRangesEditor({
   ranges,
   onChange,
-  addLabel = '+ hours',
+  addLabel = '+ Hours',
   onNotWorking,
   extraActions,
   dense,

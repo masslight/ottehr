@@ -28,7 +28,13 @@ import { MonthStrip, WeekTable } from '../../src/features/provider-schedule/comp
 import { BookingCard, scheduleBookingUrl } from '../../src/features/provider-schedule/components/ScheduleCards';
 import { HOURS_ROLE_HINT, ScheduleToolbar } from '../../src/features/provider-schedule/components/ScheduleToolbar';
 import ProviderSchedulePage from '../../src/features/provider-schedule/pages/ProviderSchedulePage';
-import { buildGroupDay, buildProviderDay, gridBounds, STEP } from '../../src/features/provider-schedule/scheduleModel';
+import {
+  buildGroupDay,
+  buildProviderDay,
+  gridBounds,
+  scheduleLabel,
+  STEP,
+} from '../../src/features/provider-schedule/scheduleModel';
 import { ClosureType } from '../../src/types/types';
 import {
   FIXTURE_DATE,
@@ -1205,7 +1211,7 @@ describe('Hours sentences', () => {
 
   it('removes, adds and clears hours', async () => {
     const onChange = renderEditor();
-    await userEvent.click(screen.getByRole('button', { name: '+ hours (empty)' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Hours (empty)' }));
     expect(onChange).toHaveBeenLastCalledWith([
       { start: 510, end: 630 },
       { start: 690, end: 810 },
@@ -1217,7 +1223,7 @@ describe('Hours sentences', () => {
     expect(screen.getByText('Not working')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Not working (empty)' })).toBeNull();
     // An empty day gets a whole day, 8:30 AM to 5:00 PM.
-    await userEvent.click(screen.getByRole('button', { name: '+ hours (empty)' }));
+    await userEvent.click(screen.getByRole('button', { name: '+ Hours (empty)' }));
     expect(onChange).toHaveBeenLastCalledWith([{ start: 510, end: 1020 }]);
   });
 
@@ -1262,6 +1268,22 @@ describe('Overlapping schedules at one location', () => {
     await typeTime(screen.getAllByLabelText('End')[0], '01:30 PM');
     expect(await screen.findByText("Nov 19: Overlaps Priya Nair's Well hours (1:00 PM – 1:30 PM).")).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Save week' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('week editor keeps unsaved edits to each schedule when switching, and Save saves both', async () => {
+    const provider = nairSplit();
+    const [first, second] = provider.schedules.map((s) => scheduleLabel(s));
+    wrap(<WeekHoursPanel provider={provider} monday="2026-11-16" now={BEFORE} onClose={vi.fn()} />);
+    // Thu Nov 19 is the second editable row (Wed has no hours, so its End is the Thu one).
+    await typeTime(screen.getAllByLabelText('End')[0], '11:00 AM');
+    await userEvent.click(screen.getByRole('button', { name: second }));
+    await typeTime(screen.getAllByLabelText('End')[0], '04:00 PM');
+    await userEvent.click(screen.getByRole('button', { name: first }));
+    expect((screen.getAllByLabelText('End')[0] as HTMLInputElement).value).toBe('11:00 AM');
+    await userEvent.click(screen.getByRole('button', { name: 'Save week' }));
+    await waitFor(() => expect(api.saveProviderHours).toHaveBeenCalledTimes(2));
+    const saved = api.saveProviderHours.mock.calls.map((c: any[]) => c[1].scheduleId);
+    expect(saved).toEqual([provider.schedules[0].scheduleId, provider.schedules[1].scheduleId]);
   });
 });
 
@@ -1574,7 +1596,7 @@ describe('Admin Schedule Overrides for a provider schedule', () => {
     const overrides = screen.getByTestId('provider-overrides');
     expect(within(overrides).getByLabelText('Date')).toHaveValue('');
     expect(within(overrides).queryByLabelText('Start')).toBeNull();
-    expect(within(overrides).queryByRole('button', { name: '+ hours (empty)' })).toBeNull();
+    expect(within(overrides).queryByRole('button', { name: '+ Hours (empty)' })).toBeNull();
     expect(within(overrides).getByRole('button', { name: 'Remove override (empty)' })).toBeTruthy();
     const nextMonday = DateTime.now().plus({ weeks: 1 }).set({ weekday: 1 });
     const date = within(overrides).getByLabelText('Date');
