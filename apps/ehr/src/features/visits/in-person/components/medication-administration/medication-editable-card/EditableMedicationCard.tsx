@@ -235,7 +235,8 @@ export const EditableMedicationCard: React.FC<{
     value: MedicationData[Field]
   ): void => {
     isSavedRef.current = false;
-    const newValues: Partial<MedicationData> = { ...localValues, [field]: field === 'dose' ? Number(value) : value };
+    const changes: Partial<MedicationData> = { [field]: field === 'dose' ? Number(value) : value };
+    const newValues: Partial<MedicationData> = { ...localValuesRef.current, ...changes };
     if (field === 'lotNumber') {
       const lot = { ...medication, ...newValues };
       const isSavedLot =
@@ -243,9 +244,10 @@ export const EditableMedicationCard: React.FC<{
         lot.lotNumber?.trim() === medication?.lotNumber &&
         lot.expDate?.slice(0, 10) === medication?.expDate?.slice(0, 10);
       newValues.inventoryLotId = isSavedLot ? medication?.inventoryLotId : undefined;
+      changes.inventoryLotId = newValues.inventoryLotId;
     }
     if (field === 'ndc') ndcFilledFromLotRef.current = false;
-    setLocalValues(newValues);
+    setLocalValues((prev) => ({ ...prev, ...changes }));
     if (isCreating && encounterId) setDraft(encounterId, newValues);
     if (field === 'medicationId' && value !== '' && (typeFromProps === 'order-new' || typeFromProps === 'order-edit')) {
       setErxEnabled(true);
