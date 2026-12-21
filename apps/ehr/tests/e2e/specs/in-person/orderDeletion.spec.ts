@@ -17,7 +17,7 @@ import {
 } from 'tests/e2e/page/RadiologyPage';
 import { SideMenu } from 'tests/e2e/page/SideMenu';
 import { dismissSnackbars } from 'tests/e2e-utils/helpers/tests-utils';
-import { ResourceHandler } from 'tests/e2e-utils/resource-handler';
+import { makeUniquePatientEmail, ResourceHandler } from 'tests/e2e-utils/resource-handler';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { radiologyStudiesConfig } from 'utils/lib/ottehr-config/radiology';
@@ -98,7 +98,7 @@ test.beforeAll(async () => {
     MEDICATION_NAME = nameIdentifier.value;
   }
 
-  await resourceHandler.setResources({ skipPaperwork: true });
+  await resourceHandler.setResources({ skipPaperwork: true, email: makeUniquePatientEmail() });
   await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
 });
 
