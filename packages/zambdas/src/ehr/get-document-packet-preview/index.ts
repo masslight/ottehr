@@ -16,6 +16,7 @@ import {
   REFERRAL_FORM_PACKET_DOCUMENT_KIND,
 } from 'utils/lib/types/api/document-packet.types';
 import { REFERRAL_ROLES, ReferralRecipient } from 'utils/lib/types/api/referrals/referrals.types';
+import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { PRACTICE_NAME_URL } from 'utils/lib/types/constants';
 import { FHIR_RESOURCE_NOT_FOUND_CUSTOM } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken, getUser, getUserToken, requireUserWithRole } from '../../shared/auth';
@@ -53,6 +54,9 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   if (validatedInput.referralId) {
     await requireUserWithRole(getUserToken(input), validatedInput.secrets, REFERRAL_ROLES);
+  } else if (validatedInput.patientId && !validatedInput.appointmentId) {
+    // A patient id alone is enough to read the patient's PCP contact details, so only EHR staff may ask.
+    await requireUserWithRole(getUserToken(input), validatedInput.secrets, ALL_EHR_STAFF_ROLES);
   } else {
     const authorization = input.headers.Authorization;
     await getUser(authorization.replace('Bearer ', ''), validatedInput.secrets);

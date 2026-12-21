@@ -7,7 +7,9 @@ export const DOCUMENT_PACKET_PREVIEW_QUERY_KEY = 'document-packet-preview';
 
 export const useDocumentPacketPreview = (
   input: DocumentPacketPreviewInput | undefined,
-  enabled: boolean
+  enabled: boolean,
+  /** Off for a lookup whose failure only costs a prefill, so the form is not held back through retries. */
+  retry = true
 ): UseQueryResult<GetDocumentPacketPreviewOutput> => {
   const apiClient = useOystehrAPIClient();
 
@@ -18,5 +20,6 @@ export const useDocumentPacketPreview = (
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: false,
+    ...(retry ? {} : { retry: false }),
   });
 };

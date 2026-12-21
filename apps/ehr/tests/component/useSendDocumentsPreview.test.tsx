@@ -82,10 +82,12 @@ describe('useSendDocuments preview', () => {
   });
 
   it('still opens a patient-level send, with a blank recipient, when the PCP cannot be loaded', async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // The app's client retries by default; the PCP lookup must not, or the form waits out every retry.
+    const queryClient = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     );
+    mockFetchPreview.mockClear();
     mockFetchPreview.mockRejectedValueOnce(new Error('boom'));
     const { result } = renderHook(
       () => useSendDocuments({ type: 'document', patientId: 'patient-1', documentReferenceId: 'document-1' }),
@@ -95,6 +97,7 @@ describe('useSendDocuments preview', () => {
     act(() => result.current.open());
     await waitFor(() => expect(result.current.isLoadingPreview).toBe(false));
 
+    expect(mockFetchPreview).toHaveBeenCalledTimes(1);
     expect(result.current.previewError).toBe(false);
     expect(result.current.recipientPrefill).toBeUndefined();
   });

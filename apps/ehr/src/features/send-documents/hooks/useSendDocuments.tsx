@@ -70,7 +70,7 @@ export const useSendDocuments = (source: DocumentPacketSource | undefined): UseS
   // The preview-less sources still need the sender's number and the patient's PCP. Fetched afresh on every
   // open, like a visit's preview, so the form is never seeded with a PCP changed since the last send.
   const patientPreviewInput = previewInput ? undefined : patientPreviewInputFor(source);
-  const patientPreview = useDocumentPacketPreview(isOpen ? patientPreviewInput : undefined, isOpen);
+  const patientPreview = useDocumentPacketPreview(isOpen ? patientPreviewInput : undefined, isOpen, false);
   const sendMutation = useSendDocumentPacket();
   const statuses = useDocumentPacketStatuses(activeTaskIds);
 

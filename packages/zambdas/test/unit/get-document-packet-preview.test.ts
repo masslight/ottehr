@@ -3,6 +3,7 @@ import { buildFollowupEncounterType } from 'utils/lib/fhir/encounter';
 import { REFERRAL_ORDER_TYPE_TAG, withReferralDetails } from 'utils/lib/fhir/referral';
 import { GetDocumentPacketPreviewOutput, PacketDocumentAvailability } from 'utils/lib/types/api/document-packet.types';
 import { REFERRAL_ROLES } from 'utils/lib/types/api/referrals/referrals.types';
+import { ALL_EHR_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { PRACTICE_NAME_URL } from 'utils/lib/types/constants';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAddressBookOrganization } from '../../src/ehr/address-book/helpers';
@@ -153,6 +154,25 @@ describe('get-document-packet-preview', () => {
       senderFaxNumber: '+12125550000',
     });
     expect(mockResolvePacketDocumentAvailability).not.toHaveBeenCalled();
+  });
+
+  it('SECURITY: gates a patient-only preview on an EHR staff role, since it reveals the PCP', async () => {
+    mockFhirGet.mockImplementation(async ({ resourceType }: { resourceType: string }) =>
+      resourceType === 'Patient' ? patientWith([pcpPractitioner()]) : senderOrganization
+    );
+
+    await (index as any)(createMockZambdaInput({ patientId: PATIENT_ID }, { secrets: createMockSecrets() }));
+
+    expect(mockRequireUserWithRole).toHaveBeenCalledWith('test-token', expect.anything(), ALL_EHR_STAFF_ROLES);
+  });
+
+  it('SECURITY: reads no patient for a caller without an EHR staff role', async () => {
+    mockRequireUserWithRole.mockRejectedValueOnce(new Error('not authorized'));
+
+    await expect(
+      (index as any)(createMockZambdaInput({ patientId: PATIENT_ID }, { secrets: createMockSecrets() }))
+    ).rejects.toThrow('not authorized');
+    expect(mockFhirGet).not.toHaveBeenCalledWith({ resourceType: 'Patient', id: PATIENT_ID });
   });
 
   it('leaves the prefill empty for a named patient without a PCP on file', async () => {
