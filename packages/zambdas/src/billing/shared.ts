@@ -22,6 +22,8 @@ import {
   ClaimSupportingInfo,
   Coding,
   Coverage,
+  CoverageEligibilityRequest,
+  CoverageEligibilityResponse,
   DocumentReference,
   DomainResource,
   Encounter,
@@ -53,6 +55,7 @@ import {
   FHIR_IDENTIFIER_CODE_TAX_EMPLOYER,
   FHIR_IDENTIFIER_CODE_TAX_SS,
   FHIR_IDENTIFIER_CODE_TAXONOMY,
+  FHIR_IDENTIFIER_NPI,
   FHIR_IDENTIFIER_SYSTEM,
   PATIENT_BILLING_ACCOUNT_TYPE,
   WORKERS_COMP_ACCOUNT_TYPE,
@@ -86,6 +89,11 @@ import {
   isPayerUrl,
 } from 'utils/lib/helpers/helpers';
 import {
+  CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION,
+  CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION,
+  CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE,
+  CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
+  CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE,
   CODE_SYSTEM_CLAIM_SECONDARY_IDENTIFIER_TYPE,
   CODE_SYSTEM_CLAIM_TYPE,
   CODE_SYSTEM_CLAIM_TYPE_CODES,
@@ -102,6 +110,7 @@ import { STATE_CODES } from 'utils/lib/types/common';
 import {
   asEraClaimStatusCode,
   CLAIM_TAG_SYSTEM,
+  DEFAULT_BILLING_PROVIDER_EXTENSION_URL,
   ERA_SOURCE,
   ERA_TAG_SYSTEM,
   EraSource,
@@ -171,7 +180,9 @@ export type BillingFhirResource =
   | Claim
   | Account
   | RelatedPerson
-  | Basic;
+  | Basic
+  | CoverageEligibilityRequest
+  | CoverageEligibilityResponse;
 
 export const BILLING_WORKING_COPY_TAG = {
   system: 'https://fhir.ottehr.com/billing/resource-type',
@@ -902,6 +913,16 @@ export function deriveClaimBillablePeriodFromEncounter(encounter: Encounter): Pe
   return start ? { start, end } : undefined;
 }
 
+export function getClaimRenderingProvider(claim: Pick<Claim, 'careTeam'>): Reference | undefined {
+  const rendering = claim.careTeam?.find(
+    (member) =>
+      member.role?.coding?.some(
+        (coding) => coding.system === CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE && coding.code === '82'
+      )
+  );
+  return (rendering ?? claim.careTeam?.[0])?.provider;
+}
+
 // Re-point careTeam sequence 1 (the rendering provider) at `provider`, preserving other members,
 // and point every service line at it. The one careTeam shape both the claim editor
 // (update-billing-claim) and the rules engine write.
@@ -1145,7 +1166,7 @@ export async function fetchClaimGraph(oystehr: Oystehr, claimId: string): Promis
     .sort((a, b) => (b.focal ? 1 : 0) - (a.focal ? 1 : 0))
     .map((entry) => entry.coverage?.reference)
     .filter((ref): ref is string => !!ref && ref.startsWith('Coverage/'));
-  const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const renderingRef = getClaimRenderingProvider(claim)?.reference;
 
   const queries = coverageRefs.map(
     (ref) => `/Coverage?_id=${ref.replace('Coverage/', '')}&_include=Coverage:subscriber`
@@ -1442,7 +1463,7 @@ export function setStripeAccountId(resource: Practitioner | Organization, stripe
   }
 }
 
-export function fhirName(resource?: Patient | Practitioner): string {
+export function fhirName(resource?: Pick<Patient | Practitioner | RelatedPerson, 'name'>): string {
   const name = resource?.name?.[0];
   if (!name) return '';
   if (name.family && name.given?.length) return convertFhirNameToDisplayName(name);
@@ -1529,6 +1550,48 @@ export async function copyBillingPatientWithClinicalIds({
   });
 }
 
+export type PatientEligibility = { request: CoverageEligibilityRequest; response: CoverageEligibilityResponse };
+
+export function copyEligibilityResources({
+  eligibility,
+  patient,
+  provider,
+  billingCoverages,
+}: {
+  eligibility: PatientEligibility;
+  patient: Patient;
+  provider: Organization | Practitioner | undefined;
+  billingCoverages: Coverage[];
+}): { request: CoverageEligibilityRequest; response: CoverageEligibilityResponse } {
+  const requestCopy = prepareCopy<CoverageEligibilityRequest>(eligibility.request, eligibility.request.id!);
+  const responseCopy = prepareCopy<CoverageEligibilityResponse>(eligibility.response, eligibility.response.id!);
+  // Override CERequest references
+  requestCopy.id = 'urn:uuid:patient-eligibility-request';
+  requestCopy.patient = uuidOrUrnReference('Patient', patient.id!);
+  if (provider) {
+    requestCopy.provider = uuidOrUrnReference(provider.resourceType, provider.id!);
+  }
+  const matchingCoverage = billingCoverages.find((cov) => {
+    const sourceCoverageRef = getExtensionValue(cov, SOURCE_IDENTIFIER_SYSTEM, 'valueReference');
+    if (!sourceCoverageRef || !requestCopy.insurance?.[0]) return false;
+    return (
+      getIdFromReference(sourceCoverageRef.reference) ===
+      getIdFromReference(requestCopy.insurance[0].coverage.reference)
+    );
+  });
+  if (matchingCoverage) {
+    requestCopy.insurance = [{ coverage: uuidOrUrnReference('Coverage', matchingCoverage.id!) }];
+  }
+  // Override CEResponse references
+  responseCopy.id = 'urn:uuid:patient-eligibility-response';
+  responseCopy.request = uuidOrUrnReference('CoverageEligibilityRequest', requestCopy.id);
+  responseCopy.patient = uuidOrUrnReference('Patient', patient.id!);
+  if (matchingCoverage) {
+    responseCopy.insurance = [{ coverage: uuidOrUrnReference('Coverage', matchingCoverage.id!) }];
+  }
+  return { request: requestCopy, response: responseCopy };
+}
+
 /**
  * Clone a billing resource into a working copy: strips id, tags it, adds source identifier.
  */
@@ -1613,6 +1676,34 @@ const CopyableProperties: ResourceProperties<CopyableBillingResource> = {
     'telecom',
   ],
   RelatedPerson: ['resourceType', 'name', 'birthDate', 'gender', 'patient', 'address', 'relationship'],
+  CoverageEligibilityRequest: [
+    'resourceType',
+    'status',
+    'purpose',
+    'created',
+    'servicedDate',
+    'patient',
+    'insurer',
+    'insurance',
+    'provider',
+    'item',
+    'extension',
+  ],
+  CoverageEligibilityResponse: [
+    'resourceType',
+    'request',
+    'status',
+    'purpose',
+    'outcome',
+    'disposition',
+    'created',
+    'servicedDate',
+    'patient',
+    'insurer',
+    'insurance',
+    'error',
+    'extension',
+  ],
 } as const;
 /**
  * Helper to remove readonly from fields
@@ -1626,6 +1717,19 @@ type Writable<T> = { -readonly [K in keyof T]: T[K] };
 function copyableProps<R extends CopyableBillingResource>(r: CRT<R>): (keyof CRT<R>)[] {
   const props = CopyableProperties[r.resourceType];
   return props as (keyof CRT<R>)[];
+}
+
+// FHIR Reference handling mixed IDs for transactions
+export function uuidOrUrnReference(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): Reference {
+  return { reference: uuidOrUrnReferenceString(resourceType, uuidOrUrn) };
+}
+
+// FHIR Reference string handling mixed IDs for transactions
+function uuidOrUrnReferenceString(resourceType: BillingFhirResource['resourceType'], uuidOrUrn: string): string {
+  if (uuidOrUrn.startsWith('urn:uuid:')) {
+    return uuidOrUrn;
+  }
+  return `${resourceType}/${uuidOrUrn}`;
 }
 
 // Resolve FHIR reference like "Patient/uuid-12345" from resource array.
@@ -2179,6 +2283,7 @@ export function mapProvider(resource: Practitioner | Organization): BillingProvi
     addressParts: toAddressParts(addr),
     renders: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_RENDERING),
     bills: hasTag(resource, PROVIDER_ROLE_TAG, PROVIDER_ROLE_BILLING),
+    isDefaultBillingProvider: isDefaultBillingProvider(resource),
     isWorkingCopy: hasTag(resource, BILLING_WORKING_COPY_TAG.system, BILLING_WORKING_COPY_TAG.code),
     workingCopyReferenceResourceId,
   };
@@ -2241,6 +2346,9 @@ export function getClaimSupportingInfo(
   return undefined;
 }
 
+export const nextSupportingInfoSequence = (supportingInfo: ClaimSupportingInfo[]): number =>
+  Math.max(0, ...supportingInfo.map((info) => info.sequence)) + 1;
+
 export function updateClaimSupportingInfo(
   claim: Claim,
   categorySystem: string,
@@ -2258,7 +2366,7 @@ export function updateClaimSupportingInfo(
     };
   } else {
     claim.supportingInfo.push({
-      sequence: claim.supportingInfo.length + 1,
+      sequence: nextSupportingInfoSequence(claim.supportingInfo),
       category: { coding: [{ system: categorySystem, code: categoryCode }] },
       code: { coding: [{ system: codingSystem, code: codingCode }] },
       ...newInfo,
@@ -2273,17 +2381,89 @@ export function removeClaimSupportingInfo(
   codingSystem: string,
   codingCode: string
 ): void {
-  claim.supportingInfo ??= [];
   const infoIndex = getClaimSupportingInfoIndex(claim, categorySystem, categoryCode, codingSystem, codingCode);
-  if (infoIndex >= 0) {
-    claim.supportingInfo = [
-      ...claim.supportingInfo.slice(0, infoIndex),
-      ...claim.supportingInfo.slice(infoIndex + 1).map((info) => {
-        info.sequence -= 1;
-        return info;
-      }),
-    ];
+  if (infoIndex >= 0) keepClaimSupportingInfo(claim, (_, index) => index !== infoIndex);
+}
+
+export function keepClaimSupportingInfo(
+  claim: Claim,
+  keep: (info: ClaimSupportingInfo, index: number) => boolean
+): void {
+  const kept = (claim.supportingInfo ?? []).filter(keep);
+  // Sequences stay as they are: lines reference them, and the CMS-1500 tells claim text from line text by them
+  const keptSequences = new Set(kept.map((info) => info.sequence));
+  claim.supportingInfo = kept.length ? kept : undefined;
+  claim.item = claim.item?.map((item) => {
+    if (!item.informationSequence) return item;
+    const informationSequence = item.informationSequence.filter((sequence) => keptSequences.has(sequence));
+    return { ...item, informationSequence: informationSequence.length ? informationSequence : undefined };
+  });
+}
+
+const CLAIM_PRIOR_AUTHORIZATION_INFO = [
+  CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
+  'info',
+  CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE,
+  CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION,
+] as const;
+
+export const readClaimPriorAuthorizationNumber = (claim: Claim): string | undefined =>
+  getClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO)?.valueString;
+
+export function setClaimPriorAuthorizationNumber(claim: Claim, priorAuthorizationNumber: string | undefined): void {
+  if (priorAuthorizationNumber) {
+    updateClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO, { valueString: priorAuthorizationNumber });
+  } else {
+    removeClaimSupportingInfo(claim, ...CLAIM_PRIOR_AUTHORIZATION_INFO);
   }
+}
+
+const isItemPriorAuthorization = (info: ClaimSupportingInfo): boolean =>
+  !!info.code?.coding?.some(
+    (coding) =>
+      coding.system === CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE && coding.code === CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION
+  );
+
+export const isPriorAuthorizationInfo = (info: ClaimSupportingInfo): boolean =>
+  isItemPriorAuthorization(info) ||
+  !!info.code?.coding?.some(
+    (coding) =>
+      coding.system === CODE_SYSTEM_CLAIM_INFO_NUMBER_TYPE && coding.code === CLAIM_INFO_NUMBER_TYPE_PRIOR_AUTHORIZATION
+  );
+
+export const readClaimItemPriorAuthorizationNumber = (claim: Claim, item: ClaimItem): string | undefined =>
+  claim.supportingInfo?.find(
+    (info) => isItemPriorAuthorization(info) && item.informationSequence?.includes(info.sequence)
+  )?.valueString;
+
+export function setClaimItemPriorAuthorizationNumbers(claim: Claim, numbers: (string | undefined)[]): void {
+  keepClaimSupportingInfo(claim, (info) => !isItemPriorAuthorization(info));
+  const supportingInfo = [...(claim.supportingInfo ?? [])];
+  const sequenceByNumber = new Map<string, number>();
+  claim.item = claim.item?.map((item, i) => {
+    const number = numbers[i];
+    if (!number) return item;
+    let sequence = sequenceByNumber.get(number);
+    if (!sequence) {
+      sequence = nextSupportingInfoSequence(supportingInfo);
+      sequenceByNumber.set(number, sequence);
+      supportingInfo.push({
+        sequence,
+        category: { coding: [{ system: CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY, code: 'info' }] },
+        code: {
+          coding: [{ system: CODE_SYSTEM_CLAIM_ITEM_INFO_TYPE, code: CLAIM_ITEM_INFO_TYPE_PRIOR_AUTHORIZATION }],
+        },
+        valueString: number,
+      });
+    }
+    return { ...item, informationSequence: [...(item.informationSequence ?? []), sequence] };
+  });
+  claim.supportingInfo = supportingInfo.length ? supportingInfo : undefined;
+}
+
+export function pruneUnreferencedPriorAuthorizationNumbers(claim: Claim): void {
+  const referenced = new Set((claim.item ?? []).flatMap((item) => item.informationSequence ?? []));
+  keepClaimSupportingInfo(claim, (info) => !isItemPriorAuthorization(info) || referenced.has(info.sequence));
 }
 
 export async function getGroupNumber(
@@ -2374,4 +2554,39 @@ export async function getInsuranceOrdinal(
     ?.sequence;
   if (!sequence) return undefined;
   return sequence === 1 ? 'primary' : sequence === 2 ? 'secondary' : sequence === 3 ? 'tertiary' : 'quaternary';
+}
+
+export async function getAllBillingProviders(oystehr: Oystehr): Promise<(Organization | Practitioner)[]> {
+  const [orgSearchBundle, pracSearchBundle] = await Promise.all([
+    oystehr.fhir.search<Organization>({
+      resourceType: 'Organization',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+    oystehr.fhir.search<Practitioner>({
+      resourceType: 'Practitioner',
+      params: [
+        {
+          name: 'identifier',
+          value: `${FHIR_IDENTIFIER_NPI}|`,
+        },
+        { name: '_tag', value: `${PROVIDER_ROLE_TAG}|${PROVIDER_ROLE_BILLING}` },
+        ...EXCLUDE_WORKING_COPIES_PARAMS,
+      ],
+    }),
+  ]);
+  return [...orgSearchBundle.unbundle(), ...pracSearchBundle.unbundle()];
+}
+
+export function isDefaultBillingProvider(bp: Organization | Practitioner): boolean {
+  return (
+    bp.extension?.some((ext) => ext.url === DEFAULT_BILLING_PROVIDER_EXTENSION_URL && ext.valueBoolean === true) ??
+    false
+  );
 }

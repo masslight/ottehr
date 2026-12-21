@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { asEraClaimStatusCode, ERA_CLAIM_STATUS_CODE, normalizeNdcTo11Digits } from './billing.constants';
+import {
+  asEraClaimStatusCode,
+  ERA_CLAIM_STATUS_CODE,
+  isDashed542Ndc,
+  normalizeNdcTo11Digits,
+  toDashed542Ndc,
+} from './billing.constants';
 
 describe('asEraClaimStatusCode', () => {
   it('returns known CLP02 codes unchanged', () => {
@@ -33,4 +39,33 @@ describe('normalizeNdcTo11Digits', () => {
       expect(normalizeNdcTo11Digits(ndc)).toBe(ndc);
     }
   );
+});
+
+describe('isDashed542Ndc', () => {
+  it('accepts an NDC in XXXXX-XXXX-XX format', () => {
+    expect(isDashed542Ndc('00409-4888-02')).toBe(true);
+  });
+
+  it.each(['4', '00409488802', '0409488802', '0409-4888-02', '00409-488-02', '00409-4888-2', '00409-4888-022', ''])(
+    'rejects "%s"',
+    (ndc) => {
+      expect(isDashed542Ndc(ndc)).toBe(false);
+    }
+  );
+});
+
+describe('toDashed542Ndc', () => {
+  it.each([
+    ['00409-4888-02', '00409-4888-02'],
+    ['00409488802', '00409-4888-02'],
+    ['0409-4888-02', '00409-4888-02'],
+    ['00409-488-02', '00409-0488-02'],
+    ['00409-4888-2', '00409-4888-02'],
+  ])('converts %s to %s', (ndc, expected) => {
+    expect(toDashed542Ndc(ndc)).toBe(expected);
+  });
+
+  it.each(['4', '0409488802', '0040-94888-02', 'abc', ''])('leaves "%s" unchanged', (ndc) => {
+    expect(toDashed542Ndc(ndc)).toBe(ndc);
+  });
 });

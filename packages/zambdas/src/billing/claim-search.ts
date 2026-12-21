@@ -15,11 +15,13 @@ import { DateTime } from 'luxon';
 import { getClaimNonInsurancePayer, getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { deduplicateUnbundledResources } from 'utils/lib/fhir/deduplicateUnbundledResources';
 import { getAllFhirSearchPages, searchPageWithSizeRetry } from 'utils/lib/fhir/getAllFhirSearchPages';
+import { isResponseSizeExceededError } from 'utils/lib/fhir/responseSize';
 import { getPayerId, getPayerUrl, removePrefix } from 'utils/lib/helpers/helpers';
 import { CODE_SYSTEM_CLAIM_TYPE, CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM } from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_SCAN_MATCH_LIMIT, CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimSort, ClaimSortField, SearchBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingClaimItem } from 'utils/lib/types/data/billing/billing.types';
+import { claimFilterDay, normalizeClaimCode } from 'utils/lib/types/data/billing/claim-filter-values';
 import {
   AR_STAGE,
   AR_STAGE_NONE,
@@ -27,9 +29,9 @@ import {
   getClaimStatusValues,
 } from 'utils/lib/types/data/billing/claim-status';
 import { CLAIM_NON_INSURANCE_PAYER_TAG_SYSTEM } from 'utils/lib/types/data/billing/non-insurance-org.types';
-import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { CLAIM_SEARCH_TOO_BROAD_ERROR, INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { mapWithConcurrency, settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { isValidUUID } from 'utils/lib/validation/helper';
-import { mapWithConcurrency } from '../shared/concurrency';
 import {
   fetchClaimResponsesByClaimIds,
   fetchNioPaidByClaimId,
@@ -37,6 +39,7 @@ import {
   summarizeClaimPayments,
   sumPatientPaymentsByClaimId,
 } from './claim-amounts';
+import { COVERAGE_SUBSCRIBER_ELEMENTS, CoverageSubscriber, resolveCoverageSubscribers } from './coverage-subscribers';
 import { resolvePayerIssuerFilter } from './custom-insurance-org.helpers';
 import {
   CLAIM_PCN_IDENTIFIER_SYSTEM,
@@ -44,6 +47,7 @@ import {
   determineRulesEngineForClaim,
   fhirName,
   findRef,
+  getClaimRenderingProvider,
   getClaimService,
   getClaimStatus,
   getClaimType,
@@ -91,6 +95,8 @@ export const CLAIM_LIST_ELEMENTS = [
   'Claim.created',
   'Claim.billablePeriod',
   'Claim.total',
+  // Carries the non-insurance payer reference the Non-insurance Organization column reads.
+  'Claim.extension',
   'Claim.patient',
   'Claim.insurer',
   'Claim.facility',
@@ -123,7 +129,7 @@ export const CLAIM_LIST_PARAMS: ClaimSearchParam[] = [
 ];
 
 // The status systems a status filter value can match in.
-const STATUS_FILTER_TAG_SYSTEMS = [
+export const STATUS_FILTER_TAG_SYSTEMS = [
   CLAIM_STATUS_TAG_SYSTEMS.insuranceArStatus,
   CLAIM_STATUS_TAG_SYSTEMS.insurancePaidStatus,
   CLAIM_STATUS_TAG_SYSTEMS.adjudicationStatus,
@@ -160,21 +166,35 @@ export async function buildClaimFilterParams({
   params: ClaimFilterInput;
   sort?: string;
 }): Promise<ClaimSearchParam[]> {
-  let insurerFilter: string | undefined;
-  if (params.payerId?.length) {
-    // A business-id-shaped payerId ("OTR-...") names a custom insurance organization rather than an
-    // RCM payer — see resolvePayerIssuerFilter.
-    const issuers = await Promise.all(params.payerId.map((payerId) => resolvePayerIssuerFilter(oystehr, payerId)));
-    insurerFilter = [...new Set(issuers)].join(',');
-  } else if (params.payerName) {
-    const result = await oystehr.rcm.listPayers({
-      name: params.payerName,
-      limit: 50,
-    });
-    const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
-    if (payerIds.length === 0) throw INVALID_INPUT_ERROR(`No payer matches the payer name "${params.payerName}"`);
-    insurerFilter = payerIds.map((id) => getPayerUrl(id)).join(',');
-  }
+  const [insurerFilterResult, linkedPatientIdsResult] = await Promise.allSettled([
+    (async (): Promise<string | undefined> => {
+      if (params.payerId?.length) {
+        // A business-id-shaped payerId ("OTR-...") names a custom insurance organization rather than an
+        // RCM payer — see resolvePayerIssuerFilter.
+        const issuers = await Promise.all(params.payerId.map((payerId) => resolvePayerIssuerFilter(oystehr, payerId)));
+        return [...new Set(issuers)].join(',');
+      }
+      if (params.payerName) {
+        const result = await oystehr.rcm.listPayers({
+          name: params.payerName,
+          limit: 50,
+        });
+        const payerIds = result.data.map((p) => getPayerId(p)).filter(Boolean) as string[];
+        if (payerIds.length === 0) throw INVALID_INPUT_ERROR(`No payer matches the payer name "${params.payerName}"`);
+        return payerIds.map((id) => getPayerUrl(id)).join(',');
+      }
+      return undefined;
+    })(),
+    Promise.all(
+      (params.patientId ?? []).map((patientId) =>
+        resolveLinkedPatientIds({
+          oystehr,
+          patientId,
+        })
+      )
+    ),
+  ]);
+  const insurerFilter = settledValueOrThrow(insurerFilterResult);
 
   const filterParams: ClaimSearchParam[] = [
     {
@@ -234,15 +254,7 @@ export async function buildClaimFilterParams({
       value: `le${params.updatedBefore}`,
     });
   if (params.patientId?.length) {
-    const linkedPatientIds = await Promise.all(
-      params.patientId.map((patientId) =>
-        resolveLinkedPatientIds({
-          oystehr,
-          patientId,
-        })
-      )
-    );
-    filterParams.push(patientSearchParam([...new Set(linkedPatientIds.flat())]));
+    filterParams.push(patientSearchParam([...new Set(settledValueOrThrow(linkedPatientIdsResult).flat())]));
   }
   pushTagFilter(CODE_SYSTEM_SERVICE_CATEGORY_TAG_SYSTEM, params.service);
   if (insurerFilter)
@@ -274,8 +286,7 @@ export const getClaimServiceDate = (claim: Claim): string =>
   claim.created ??
   '';
 
-const toServiceDay = (value?: string): string | null =>
-  value ? DateTime.fromISO(value, { setZone: true }).toISODate() : null;
+export const toServiceDay = claimFilterDay;
 
 export const getClaimServiceDay = (claim: Claim): string => {
   const serviceDate = getClaimServiceDate(claim);
@@ -297,10 +308,8 @@ export type ClaimServiceLineFilterInput = Pick<SearchBillingClaimsInput, 'cptCod
 export const hasServiceLineFilter = (params: ClaimServiceLineFilterInput): boolean =>
   Boolean(params.cptCode?.length || params.modifier?.length || params.placeOfService?.length);
 
-const normalizeCode = (code: string | undefined): string => (code ?? '').trim().toUpperCase();
-
-const codesOf = (concept: CodeableConcept | undefined): string[] =>
-  (concept?.coding ?? []).map((coding) => normalizeCode(coding.code)).filter(Boolean);
+export const codesOf = (concept: CodeableConcept | undefined, normalize = normalizeClaimCode): string[] =>
+  (concept?.coding ?? []).map((coding) => normalize(coding.code)).filter(Boolean);
 
 // Whether one of the claim's service lines matches every line filter given: one of its CPT codes, one
 // of its modifiers and one of its places of service (an unset filter matches any line). Asking it of
@@ -308,7 +317,7 @@ const codesOf = (concept: CodeableConcept | undefined): string[] =>
 export function claimMatchesServiceLineFilter(claim: Claim, params: ClaimServiceLineFilterInput): boolean {
   if (!hasServiceLineFilter(params)) return true;
   const wanted = (values: string[] | undefined): Set<string> | undefined =>
-    values?.length ? new Set(values.map(normalizeCode)) : undefined;
+    values?.length ? new Set(values.map(normalizeClaimCode)) : undefined;
   const cptCodes = wanted(params.cptCode);
   const modifiers = wanted(params.modifier);
   const placesOfService = wanted(params.placeOfService);
@@ -342,18 +351,24 @@ export const claimMatchesInMemoryFilters = (claim: Claim, params: ClaimInMemoryF
 export const CLAIM_SEARCH_TEXT_MATCH_LIMIT = 1000;
 export const CLAIM_SEARCH_TEXT_CONCURRENCY = 4;
 
+export const CLAIM_SERVICE_DATE_ELEMENTS = ['created', 'item', 'billablePeriod'];
+
 export const claimScanElements = (
   withServiceDate: boolean,
   withTotal = false,
-  withInsurance = false
+  withInsurance = false,
+  extraElements: string[] = []
 ): ClaimSearchParam => ({
   name: '_elements',
   value: [
-    'id',
-    'meta',
-    ...(withServiceDate ? ['created', 'item', 'billablePeriod'] : []),
-    ...(withTotal ? ['total'] : []),
-    ...(withInsurance ? ['insurance'] : []),
+    ...new Set([
+      'id',
+      'meta',
+      ...(withServiceDate ? CLAIM_SERVICE_DATE_ELEMENTS : []),
+      ...(withTotal ? ['total'] : []),
+      ...(withInsurance ? ['insurance'] : []),
+      ...extraElements,
+    ]),
   ].join(','),
 });
 
@@ -440,7 +455,7 @@ const claimLastUpdated = (claim: Claim): number => {
   return Number.isNaN(parsed) ? 0 : parsed;
 };
 
-const unionClaimsNewestFirst = (claims: FhirResourceReturnValue<Claim>[]): FhirResourceReturnValue<Claim>[] =>
+export const unionClaimsNewestFirst = (claims: FhirResourceReturnValue<Claim>[]): FhirResourceReturnValue<Claim>[] =>
   deduplicateUnbundledResources(claims).sort((a, b) => claimLastUpdated(b) - claimLastUpdated(a));
 
 export const CLAIM_SCAN_PAGE_SIZE = 1000;
@@ -458,6 +473,7 @@ export async function scanClaimIds({
   withServiceDate,
   withTotal,
   withInsurance,
+  extraElements,
   beforePage,
 }: {
   oystehr: Oystehr;
@@ -468,12 +484,14 @@ export async function scanClaimIds({
   withTotal?: boolean;
   // Also read Claim.insurance, for filtering by the primary coverage's plan type.
   withInsurance?: boolean;
+  // Further Claim elements to read, for the in-memory filters.
+  extraElements?: string[];
   // Runs before each page is requested; a caller with a time budget throws from it to stop the scan.
   beforePage?: () => void;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
   const searchParams = {
     resourceType: 'Claim' as const,
-    params: [...params, claimScanElements(withServiceDate, withTotal, withInsurance)],
+    params: [...params, claimScanElements(withServiceDate, withTotal, withInsurance, extraElements)],
   };
 
   const claims: FhirResourceReturnValue<Claim>[] = [];
@@ -527,6 +545,7 @@ export async function searchClaimsBySearchText({
   withServiceDateElements,
   withTotalElements,
   withInsuranceElements,
+  extraElements,
   patientNameOnly,
 }: {
   oystehr: Oystehr;
@@ -535,6 +554,7 @@ export async function searchClaimsBySearchText({
   withServiceDateElements: boolean;
   withTotalElements?: boolean;
   withInsuranceElements?: boolean;
+  extraElements?: string[];
   patientNameOnly?: boolean;
 }): Promise<{ claims: FhirResourceReturnValue<Claim>[]; incomplete: boolean }> {
   const clauses = buildClaimSearchTextQueries({ searchText, patientNameOnly });
@@ -555,6 +575,7 @@ export async function searchClaimsBySearchText({
             withServiceDate: withServiceDateElements,
             withTotal: withTotalElements,
             withInsurance: withInsuranceElements,
+            extraElements,
           });
         } catch (error) {
           // One clause the server won't accept shouldn't empty the search, but it must be loud.
@@ -599,10 +620,56 @@ const primaryCoverageId = (claim: Pick<Claim, 'insurance'>): string | undefined 
 };
 
 /**
- * The claims whose primary coverage has one of the plan types. Claim has no search parameter that
- * reaches its coverage, so this reads the coverages the claims point at (which must carry
- * Claim.insurance) and matches in memory. A claim with no coverage (self-pay stub) has no plan type.
+ * Each claim's primary coverage, keyed by claim, read with `elements` (id is always read). Claim has
+ * no search parameter that reaches its coverage, so this reads the coverages the claims point at
+ * (which must carry Claim.insurance). A claim with no coverage (self-pay stub) is left out.
  */
+export async function fetchPrimaryCoverages<T extends Pick<Claim, 'insurance'>>({
+  oystehr,
+  claims,
+  elements,
+}: {
+  oystehr: Oystehr;
+  claims: T[];
+  elements: string[];
+}): Promise<Map<T, Coverage>> {
+  const coverageIds = [...new Set(claims.map(primaryCoverageId).filter((id): id is string => !!id))];
+  if (coverageIds.length === 0) return new Map();
+
+  const chunks: string[][] = [];
+  for (let start = 0; start < coverageIds.length; start += PLAN_TYPE_COVERAGE_CHUNK_SIZE) {
+    chunks.push(coverageIds.slice(start, start + PLAN_TYPE_COVERAGE_CHUNK_SIZE));
+  }
+  // Page through each chunk: _count is only the page size asked for, so a server returning a smaller
+  // page would otherwise drop the rest.
+  const coverages = (
+    await mapWithConcurrency(chunks, PLAN_TYPE_COVERAGE_CONCURRENCY, (ids) =>
+      getAllFhirSearchPages<Coverage>(
+        {
+          resourceType: 'Coverage',
+          params: [
+            { name: '_id', value: ids.join(',') },
+            { name: '_elements', value: [...new Set(['id', ...elements])].join(',') },
+          ],
+        },
+        oystehr,
+        ids.length
+      )
+    )
+  ).flat();
+
+  const coverageById = new Map(coverages.filter((c) => !!c.id).map((coverage) => [coverage.id as string, coverage]));
+  const byClaim = new Map<T, Coverage>();
+  claims.forEach((claim) => {
+    const id = primaryCoverageId(claim);
+    const coverage = id ? coverageById.get(id) : undefined;
+    if (coverage) byClaim.set(claim, coverage);
+  });
+  return byClaim;
+}
+
+export const COVERAGE_PLAN_TYPE_ELEMENTS = ['type', 'extension'];
+
 export async function filterClaimsByPrimaryPlanType<T extends Pick<Claim, 'insurance'>>({
   oystehr,
   claims,
@@ -612,44 +679,12 @@ export async function filterClaimsByPrimaryPlanType<T extends Pick<Claim, 'insur
   claims: T[];
   planTypes: string[];
 }): Promise<T[]> {
-  const coverageIds = [...new Set(claims.map(primaryCoverageId).filter((id): id is string => !!id))];
-  if (coverageIds.length === 0) return [];
-
-  const chunks: string[][] = [];
-  for (let start = 0; start < coverageIds.length; start += PLAN_TYPE_COVERAGE_CHUNK_SIZE) {
-    chunks.push(coverageIds.slice(start, start + PLAN_TYPE_COVERAGE_CHUNK_SIZE));
-  }
-  // The plan type lives in an extension or a Coverage.type coding (see getCoveragePlanType), and an
-  // extension can't be searched, so read both and decide here. Page through each chunk: _count is
-  // only the page size asked for, so a server returning a smaller page would otherwise drop the rest.
-  const coverages = (
-    await mapWithConcurrency(chunks, PLAN_TYPE_COVERAGE_CONCURRENCY, (ids) =>
-      getAllFhirSearchPages<Coverage>(
-        {
-          resourceType: 'Coverage',
-          params: [
-            { name: '_id', value: ids.join(',') },
-            { name: '_elements', value: 'id,type,extension' },
-          ],
-        },
-        oystehr,
-        ids.length
-      )
-    )
-  ).flat();
-
   const wanted = new Set(planTypes);
-  const matchingCoverageIds = new Set(
-    coverages
-      .filter((coverage) => {
-        const planType = getCoveragePlanType(coverage);
-        return !!coverage.id && !!planType && wanted.has(planType);
-      })
-      .map((coverage) => coverage.id)
-  );
+  const coverageByClaim = await fetchPrimaryCoverages({ oystehr, claims, elements: COVERAGE_PLAN_TYPE_ELEMENTS });
   return claims.filter((claim) => {
-    const id = primaryCoverageId(claim);
-    return !!id && matchingCoverageIds.has(id);
+    const coverage = coverageByClaim.get(claim);
+    const planType = coverage ? getCoveragePlanType(coverage) : undefined;
+    return !!planType && wanted.has(planType);
   });
 }
 
@@ -790,6 +825,18 @@ export async function fetchClaimsPageByIds({
   };
 }
 
+export async function refuseOversizedClaimRead<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isResponseSizeExceededError(error)) {
+      console.error('Claim search exceeded the FHIR response size limit:', error);
+      throw CLAIM_SEARCH_TOO_BROAD_ERROR;
+    }
+    throw error;
+  }
+}
+
 export async function enrichAndMapClaims({
   oystehr,
   claims,
@@ -803,6 +850,7 @@ export async function enrichAndMapClaims({
     oystehr,
     claims,
     includedResources,
+    withSubscribers: true,
   });
   return claims.map((claim) => mapClaimToItem(claim, lookups));
 }
@@ -812,11 +860,13 @@ export async function buildClaimLookups({
   claims,
   includedResources,
   payersByRef,
+  withSubscribers = false,
 }: {
   oystehr: Oystehr;
   claims: Claim[];
   includedResources: Resource[];
   payersByRef?: Map<string, Organization>;
+  withSubscribers?: boolean;
 }): Promise<ClaimLookups> {
   const patients = includedResources.filter((r): r is Patient => r.resourceType === 'Patient');
   const locations = includedResources.filter((r): r is Location => r.resourceType === 'Location');
@@ -831,10 +881,9 @@ export async function buildClaimLookups({
 
   const uniqueCoverageIds = [...new Set(coverageIds)];
 
-  let coverages: Coverage[] = [];
-
-  if (uniqueCoverageIds.length > 0) {
-    coverages = await getAllFhirSearchPages<Coverage>(
+  const readCoverages = async (): Promise<Pick<ClaimLookups, 'coverages' | 'subscriberByCoverage'>> => {
+    if (uniqueCoverageIds.length === 0) return { coverages: [] };
+    const coverages = await getAllFhirSearchPages<Coverage>(
       {
         resourceType: 'Coverage',
         params: [
@@ -844,31 +893,44 @@ export async function buildClaimLookups({
           },
           {
             name: '_elements',
-            value: COVERAGE_LIST_ELEMENTS,
+            value: [COVERAGE_LIST_ELEMENTS, ...(withSubscribers ? COVERAGE_SUBSCRIBER_ELEMENTS : [])].join(','),
           },
         ],
       },
       oystehr,
       uniqueCoverageIds.length
     );
-  }
+    return {
+      coverages,
+      subscriberByCoverage: withSubscribers
+        ? await resolveCoverageSubscribers(oystehr, coverages, patients)
+        : undefined,
+    };
+  };
 
   const claimIds = claims.map((c) => c.id).filter(Boolean) as string[];
-  const [resolvedPayersByRef, claimResponsesByClaimId, patientPaymentsByClaimId, writeOffs, nioPaidByClaimId] =
-    await Promise.all([
-      payersByRef ??
-        resolvePayersByRef(
-          oystehr,
-          claims.map((c) => c.insurer?.reference)
-        ),
-      fetchClaimResponsesByClaimIds(oystehr, claimIds),
-      fetchPatientPaymentsByClaimId({
+  const [
+    { coverages, subscriberByCoverage },
+    resolvedPayersByRef,
+    claimResponsesByClaimId,
+    patientPaymentsByClaimId,
+    writeOffs,
+    nioPaidByClaimId,
+  ] = await Promise.all([
+    readCoverages(),
+    payersByRef ??
+      resolvePayersByRef(
         oystehr,
-        claims,
-      }),
-      fetchWriteOffsByClaimIds(oystehr, claimIds),
-      fetchNioPaidByClaimId(oystehr, claimIds),
-    ]);
+        claims.map((c) => c.insurer?.reference)
+      ),
+    fetchClaimResponsesByClaimIds(oystehr, claimIds),
+    fetchPatientPaymentsByClaimId({
+      oystehr,
+      claims,
+    }),
+    fetchWriteOffsByClaimIds(oystehr, claimIds),
+    fetchNioPaidByClaimId(oystehr, claimIds),
+  ]);
 
   return {
     patients,
@@ -876,6 +938,7 @@ export async function buildClaimLookups({
     locations,
     providers,
     coverages,
+    subscriberByCoverage,
     claimResponsesByClaimId,
     patientPaidByClaimId: sumPatientPaymentsByClaimId(patientPaymentsByClaimId),
     patientPaymentsByClaimId,
@@ -890,6 +953,7 @@ export interface ClaimLookups {
   locations: Location[];
   providers: (Practitioner | Organization)[];
   coverages: Coverage[];
+  subscriberByCoverage?: Map<Coverage, CoverageSubscriber>;
   claimResponsesByClaimId: Map<string, ClaimResponse[]>;
   patientPaidByClaimId: Map<string, number>;
   // The notices patientPaidByClaimId sums; set by buildClaimLookups.
@@ -905,7 +969,7 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
   const sortedInsurance = sortClaimInsurance(claim);
   const coverage = findRef<Coverage>(lookups.coverages, sortedInsurance[0]?.coverage?.reference);
   const billed = claim.total?.value ?? 0;
-  const renderingRef = claim.careTeam?.[0]?.provider?.reference;
+  const renderingRef = getClaimRenderingProvider(claim)?.reference;
   const renderingProvider = findRef<Practitioner | Organization>(lookups.providers, renderingRef);
   const patientName = fhirName(patient);
   const serviceDate = getClaimServiceDay(claim);
@@ -944,7 +1008,7 @@ export function mapClaimToItem(claim: Claim, lookups: ClaimLookups): BillingClai
     writeOffsTotal: payments.writeOffsTotal,
     claimBalance: payments.balance,
     adjudicated: payments.adjudicated,
-    responsibleParty: 'Primary',
+    responsibleParty: (coverage && lookups.subscriberByCoverage?.get(coverage)?.displayName) ?? '',
     tags: (claim.meta?.tag ?? [])
       .filter((t) => t.system === CLAIM_TAG_SYSTEM)
       .map((t) => t.code ?? '')

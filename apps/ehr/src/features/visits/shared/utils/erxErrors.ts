@@ -1,3 +1,5 @@
+import { ADDRESS_LINE_1_MAX_LENGTH } from 'utils/lib/validation/constants';
+
 /**
  * One place for "what does an eRx failure mean".
  *
@@ -45,6 +47,14 @@ export const isErxPermissionDeniedError = (error: unknown): boolean => {
   });
 };
 
+const isErxAddressLine1TooLongError = (error: ErxError): boolean =>
+  /Address1 must be a string with a maximum length/i.test(error.message ?? '');
+
+export const getErxPractitionerEnrollmentErrorMessage = (error: ErxError): string =>
+  isErxAddressLine1TooLongError(error)
+    ? `Your address line 1 is longer than ${ADDRESS_LINE_1_MAX_LENGTH} characters, which eRx does not accept. Please shorten it in your employee profile.`
+    : 'Enrolling practitioner to eRx failed';
+
 /**
  * Maps an eRx `syncPatient` failure to a user-facing message. Shared so both eRx flows surface
  * the same guidance (bad phone, missing weight for minors, unconfigured service, etc.).
@@ -56,6 +66,9 @@ export const isErxPermissionDeniedError = (error: unknown): boolean => {
  * through to the generic message and the user loses the actionable hint), so match loosely.
  */
 export const getErxPatientSyncErrorMessage = (error: ErxError, phoneNumber?: string): string => {
+  if (isErxAddressLine1TooLongError(error)) {
+    return `Patient's address line 1 is longer than ${ADDRESS_LINE_1_MAX_LENGTH} characters, which eRx does not accept. Please shorten it in the patient's record.`;
+  }
   if (error.code === '4006') {
     const message = error.message?.toLowerCase() ?? '';
     if (message.includes('phone')) {

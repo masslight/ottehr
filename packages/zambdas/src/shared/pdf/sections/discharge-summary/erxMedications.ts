@@ -1,4 +1,5 @@
 import { mapErxMedicationsToDisplay } from 'utils/lib/helpers/medications/map-medications-to-display.helper';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
 import { groupPrescriptionsByPharmacy } from '../../helpers/pharmacy';
 import { createConfiguredSection, DataComposer } from '../../pdf-common';
 import { DischargeSummaryInput, ErxMedicationsData, PdfSection } from '../../types';
@@ -7,7 +8,7 @@ export const composeErxMedications: DataComposer<
   Pick<DischargeSummaryInput, 'allChartData' | 'appointmentPackage' | 'erxPharmacies'>,
   ErxMedicationsData
 > = ({ allChartData, appointmentPackage, erxPharmacies }) => {
-  const meds = allChartData.additionalChartData?.prescribedMedications ?? [];
+  const meds = excludeCancelledPrescriptions(allChartData.additionalChartData?.prescribedMedications);
   const { timezone } = appointmentPackage;
   const pharmacyGroups = groupPrescriptionsByPharmacy(meds, erxPharmacies).map(({ pharmacy, meds: groupMeds }) => ({
     pharmacy,

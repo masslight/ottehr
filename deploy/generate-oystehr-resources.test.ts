@@ -127,7 +127,7 @@ describe('generate-oystehr-resources', () => {
             'BASE-ZAMBDA': {
               name: 'base',
               type: 'http_auth',
-              runtime: 'nodejs20.x',
+              runtime: 'nodejs26.x',
               src: 'src/test/index',
               zip: '.dist/zips/base.zip',
             },
@@ -139,7 +139,7 @@ describe('generate-oystehr-resources', () => {
             'ENV-ZAMBDA': {
               name: 'env',
               type: 'cron',
-              runtime: 'nodejs20.x',
+              runtime: 'nodejs26.x',
               src: 'src/test/index',
               zip: '.dist/zips/env.zip',
               schedule: { expression: 'cron(0 * * * ? *)' },
@@ -190,7 +190,7 @@ describe('generate-oystehr-resources', () => {
             'BASE-ZAMBDA': {
               name: 'base',
               type: 'http_auth',
-              runtime: 'nodejs20.x',
+              runtime: 'nodejs26.x',
               src: 'src/test/index',
               zip: '.dist/zips/base.zip',
             },

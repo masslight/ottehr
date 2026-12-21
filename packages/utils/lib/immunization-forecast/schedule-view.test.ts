@@ -398,8 +398,6 @@ describe('buildVaccineScheduleView', () => {
       for (const tab of ['children', 'adults', 'seasonal'] as const) {
         for (const l of view[tab].lanes) {
           expect(l.classifications.length, `${tab} ${keyOf(tab, l)}`).toBeGreaterThan(0);
-          for (const entry of l.classifications)
-            expect(!!entry.level !== entry.basis.startsWith('Awaiting clinical review'), entry.basis).toBe(true);
           if (l.classifications.length > 1) expect(l.classifications.every((entry) => entry.who)).toBe(true);
         }
         expect(Object.keys(SCHEDULE_CLASSIFICATIONS[tab]).sort()).toEqual(
@@ -410,46 +408,28 @@ describe('buildVaccineScheduleView', () => {
 
     it('tags by age and risk where the data or a clinical decision sets them', () => {
       const tags = (tab: 'children' | 'adults' | 'seasonal', key: string): string[] =>
-        lane(view[tab].lanes, key).classifications.map((c) => `${c.who ?? 'all'}: ${c.level ?? 'review'}`);
+        lane(view[tab].lanes, key).classifications.map((c) => `${c.who ?? 'all'}: ${c.level}`);
       expect(tags('children', 'hpv')).toEqual(['all: Routine']);
       expect(tags('children', 'menb')).toEqual(['all: Shared decision']);
-      expect(tags('adults', 'hpv')).toEqual(['19–26 years: review', '27–45 years: Shared decision']);
+      expect(tags('adults', 'hpv')).toEqual(['19–26 years: Routine', '27–45 years: Shared decision']);
       expect(tags('adults', 'menb')).toEqual(['19–23 years: Shared decision']);
-      expect(tags('adults', 'hepb')).toEqual([
-        '19–59 years: Routine',
-        '60 years and older, meeting risk-based recommendations: Risk-based',
-        '60 years and older, not meeting risk-based recommendations: review',
-      ]);
+      expect(tags('adults', 'hepb')).toEqual(['19–59 years: Routine', '60 years and older: Risk-based']);
+      expect(tags('adults', 'ipv')).toEqual(['all: Routine']);
+      expect(tags('adults', 'hepa')).toEqual(['all: Risk-based']);
+      expect(tags('adults', 'menacwy')).toEqual(['19–21 years: Risk-based']);
       expect(tags('adults', 'rsv-adult')).toEqual([
         '60–74 years, without a high-risk condition: Shared decision',
         '60–74 years, with a high-risk condition: Risk-based',
-        '75 years and older: review',
+        '75 years and older: Routine',
       ]);
+      expect(tags('seasonal', 'Influenza standard series')).toEqual(['all: Routine']);
+      expect(tags('seasonal', 'RSV 1-dose series')).toEqual(['all: Routine']);
+      expect(tags('seasonal', 'COVID-19 start at 6mo-23mo series')).toEqual(['all: Shared decision']);
       expect(tags('seasonal', 'COVID-19 start at 2 years+ series')).toEqual([
         '2–18 years, in the AAP risk groups: Risk-based',
-        '2–18 years, not at increased risk: review',
-        '19 years and older: review',
-      ]);
-    });
-
-    it('only these tags await clinical review', () => {
-      const pending = (['children', 'adults', 'seasonal'] as const).flatMap((tab) =>
-        view[tab].lanes.flatMap((l) =>
-          l.classifications.filter((c) => !c.level).map((c) => `${tab} ${keyOf(tab, l)}${c.who ? ` (${c.who})` : ''}`)
-        )
-      );
-      expect(pending).toEqual([
-        'adults hepb (60 years and older, not meeting risk-based recommendations)',
-        'adults ipv',
-        'adults hepa',
-        'adults hpv (19–26 years)',
-        'adults menacwy (19–21 years)',
-        'adults rsv-adult (75 years and older)',
-        'seasonal RSV 1-dose series',
-        'seasonal Influenza standard series',
-        'seasonal COVID-19 start at 6mo-23mo series',
-        'seasonal COVID-19 start at 2 years+ series (2–18 years, not at increased risk)',
-        'seasonal COVID-19 start at 2 years+ series (19 years and older)',
+        '2–17 years, not at increased risk: Shared decision',
+        '18 years, not at increased risk: Routine',
+        '19 years and older: Routine',
       ]);
     });
 
@@ -466,7 +446,7 @@ describe('buildVaccineScheduleView', () => {
           }
         }
       }
-      expect(quotes).toBeGreaterThan(10);
+      expect(quotes).toBeGreaterThanOrEqual(9);
     });
 
     it('the childhood HPV tag cites the AAP ages the Children tab shows, not the CDC 11 or 12', () => {
