@@ -43,6 +43,7 @@ export const InsuranceSection: FC<{
   /** Visit-page-only: the appointment, and its date (yyyy-MM-dd), that eligibility is checked for. */
   appointmentId?: string;
   visitDate?: string;
+  timezone?: string;
   /**
    * Visit-page-only: renders a coverage's compact card thumbnail inside its insurance block.
    * Called with the 0-based card ordinal (0 = primary, 1 = secondary).
@@ -62,6 +63,7 @@ export const InsuranceSection: FC<{
   encounterId,
   appointmentId,
   visitDate,
+  timezone,
   renderInsuranceCardThumbnail,
 }) => {
   const primary = getInsuranceSectionDefinition(0);
@@ -99,6 +101,7 @@ export const InsuranceSection: FC<{
           patientId={patient.id ?? ''}
           appointmentId={appointmentId}
           visitDate={visitDate}
+          timezone={timezone}
           ordinal={coverage.startingPriority}
           initialEligibilityCheck={getEligibilityCheckDetailsForCoverage(
             coverage.resource,

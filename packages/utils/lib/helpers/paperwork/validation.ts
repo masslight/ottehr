@@ -12,13 +12,19 @@ import {
   QuestionnaireItemConditionDefinition,
 } from '../../types/data/paperwork/paperwork.types';
 import { DOB_DATE_FORMAT } from '../../utils/date';
-import { DATE_ERROR_MESSAGE, REQUIRED_FIELD_ERROR_MESSAGE } from '../../validation/constants';
+import {
+  ADDRESS_LINE_1_MAX_LENGTH,
+  ADDRESS_LINE_1_TOO_LONG_MESSAGE,
+  DATE_ERROR_MESSAGE,
+  REQUIRED_FIELD_ERROR_MESSAGE,
+} from '../../validation/constants';
 import { emailRegex, emojiRegex, isoDateRegex, phoneRegex, ssnRegex, zipRegex } from '../../validation/regex';
 import { pickAnyValueFromAnswerItem, pickFirstValueFromAnswerItem } from './paperwork';
 
 interface ValidatableQuestionnaireItem extends IntakeQuestionnaireItem {
   regex?: RegExp;
   regexError?: string;
+  addressLine1MaxLength?: number;
   dateComponents?: { day: string; year: string; month: string };
 }
 
@@ -35,6 +41,7 @@ export const EMAIL_FIELDS = ['patient-email', 'guardian-email'];
 export const ZIP_CODE_FIELDS = ['patient-zip'];
 export const SIGNATURE_FIELDS = ['signature'];
 export const FULL_ADDRESS_FIELDS = ['pharmacy-address'];
+export const ADDRESS_LINE_1_FIELDS = ['patient-street-address'];
 
 const makeReferenceValueSchema = (required: boolean): Yup.AnyObjectSchema => {
   if (required) {
@@ -79,6 +86,7 @@ const makeValidatableItem = (
     ...item,
     regex,
     regexError,
+    ...(ADDRESS_LINE_1_FIELDS.includes(item.linkId) ? { addressLine1MaxLength: ADDRESS_LINE_1_MAX_LENGTH } : {}),
   };
 };
 
@@ -154,6 +162,9 @@ const schemaForItem = (item: ValidatableQuestionnaireItem, context: any): Yup.An
         message: item.regexError,
         excludeEmptyString: true,
       });
+    }
+    if (item.addressLine1MaxLength) {
+      stringSchema = stringSchema.max(item.addressLine1MaxLength, ADDRESS_LINE_1_TOO_LONG_MESSAGE);
     }
 
     if (required) {

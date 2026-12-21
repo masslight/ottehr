@@ -5,6 +5,7 @@ import { SLUG_SYSTEM } from 'utils/lib/fhir/constants';
 import { isFollowupEncounter } from 'utils/lib/fhir/encounter';
 import { TELEMED_VIDEO_ROOM_CODE } from 'utils/lib/types/constants';
 import { VisitType } from 'utils/lib/types/data/telemed/appointments/create-appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { getParticipantFromAppointment } from './helpers';
 
 /**
@@ -119,12 +120,22 @@ export const getMainEncounterDetails = async (appointmentID: string, oystehr: Oy
     throw new Error('Encounter status history not found');
   }
 
+  const [locationResult, appointmentResult] = await Promise.allSettled([
+    (async () => {
+      const locationId = encounter.location?.[0]?.location.reference?.replace('Location/', '') || '';
+      return oystehr.fhir.get<Location>({
+        resourceType: 'Location',
+        id: locationId,
+      });
+    })(),
+    oystehr.fhir.get<Appointment>({
+      resourceType: 'Appointment',
+      id: appointmentID,
+    }),
+  ]);
+
   try {
-    const locationId = encounter.location?.[0]?.location.reference?.replace('Location/', '') || '';
-    const fhirLocation: Location = await oystehr.fhir.get({
-      resourceType: 'Location',
-      id: locationId,
-    });
+    const fhirLocation = settledValueOrThrow(locationResult);
     location = {
       name: fhirLocation?.name || 'Unknown',
       slug:
@@ -139,10 +150,7 @@ export const getMainEncounterDetails = async (appointmentID: string, oystehr: Oy
     throw new Error('Error getting location details');
   }
   try {
-    appointment = (await oystehr.fhir.get({
-      resourceType: 'Appointment',
-      id: appointmentID,
-    })) as Appointment;
+    appointment = settledValueOrThrow(appointmentResult);
     if (!appointment) {
       throw new Error('error searching for appointment resource');
     }

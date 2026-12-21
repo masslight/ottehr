@@ -1,5 +1,6 @@
 import Oystehr, { BatchInputRequest } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { Operation } from 'fast-json-patch';
 import { Claim, DocumentReference, FhirResource, ProvenanceAgent } from 'fhir/r4b';
 import {
   makeOptimisticLockIfMatchHeader,
@@ -9,6 +10,7 @@ import {
 import { getPatchBinary } from 'utils/lib/fhir/resourcePatch';
 import { DeleteClaimAttachmentInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
@@ -20,11 +22,13 @@ import {
   RETIRED_ATTACHMENT_STATUS,
 } from '../attachments';
 import { claimEventProvenanceRequest, resolveClaimActor } from '../provenance';
-import { createBillingClient, fetchById } from '../shared';
+import { createBillingClient, fetchById, keepClaimSupportingInfo } from '../shared';
 
-type DeleteClaimAttachmentParams = ValidatedZambdaInput<typeof DeleteClaimAttachmentInputSchema> & {
+type DeleteClaimAttachmentParams = ValidatedZambdaInput<typeof DeleteClaimAttachmentInputSchema>;
+
+interface DeleteClaimAttachmentInput {
   agent: ProvenanceAgent;
-};
+}
 
 let m2mToken: string;
 
@@ -34,24 +38,32 @@ export const index = wrapHandler(
     const params = validateWithSchema(DeleteClaimAttachmentInputSchema, input);
     m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
     const oystehr = createBillingClient(m2mToken, params.secrets);
-    const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-    await performEffect(oystehr, {
-      ...params,
-      agent,
-    });
+    const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+    await performEffect(oystehr, params, validatedInput);
     return { statusCode: 200, body: JSON.stringify({ deleted: true }) };
   }
 );
 
-export async function performEffect(oystehr: Oystehr, params: DeleteClaimAttachmentParams): Promise<void> {
+async function complexValidation(
+  oystehr: Oystehr,
+  params: DeleteClaimAttachmentParams,
+  authorizationHeader: string | undefined
+): Promise<DeleteClaimAttachmentInput> {
+  return { agent: await resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets) };
+}
+
+export async function performEffect(
+  oystehr: Oystehr,
+  params: DeleteClaimAttachmentParams,
+  { agent }: DeleteClaimAttachmentInput
+): Promise<void> {
   const { documentReference, location } = await withVersionConflictRetries(async () => {
-    const claim = await fetchById<Claim>(oystehr, 'Claim', params.claimId);
-    const documentReference = await fetchById<DocumentReference>(
-      oystehr,
-      'DocumentReference',
-      params.documentReferenceId
-    );
+    const [claimResult, documentReferenceResult] = await Promise.allSettled([
+      fetchById<Claim>(oystehr, 'Claim', params.claimId),
+      fetchById<DocumentReference>(oystehr, 'DocumentReference', params.documentReferenceId),
+    ]);
+    const claim = settledValueOrThrow(claimResult);
+    const documentReference = settledValueOrThrow(documentReferenceResult);
     const location = ownedAttachmentLocation(documentReference, claimAttachmentOwner(claim.id, params.secrets));
     // retired by an earlier deletion that failed before removing it, so only the removal is left
     if (documentReference.status !== RETIRED_ATTACHMENT_STATUS) {
@@ -59,7 +71,7 @@ export async function performEffect(oystehr: Oystehr, params: DeleteClaimAttachm
         oystehr,
         claim,
         documentReference,
-        agent: params.agent,
+        agent,
       });
     }
     return {
@@ -96,13 +108,14 @@ async function retireAttachment({
   if (supportingInfoIndex < 0) {
     throw INVALID_INPUT_ERROR(`Missing "Claim.supportingInfo" reference to DocumentReference ${documentReference.id}`);
   }
-  const newSupportingInfo = [
-    ...supportingInfo.slice(0, supportingInfoIndex),
-    ...supportingInfo.slice(supportingInfoIndex + 1),
-  ].map((supportingInfo, index) => ({
-    ...supportingInfo,
-    sequence: index + 1,
-  }));
+  const updated = structuredClone(claim);
+  keepClaimSupportingInfo(updated, (_, index) => index !== supportingInfoIndex);
+  const lineReferenceOperations = (claim.item ?? []).flatMap<Operation>((item, index) => {
+    const value = updated.item?.[index].informationSequence;
+    if (item.informationSequence?.join() === value?.join()) return [];
+    const path = `/item/${index}/informationSequence`;
+    return [value ? { op: 'replace', path, value } : { op: 'remove', path }];
+  });
 
   const provenance = claimEventProvenanceRequest({
     targetReference: `DocumentReference/${documentReference.id}`,
@@ -116,7 +129,10 @@ async function retireAttachment({
     {
       method: 'PATCH',
       url: `/Claim/${claim.id}`,
-      operations: [{ op: 'replace', path: `/supportingInfo`, value: newSupportingInfo }],
+      operations: [
+        { op: 'replace', path: `/supportingInfo`, value: updated.supportingInfo ?? [] },
+        ...lineReferenceOperations,
+      ],
     },
     getPatchBinary({
       resourceType: 'DocumentReference',
