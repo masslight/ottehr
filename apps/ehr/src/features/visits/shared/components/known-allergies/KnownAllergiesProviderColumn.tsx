@@ -9,6 +9,7 @@ import { sortByRecencyAndStatus } from 'src/helpers';
 import { useCommandPaletteSource } from 'src/hooks/useCommandPaletteSource';
 import { useMergedAllergyQuickPicks } from 'src/hooks/useMergedQuickPicks';
 import { usePendingQuickPick } from 'src/hooks/usePendingQuickPick';
+import { formatAllergyWithReactions } from 'utils/lib/fhir/allergy-reactions';
 import { isTelemedAppointment } from 'utils/lib/fhir/moduleIdentification';
 import { AllergyDTO } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { AllergyQuickPickData } from 'utils/lib/types/api/quick-picks.types';
@@ -27,6 +28,7 @@ import {
 import { medicationStatusMapper } from '../plan-tab/ERxContainer';
 import { ProviderSideListSkeleton } from '../ProviderSideListSkeleton';
 import { QuickPickMenuItem, QuickPickSearchMenu, quickPickSearchMenuPaperSx } from '../QuickPickSearchMenu';
+import { ReactionBlank } from './ReactionBlank';
 
 export const KnownAllergiesProviderColumn: FC = () => {
   const { chartData, isLoading: isChartDataLoading } = useChartData();
@@ -104,13 +106,15 @@ const AllergyListItem: FC<{
   const isLoading = isUpdateLoading || isDeleteLoading;
   const isLoadingOrAwaiting = isLoading || !areNotesEqual;
   const isAlreadySaved = !!value.resourceId;
+  const latestValue = useRef(value);
+  latestValue.current = value;
 
   const updateNote = useMemo(
     () =>
       debounce((input: string) => {
         updateChartData(
           {
-            allergies: [{ ...value, note: input.trim() || undefined }],
+            allergies: [{ ...latestValue.current, note: input.trim() || undefined }],
           },
           {
             onSuccess: (data) => {
@@ -147,6 +151,39 @@ const AllergyListItem: FC<{
           enqueueSnackbar('An error has occurred while updating allergy status. Please try again.', {
             variant: 'error',
           });
+        },
+      }
+    );
+  };
+
+  const patchReactions = (reactions: string[] | undefined): void =>
+    chartDataSetState(
+      (prevState) => ({
+        chartData: {
+          ...prevState.chartData!,
+          allergies: prevState.chartData?.allergies?.map((item) =>
+            item.resourceId === value.resourceId ? { ...item, reactions } : item
+          ),
+        },
+      }),
+      { invalidateQueries: false }
+    );
+
+  const updateReactions = (reactions: string[]): void => {
+    const previousReactions = value.reactions;
+    patchReactions(reactions);
+    updateChartData(
+      { allergies: [{ ...latestValue.current, reactions }] },
+      {
+        onSuccess: (data) => {
+          setUpdatedAllergy(chartDataSetState, data.chartData.allergies?.[0]);
+          onAllergyChange();
+        },
+        onError: () => {
+          enqueueSnackbar('An error has occurred while updating allergy reactions. Please try again.', {
+            variant: 'error',
+          });
+          patchReactions(previousReactions);
         },
       }
     );
@@ -199,7 +236,7 @@ const AllergyListItem: FC<{
     >
       {isReadOnly ? (
         <Typography sx={{ color: (theme) => (!value.current ? theme.palette.text.secondary : undefined) }}>
-          {value.name}
+          {formatAllergyWithReactions(value.name ?? '', value.reactions)}
           {` | ${value.current ? 'Current' : 'Inactive'}${value.note ? ' | Note: ' + value.note : ''}`}
         </Typography>
       ) : (
@@ -208,7 +245,15 @@ const AllergyListItem: FC<{
             <Sentence>
               <Box component="strong" sx={{ fontWeight: 600, color: value.current ? undefined : 'text.secondary' }}>
                 {value.name}
-              </Box>
+              </Box>{' '}
+              — reaction:{' '}
+              <ReactionBlank
+                value={value.reactions ?? []}
+                onCommit={updateReactions}
+                disabledReason={isLoadingOrAwaiting || !isAlreadySaved ? 'Saving…' : undefined}
+                dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
+              />
+              .
             </Sentence>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pt: '2px' }}>
@@ -307,6 +352,7 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
   const { onSubmit, isLoading } = useChartDataArrayValue('allergies');
 
   const [picked, setPicked] = useState<PickedAllergen | null>(null);
+  const [reactions, setReactions] = useState<string[]>([]);
   const [missingAllergen, setMissingAllergen] = useState(false);
   const [query, setQuery] = useState('');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
@@ -333,10 +379,20 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
     []
   );
 
-  const handleSelectOption = async (allergen: PickedAllergen, onSaved?: () => void): Promise<void> => {
+  const resetDraft = (): void => {
+    setPicked(null);
+    setReactions([]);
+  };
+
+  const handleSelectOption = async (
+    allergen: PickedAllergen,
+    reactions?: string[],
+    onSaved?: () => void
+  ): Promise<void> => {
     const newValue = {
       name: allergen.name,
       id: allergen.id,
+      reactions: reactions?.length ? reactions : undefined,
       current: true,
       lastUpdated: new Date().toISOString(),
     };
@@ -430,55 +486,66 @@ const AddAllergyField: FC<{ onAllergyChange: () => void }> = ({ onAllergyChange 
         justifyContent: 'space-between',
       }}
     >
-      <Sentence>
-        <Tooltip title={busyReason ?? ''}>
-          <span>
-            <PopoverBlank
-              label="agent/substance"
-              title="Agent/Substance"
-              hideTitle
-              paperSx={quickPickSearchMenuPaperSx()}
-              value={picked?.name}
-              invalid={missingAllergen && !picked}
-              readOnly={false}
-              disabled={Boolean(busyReason)}
-              dataTestId={dataTestIds.allergies.knownAllergiesInput}
-              onClose={() => {
-                debouncedHandleInputChange.clear();
-                setQuery('');
-              }}
-            >
-              {(close) => (
-                <QuickPickSearchMenu
-                  label="Agent/Substance"
-                  itemsHeading="Agents/Substances"
-                  noItemsText="Nothing found"
-                  quickPickLimit={QUICK_PICK_LIMIT}
-                  items={searchItems(close)}
-                  itemsMessage={searchMessage}
-                  onQueryChange={(value) => {
-                    setQuery(value);
-                    debouncedHandleInputChange(value);
-                  }}
-                  quickPicks={allergyQuickPicks.map((quickPick) => ({
-                    key: quickPick.id ?? quickPick.name,
-                    label: quickPick.name,
-                    onSelect: () => pickAllergen({ name: quickPick.name, id: quickPick.allergyId?.toString() }, close),
-                  }))}
-                  quickPicksLoading={allergyQuickPicksLoading}
-                />
-              )}
-            </PopoverBlank>
-          </span>
-        </Tooltip>
-      </Sentence>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
+        <Sentence>
+          <Tooltip title={busyReason ?? ''}>
+            <span>
+              <PopoverBlank
+                label="agent/substance"
+                title="Agent/Substance"
+                hideTitle
+                paperSx={quickPickSearchMenuPaperSx()}
+                value={picked?.name}
+                invalid={missingAllergen && !picked}
+                readOnly={false}
+                disabled={Boolean(busyReason)}
+                dataTestId={dataTestIds.allergies.knownAllergiesInput}
+                onClose={() => {
+                  debouncedHandleInputChange.clear();
+                  setQuery('');
+                }}
+              >
+                {(close) => (
+                  <QuickPickSearchMenu
+                    label="Agent/Substance"
+                    itemsHeading="Agents/Substances"
+                    noItemsText="Nothing found"
+                    quickPickLimit={QUICK_PICK_LIMIT}
+                    items={searchItems(close)}
+                    itemsMessage={searchMessage}
+                    onQueryChange={(value) => {
+                      setQuery(value);
+                      debouncedHandleInputChange(value);
+                    }}
+                    quickPicks={allergyQuickPicks.map((quickPick) => ({
+                      key: quickPick.id ?? quickPick.name,
+                      label: quickPick.name,
+                      onSelect: () =>
+                        pickAllergen({ name: quickPick.name, id: quickPick.allergyId?.toString() }, close),
+                    }))}
+                    quickPicksLoading={allergyQuickPicksLoading}
+                  />
+                )}
+              </PopoverBlank>
+            </span>
+          </Tooltip>{' '}
+          — reaction:{' '}
+          <ReactionBlank
+            value={reactions}
+            onCommit={setReactions}
+            disabledReason={busyReason}
+            dataTestId={dataTestIds.allergies.knownAllergiesReactionBlank}
+          />
+          .
+        </Sentence>
+      </Box>
       <Tooltip title={busyReason ?? ''}>
         <span>
           <RoundedButton
             variant="contained"
             disabled={Boolean(busyReason)}
             data-testid={dataTestIds.allergies.knownAllergiesAddButton}
-            onClick={() => (picked ? void handleSelectOption(picked, () => setPicked(null)) : setMissingAllergen(true))}
+            onClick={() => (picked ? void handleSelectOption(picked, reactions, resetDraft) : setMissingAllergen(true))}
           >
             Add
           </RoundedButton>

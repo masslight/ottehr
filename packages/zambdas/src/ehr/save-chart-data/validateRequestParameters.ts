@@ -67,6 +67,12 @@ const instructionSchema = z
     { message: 'must have a non-blank text or title' }
   );
 
+const allergySchema = z
+  .object({
+    reactions: z.array(z.string().max(200)).max(30).optional(),
+  })
+  .passthrough();
+
 const SaveChartDataBodySchema = z
   .object({
     encounterId: z.string().uuid(),
@@ -76,6 +82,7 @@ const SaveChartDataBodySchema = z
     vitalsObservations: z.array(observationSchema).optional(),
     notes: z.array(noteSchema).optional(),
     instructions: z.array(instructionSchema).optional(),
+    allergies: z.array(allergySchema).optional(),
   })
   .passthrough();
 
