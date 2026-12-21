@@ -145,6 +145,8 @@ export default function AppointmentsFilters(): ReactElement {
     }
 
     const dateRange = getDateRangeFromSearchParams(searchParams);
+    const urlVisitType = searchParams.get('visitType');
+    const visitType = keepOfferedVisitTypes(urlVisitType?.split(',') ?? [], visitTypeToLabel);
 
     // Mirror the URL into the form only when it carries filters; otherwise let the restore effect recover them.
     const values = {
@@ -153,7 +155,7 @@ export default function AppointmentsFilters(): ReactElement {
           .get('location')
           ?.split(',')
           .map((id) => ({ id })) ?? [],
-      visitType: keepOfferedVisitTypes(searchParams.get('visitType')?.split(',') ?? [], visitTypeToLabel),
+      visitType,
       serviceCategory: searchParams.get('serviceCategory')?.split(',') ?? [],
       ...dateRange,
       provider:
@@ -163,7 +165,22 @@ export default function AppointmentsFilters(): ReactElement {
           .map((id) => ({ id })) ?? [],
     };
     methods.reset({ ...defaultFilterValues, ...values });
-  }, [hasTrackingBoardFilterParams, searchParams, methods, visitTypeToLabel]);
+
+    if (urlVisitType !== null && urlVisitType !== visitType.join(',')) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (visitType.length > 0) {
+            next.set('visitType', visitType.join(','));
+          } else {
+            next.delete('visitType');
+          }
+          return next;
+        },
+        { replace: true }
+      );
+    }
+  }, [hasTrackingBoardFilterParams, searchParams, methods, setSearchParams, visitTypeToLabel]);
 
   useEffect(() => {
     const callback = methods.subscribe({

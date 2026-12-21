@@ -152,6 +152,7 @@ describe('AppointmentsFilters persistence', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('select-input-visitType').textContent).toBe(JSON.stringify(['in-person-walk-in']));
+      expect(new URLSearchParams(getSearch()).get('visitType')).toBe('in-person-walk-in');
     });
   });
 
