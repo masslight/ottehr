@@ -29,8 +29,9 @@ vi.mock('react-router-dom', async () => {
 
 vi.mock('../../src/constants/feature-flags', () => ({ FEATURE_FLAGS: { DME_ORDERS_ENABLED: true } }));
 
+let selectedEncounterId: string | undefined;
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ encounter }),
+  useAppointmentData: () => ({ encounter, selectedEncounterId }),
 }));
 
 vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility', () => ({
@@ -73,6 +74,7 @@ describe('useGlobalQuickPicks navigation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useCommandPaletteStore.setState({ sources: {}, pendingQuickPick: null });
+    selectedEncounterId = undefined;
   });
 
   it('keeps the follow-up encounterId when opening a DME pick', () => {
@@ -83,6 +85,17 @@ describe('useGlobalQuickPicks navigation', () => {
       category: 'dme',
       itemId: 'dme-1',
       appointmentId: 'appt-1',
+    });
+  });
+
+  it('records the follow-up a pick is chosen in while the visit data still holds its own encounter', () => {
+    selectedEncounterId = 'followup-1';
+
+    selectItem(renderAt('/in-person/appt-1/progress-note?encounterId=followup-1'), 'global-dme-dme-1');
+
+    expect(useCommandPaletteStore.getState().pendingQuickPick).toMatchObject({
+      appointmentId: 'appt-1',
+      encounterId: 'followup-1',
     });
   });
 

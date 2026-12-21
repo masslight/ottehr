@@ -66,7 +66,11 @@ vi.mock('../../src/features/visits/shared/hooks/useMainEncounterChartData', () =
   useMainEncounterChartData: () => ({ data: undefined }),
 }));
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
-  useAppointmentData: () => ({ mappedData: {}, resources: { encounter: { id: ENCOUNTER_ID } } }),
+  useAppointmentData: () => ({
+    mappedData: {},
+    encounter: { id: ENCOUNTER_ID },
+    resources: { encounter: { id: ENCOUNTER_ID } },
+  }),
 }));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => clients }));
 vi.mock('../../src/hooks/useCommandPaletteSource', () => ({ useCommandPaletteSource: vi.fn() }));
@@ -161,6 +165,7 @@ const queuePendingQuickPick = (): void =>
     category: 'in-house-medications',
     itemId: 'qp-1',
     appointmentId: 'appointment-1',
+    encounterId: ENCOUNTER_ID,
     payload: quickPick,
   });
 const pendingQuickPick = (): unknown => useCommandPaletteStore.getState().pendingQuickPick;

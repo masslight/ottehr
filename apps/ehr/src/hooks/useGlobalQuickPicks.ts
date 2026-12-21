@@ -24,7 +24,7 @@ export function useGlobalQuickPicks(): void {
   const location = useLocation();
   const navigate = useNavigate();
   const { visitId } = useCommandPaletteRouteContext();
-  const { encounter } = useAppointmentData();
+  const { encounter, selectedEncounterId } = useAppointmentData();
   const { visitType, isAppointmentReadOnly } = useGetAppointmentAccessibility();
   const setPendingQuickPick = useCommandPaletteStore((state) => state.setPendingQuickPick);
 
@@ -87,6 +87,7 @@ export function useGlobalQuickPicks(): void {
         category: pendingCategory,
         itemId,
         appointmentId: visitId,
+        encounterId: selectedEncounterId ?? encounter?.id,
         payload,
       });
       navigate(
@@ -96,7 +97,7 @@ export function useGlobalQuickPicks(): void {
         )
       );
     },
-    [inPersonBasePath, location.search, navigate, setPendingQuickPick, visitId]
+    [encounter?.id, inPersonBasePath, location.search, navigate, selectedEncounterId, setPendingQuickPick, visitId]
   );
 
   const isOnAllergiesPage = currentSubPath === 'allergies';

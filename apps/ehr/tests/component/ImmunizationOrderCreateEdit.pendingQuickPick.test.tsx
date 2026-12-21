@@ -8,6 +8,7 @@ const { execute, clients } = vi.hoisted(() => {
   const execute = vi.fn();
   return { execute, clients: { oystehr: {}, oystehrZambda: { zambda: { execute } } } };
 });
+const followUp = vi.hoisted(() => ({ selected: false }));
 const QUICK_PICK = vi.hoisted(() => ({
   id: 'qp-1',
   name: 'Adult booster',
@@ -30,7 +31,7 @@ vi.mock('src/features/visits/shared/stores/appointment/appointment.store', async
     useAppointmentData: () => {
       const { id } = useParams();
       const encounter = {
-        id: `enc-${id}`,
+        id: followUp.selected ? `enc-${id}-follow-up` : `enc-${id}`,
         participant: [
           {
             type: [
@@ -176,6 +177,7 @@ describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command pal
     });
     useCommandPaletteStore.setState({ sources: {}, pendingQuickPick: null });
     useImmunizationOrderStore.setState({ draftsByEncounterId: {} });
+    followUp.selected = false;
   });
 
   it('waits for the catalog and fills the order of the same visit', async () => {
@@ -211,6 +213,31 @@ describe('ImmunizationOrderCreateEdit — a quick pick chosen in the command pal
       expect(vaccine()).not.toHaveTextContent('Tdap');
       expect(dose()).toHaveValue(null);
       expect(useImmunizationOrderStore.getState().hasDraft('enc-appt-B')).toBe(false);
+      expect(pendingPick()).toBeNull();
+    }
+  );
+
+  it.each(['is still loading', 'has failed'])(
+    'is not applied to the order of a follow-up encounter the user switches to while the catalog %s',
+    async (catalogState) => {
+      openApp('/in-person/appt-A/immunization/mar');
+      choosePickInPalette();
+      await settle();
+      if (catalogState === 'has failed') catalogRequests[0].fail();
+      await settle();
+      expect(pendingPick()).not.toBeNull();
+
+      followUp.selected = true;
+      goTo('/in-person/appt-A/immunization/mar');
+      goTo('/in-person/appt-A/immunization/order');
+      await settle();
+      catalogRequests.at(-1)!.load();
+      await settle();
+
+      expect(heading()).toBe('Order Immunization');
+      expect(vaccine()).not.toHaveTextContent('Tdap');
+      expect(dose()).toHaveValue(null);
+      expect(useImmunizationOrderStore.getState().hasDraft('enc-appt-A-follow-up')).toBe(false);
       expect(pendingPick()).toBeNull();
     }
   );

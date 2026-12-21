@@ -40,6 +40,7 @@ export interface PendingQuickPick {
   category: string;
   itemId: string;
   appointmentId: string;
+  encounterId: string | undefined;
   payload: unknown;
 }
 
