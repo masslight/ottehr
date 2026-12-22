@@ -1,8 +1,14 @@
 import { Questionnaire, QuestionnaireResponseItem } from 'fhir/r4b';
 import { assert, describe, expect, it } from 'vitest';
 import { BOOKING_CONFIG } from '../../../ottehr-config/booking';
-import { IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE } from '../../../ottehr-config/intake-paperwork';
-import { VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE } from '../../../ottehr-config/intake-paperwork-virtual';
+import {
+  IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE,
+  INTAKE_PAPERWORK_CONFIG,
+} from '../../../ottehr-config/intake-paperwork';
+import {
+  VIRTUAL_INTAKE_PAPERWORK_CONFIG,
+  VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE,
+} from '../../../ottehr-config/intake-paperwork-virtual';
 import { OCC_MED_EMPLOYER_PAY_OPTION, OCC_MED_SELF_PAY_OPTION } from '../../../ottehr-config/value-sets';
 import { IntakeQuestionnaireItem } from '../../../types/data/paperwork/paperwork.types';
 import { mapQuestionnaireAndValueSetsToItemsList } from '../paperwork';
@@ -47,16 +53,22 @@ interface Scenario {
 interface ModeUnderTest {
   mode: string;
   pages: IntakeQuestionnaireItem[];
+  hiddenPages: string[];
 }
 
-const structureMode = (mode: string, questionnaire: Questionnaire): ModeUnderTest => ({
+const structureMode = (mode: string, questionnaire: Questionnaire, hiddenPages: string[] = []): ModeUnderTest => ({
   mode,
   pages: mapQuestionnaireAndValueSetsToItemsList(questionnaire.item ?? [], []),
+  hiddenPages,
 });
 
 const MODES: ModeUnderTest[] = [
-  structureMode('in-person', IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE()),
-  structureMode('virtual', VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE()),
+  structureMode('in-person', IN_PERSON_INTAKE_PAPERWORK_QUESTIONNAIRE(), INTAKE_PAPERWORK_CONFIG.hiddenFormSections),
+  structureMode(
+    'virtual',
+    VIRTUAL_INTAKE_PAPERWORK_QUESTIONNAIRE(),
+    VIRTUAL_INTAKE_PAPERWORK_CONFIG.hiddenFormSections
+  ),
 ];
 
 const buildScenarioResponse = (pages: IntakeQuestionnaireItem[], scenario: Scenario): QuestionnaireResponseItem[] =>
@@ -109,10 +121,11 @@ const BASELINE_DISABLED_BY_CATEGORY: Record<string, string[]> = {
 };
 
 describe('conditional pages exist in both service modes', () => {
-  for (const { mode, pages } of MODES) {
-    it(`${mode} questionnaire contains every page the matrix pins`, () => {
+  for (const { mode, pages, hiddenPages } of MODES) {
+    it(`${mode} questionnaire contains every page the matrix pins unless the config hides it`, () => {
       const pageLinkIds = new Set(pages.map((p) => p.linkId));
       for (const linkId of Object.values(PAGES)) {
+        if (hiddenPages.includes(linkId)) continue;
         expect(pageLinkIds, `expected ${mode} questionnaire to contain ${linkId}`).toContain(linkId);
       }
     });
@@ -133,29 +146,38 @@ describe('every configured service category has a pinned expectation', () => {
   });
 });
 
-describe.each(MODES.map((m) => [m.mode, m] as const))('enabled-page sets — %s', (_mode, { pages }) => {
+describe.each(MODES.map((m) => [m.mode, m] as const))('enabled-page sets — %s', (_mode, { pages, hiddenPages }) => {
+  const expectedDisabled = (linkIds: string[]): string[] => sorted(linkIds.filter((id) => !hiddenPages.includes(id)));
+
   describe.each(Object.entries(BASELINE_DISABLED_BY_CATEGORY))('category %s', (category, baselineDisabled) => {
     it('pins the disabled-page set for an ordinary reason for visit', () => {
-      expect(disabledPagesFor(pages, { category, reasonForVisit: 'Fever' })).toEqual(sorted(baselineDisabled));
+      expect(disabledPagesFor(pages, { category, reasonForVisit: 'Fever' })).toEqual(
+        expectedDisabled(baselineDisabled)
+      );
     });
 
     it('an Auto accident reason additionally enables the attorney page', () => {
       const expected = baselineDisabled.filter((linkId) => linkId !== PAGES.attorney);
-      expect(disabledPagesFor(pages, { category, reasonForVisit: 'Auto accident' })).toEqual(sorted(expected));
+      expect(disabledPagesFor(pages, { category, reasonForVisit: 'Auto accident' })).toEqual(
+        expectedDisabled(expected)
+      );
     });
   });
 
   describe('occupational medicine payment variants', () => {
-    it('employer pay additionally disables the card-payment page', () => {
-      const expected = [...BASELINE_DISABLED_BY_CATEGORY['occupational-medicine'], PAGES.cardPayment];
-      expect(
-        disabledPagesFor(pages, {
-          category: 'occupational-medicine',
-          reasonForVisit: 'Fever',
-          occMedPayment: OCC_MED_EMPLOYER_PAY_OPTION,
-        })
-      ).toEqual(sorted(expected));
-    });
+    it.skipIf(hiddenPages.includes(OCC_MED_PAYMENT_PAGE))(
+      'employer pay additionally disables the card-payment page',
+      () => {
+        const expected = [...BASELINE_DISABLED_BY_CATEGORY['occupational-medicine'], PAGES.cardPayment];
+        expect(
+          disabledPagesFor(pages, {
+            category: 'occupational-medicine',
+            reasonForVisit: 'Fever',
+            occMedPayment: OCC_MED_EMPLOYER_PAY_OPTION,
+          })
+        ).toEqual(expectedDisabled(expected));
+      }
+    );
 
     it('self pay keeps the card-payment page enabled', () => {
       expect(
@@ -164,7 +186,7 @@ describe.each(MODES.map((m) => [m.mode, m] as const))('enabled-page sets — %s'
           reasonForVisit: 'Fever',
           occMedPayment: OCC_MED_SELF_PAY_OPTION,
         })
-      ).toEqual(sorted(BASELINE_DISABLED_BY_CATEGORY['occupational-medicine']));
+      ).toEqual(expectedDisabled(BASELINE_DISABLED_BY_CATEGORY['occupational-medicine']));
     });
 
     // With no payment answer yet (mid-flow), the card-payment page is enabled: its
@@ -172,7 +194,7 @@ describe.each(MODES.map((m) => [m.mode, m] as const))('enabled-page sets — %s'
     // engine semantics the config leans on can't silently change.
     it('an unanswered payment option leaves the card-payment page enabled', () => {
       expect(disabledPagesFor(pages, { category: 'occupational-medicine', reasonForVisit: 'Fever' })).toEqual(
-        sorted(BASELINE_DISABLED_BY_CATEGORY['occupational-medicine'])
+        expectedDisabled(BASELINE_DISABLED_BY_CATEGORY['occupational-medicine'])
       );
     });
   });
@@ -181,7 +203,7 @@ describe.each(MODES.map((m) => [m.mode, m] as const))('enabled-page sets — %s'
   // like a plain visit: category '=' pages hide, '!=' pages show.
   it('an unanswered service category matches the urgent-care shape', () => {
     expect(disabledPagesFor(pages, { reasonForVisit: 'Fever' })).toEqual(
-      sorted(BASELINE_DISABLED_BY_CATEGORY['urgent-care'])
+      expectedDisabled(BASELINE_DISABLED_BY_CATEGORY['urgent-care'])
     );
   });
 });

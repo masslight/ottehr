@@ -26,6 +26,16 @@ import {
 import { getOrderableItems } from '../../src/ehr/lab/shared/orderable-items';
 import { TemplateEncounterResource } from '../../src/ehr/shared/template-helpers';
 
+vi.mock('utils/lib/ottehr-config/value-sets', async (importOriginal) => {
+  const actual = await importOriginal<{ VALUE_SETS: Record<string, unknown> }>();
+  return {
+    ...actual,
+    VALUE_SETS: {
+      ...actual.VALUE_SETS,
+      externalLabCptCodesToAddPerEncounter: [{ label: 'Specimen handling', value: '99001' }],
+    },
+  };
+});
 vi.mock('../../src/ehr/lab/shared/orderable-items', () => ({
   getOrderableItems: vi.fn(),
 }));
@@ -281,8 +291,6 @@ const makeTemplateListWithPlan = (plan: ServiceRequest): List => ({
   contained: [plan],
 });
 
-// Matches VALUE_SETS.externalLabCptCodesToAddPerEncounter[0].value in
-// packages/utils/lib/ottehr-config/value-sets/index.ts
 const PER_ENCOUNTER_CPT_CODE = '99001';
 
 const makeExistingPerEncounterCptProcedure = (): Procedure => ({

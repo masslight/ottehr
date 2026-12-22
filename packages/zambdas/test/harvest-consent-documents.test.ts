@@ -237,7 +237,8 @@ describe('createDocumentResources', () => {
 });
 
 describe('createConsentResources', () => {
-  const [HIPAA_FORM, CTT_FORM] = getConsentFormsForLocation();
+  const FORMS = getConsentFormsForLocation();
+  const [HIPAA_FORM, CTT_FORM] = FORMS;
   const IL_FORMS = getConsentFormsForLocation('IL');
 
   const SECRETS = { PROJECT_ID: 'proj-123', PROJECT_API: 'https://project.api' } as unknown as Secrets;
@@ -341,15 +342,14 @@ describe('createConsentResources', () => {
   test('creates, uploads, and files one PDF per configured consent form', async () => {
     await run();
 
-    // One PDF per form in the reference config (HIPAA + consent-to-treat)
-    expect(mockCreatePdfBytes).toHaveBeenCalledTimes(2);
+    expect(mockCreatePdfBytes).toHaveBeenCalledTimes(FORMS.length);
     const pdfInfos = mockCreatePdfBytes.mock.calls.map((call) => call[3]);
-    expect(pdfInfos.map((info) => info.formTitle)).toEqual([HIPAA_FORM.formTitle, CTT_FORM.formTitle]);
+    expect(pdfInfos.map((info) => info.formTitle)).toEqual(FORMS.map((form) => form.formTitle));
     expect(pdfInfos[1].copyFromPath).toBe(CTT_FORM.assetPath);
 
     // Upload URLs are keyed by project bucket, patient, timestamp, and form id
     const expectedBase = `https://project.api/z3/proj-123-consent-forms/${PATIENT_ID}/${Date.now()}`;
-    expect(mockUploadPDF).toHaveBeenCalledTimes(2);
+    expect(mockUploadPDF).toHaveBeenCalledTimes(FORMS.length);
     expect(mockUploadPDF).toHaveBeenCalledWith(
       expect.any(Uint8Array),
       `${expectedBase}-${HIPAA_FORM.id}.pdf`,
@@ -367,7 +367,7 @@ describe('createConsentResources', () => {
     }
 
     // Only the consent-to-treat form creates a Consent resource, linked to its docref
-    expect(mockCreateConsentResource).toHaveBeenCalledTimes(1);
+    expect(mockCreateConsentResource).toHaveBeenCalledTimes(FORMS.filter((form) => form.createsConsentResource).length);
     const [consentPatientId, consentDocRefId, consentDate] = mockCreateConsentResource.mock.calls[0];
     expect(consentPatientId).toBe(PATIENT_ID);
     expect(consentDocRefId).toBe(`dr-${CTT_FORM.type.text}-0`);
@@ -395,11 +395,12 @@ describe('createConsentResources', () => {
     });
   });
 
-  test('resolves state-specific consent form assets (the Illinois variant)', async () => {
+  const hasIllinoisVariant = IL_FORMS[1].assetPath !== CTT_FORM.assetPath;
+
+  test.runIf(hasIllinoisVariant)('resolves state-specific consent form assets (the Illinois variant)', async () => {
     await run({ location: makeLocation('IL') });
     const cttPdfInfo = mockCreatePdfBytes.mock.calls[1][3];
     expect(cttPdfInfo.copyFromPath).toBe(IL_FORMS[1].assetPath);
-    expect(cttPdfInfo.copyFromPath).not.toBe(CTT_FORM.assetPath);
   });
 
   test('labels telemed visits with the telemedicine facility name', async () => {

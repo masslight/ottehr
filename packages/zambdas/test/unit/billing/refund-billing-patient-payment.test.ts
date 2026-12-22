@@ -36,6 +36,10 @@ vi.mock('../../../src/shared/stripeIntegration', async (importOriginal) => ({
   applyRefundsToPaymentNotice: vi.fn(),
   getStripeClient: vi.fn().mockReturnValue({}),
 }));
+vi.mock('utils/lib/ottehr-config/feature-flags', async (importOriginal) => {
+  const actual = await importOriginal<{ FEATURE_FLAGS_CONFIG: Record<string, unknown> }>();
+  return { ...actual, FEATURE_FLAGS_CONFIG: { ...actual.FEATURE_FLAGS_CONFIG, customOrganizationsEnabled: false } };
+});
 vi.mock('utils/lib/helpers/candidApi', () => ({ getOrCreateCandidApiClient: vi.fn() }));
 // transitive imports of shared/candid that pull heavy modules
 vi.mock('../../../src/ehr/shared/harvest', () => ({ getAccountAndCoverageResourcesForPatient: vi.fn() }));
