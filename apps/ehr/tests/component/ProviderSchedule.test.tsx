@@ -1445,7 +1445,7 @@ describe('Admin Schedule tab for a provider schedule', () => {
   const nineToNoon = makeProviderScheduleDay([{ start: H(8, 30), end: H(12) }]);
   const off = makeProviderScheduleDay([]);
   const OVERRIDE_DATE = '1/15/2030';
-  const renderTab = (): ReturnType<typeof vi.fn> => {
+  const renderTab = (wednesday = off): ReturnType<typeof vi.fn> => {
     const update = vi.fn().mockResolvedValue(undefined);
     const item = {
       id: 'sched-1',
@@ -1456,7 +1456,7 @@ describe('Admin Schedule tab for a provider schedule', () => {
         schedule: {
           monday: nineToNoon,
           tuesday: nineToNoon,
-          wednesday: off,
+          wednesday,
           thursday: off,
           friday: off,
           saturday: off,
@@ -1528,7 +1528,36 @@ describe('Admin Schedule tab for a provider schedule', () => {
     const save = screen.getByRole('button', { name: 'Save Changes' });
     expect(save).toBeEnabled();
     await userEvent.click(save);
-    expect(await screen.findByText(/Check the times/)).toBeTruthy();
+    expect(await screen.findAllByText(/Check the times/)).not.toHaveLength(0);
+    // Save Changes goes to the weekday with the bad times.
+    expect(screen.getByRole('tab', { name: 'Monday' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(workingHours()).getByLabelText('End')).toHaveValue('08:00 AM');
+    expect(screen.queryByRole('button', { name: 'Confirm Schedule Change' })).toBeNull();
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('Save Changes stays on a weekday with bad times, and goes to the next one once it is fixed', async () => {
+    const update = renderTab(nineToNoon);
+    await userEvent.click(screen.getByRole('tab', { name: 'Wednesday' }));
+    await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    await userEvent.click(screen.getByRole('tab', { name: 'Friday' }));
+
+    // Monday is the first weekday with bad times.
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.getByRole('tab', { name: 'Monday' })).toHaveAttribute('aria-selected', 'true');
+
+    // Fixed Monday: the next Save Changes goes to Wednesday.
+    await typeTime(within(workingHours()).getByLabelText('End'), '12:00 PM');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.getByRole('tab', { name: 'Wednesday' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(workingHours()).getByLabelText('End')).toHaveValue('08:00 AM');
+
+    // On Wednesday, which still has bad times, Save Changes stays put.
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.getByRole('tab', { name: 'Wednesday' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('button', { name: 'Confirm Schedule Change' })).toBeNull();
     expect(api.saveProviderHours).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();

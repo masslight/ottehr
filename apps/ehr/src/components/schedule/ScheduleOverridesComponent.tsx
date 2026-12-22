@@ -120,6 +120,8 @@ interface ScheduleOverridesProps {
   ownerType?: string;
   /** Provider Working Hours have bad times: Save Changes warns instead of saving until they're fixed. */
   badWorkingHours?: boolean;
+  /** Save Changes was stopped by `badWorkingHours`: show the admin a weekday with bad times. */
+  onBadWorkingHours?: () => void;
 }
 
 export function ScheduleOverridesComponent({
@@ -131,6 +133,7 @@ export function ScheduleOverridesComponent({
   setSnackbarOpen,
   ownerType,
   badWorkingHours,
+  onBadWorkingHours,
 }: ScheduleOverridesProps): ReactElement {
   const [isScheduleOverridesDialogOpen, setIsScheduleOverridesDialogOpen] = useState<boolean>(false);
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
@@ -260,6 +263,7 @@ export function ScheduleOverridesComponent({
     if (isProvider) {
       const problem = validateLines();
       if (problem) {
+        if (badWorkingHours) onBadWorkingHours?.();
         setToastWarning(problem);
         return;
       }

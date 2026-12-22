@@ -331,6 +331,17 @@ export default function ScheduleComponent({
     }
   };
 
+  // Save Changes stopped by bad times: stay on the weekday shown if it has them, else go to the first that does.
+  const showBadWeekday = (): void => {
+    const isBad = (day: string): boolean => {
+      const ranges = weekEdits[day as DOW];
+      return !!ranges && hasBadRanges(ranges);
+    };
+    if (isBad(dayOfWeek)) return;
+    const firstBad = WEEKDAYS.find(isBad);
+    if (firstBad) setDayOfWeek(firstBad);
+  };
+
   const handleSnackBarClose = (): void => {
     setSnackbarOpen(false);
   };
@@ -447,6 +458,7 @@ export default function ScheduleComponent({
           setSnackbarOpen={setSnackbarOpen}
           ownerType={item.owner.type}
           badWorkingHours={isProvider && Object.values(weekEdits).some(hasBadRanges)}
+          onBadWorkingHours={showBadWeekday}
         />
       )}
     </>
