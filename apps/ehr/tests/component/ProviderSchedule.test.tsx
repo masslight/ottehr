@@ -1475,6 +1475,15 @@ describe('Admin Schedule tab for a provider schedule', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Confirm Schedule Change' }));
   };
 
+  it('Save Changes with nothing changed saves nothing and says "No changes to save."', async () => {
+    const update = renderTab();
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText('No changes to save.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Confirm Schedule Change' })).toBeNull();
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('one Save Changes saves the edits on two weekdays, then the overrides', async () => {
     const update = renderTab();
     // Only one Save Changes on the tab.
@@ -1500,6 +1509,7 @@ describe('Admin Schedule tab for a provider schedule', () => {
 
   it('saves only the overrides when no working hours changed', async () => {
     const update = renderTab();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove override (empty)' }));
     await saveAll();
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(api.saveProviderHours).not.toHaveBeenCalled();

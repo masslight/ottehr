@@ -122,6 +122,8 @@ interface ScheduleOverridesProps {
   badWorkingHours?: boolean;
   /** Save Changes was stopped by `badWorkingHours`: show the admin a weekday with bad times. */
   onBadWorkingHours?: () => void;
+  /** A provider's Working Hours were changed this session, so Save Changes has something to save. */
+  hoursChanged?: boolean;
 }
 
 export function ScheduleOverridesComponent({
@@ -134,6 +136,7 @@ export function ScheduleOverridesComponent({
   ownerType,
   badWorkingHours,
   onBadWorkingHours,
+  hoursChanged,
 }: ScheduleOverridesProps): ReactElement {
   const [isScheduleOverridesDialogOpen, setIsScheduleOverridesDialogOpen] = useState<boolean>(false);
   const [overridesOpen, setOverridesOpen] = React.useState<{ [index: string]: boolean }>({});
@@ -257,6 +260,19 @@ export function ScheduleOverridesComponent({
     return undefined;
   };
 
+  // A provider's lines become one override per date. Legacy whole-hour overrides stay as they are until edited (A3).
+  const providerOverrides = (from: OverrideLine[]): Record<string, ScheduleOverrideDay> =>
+    Object.fromEntries(
+      from.flatMap((line) => {
+        const o = line.day;
+        const day = o.ranges ? { ...providerDay(rowsOf(o)), ...(o.copiedFrom && { copiedFrom: o.copiedFrom }) } : o;
+        return lineDates(line).map((date) => [date, day]);
+      })
+    );
+  const sameOverrides = (a: Record<string, ScheduleOverrideDay>, b: Record<string, ScheduleOverrideDay>): boolean =>
+    JSON.stringify(Object.entries(a).sort(([x], [y]) => x.localeCompare(y))) ===
+    JSON.stringify(Object.entries(b).sort(([x], [y]) => x.localeCompare(y)));
+
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
 
@@ -265,6 +281,15 @@ export function ScheduleOverridesComponent({
       if (problem) {
         if (badWorkingHours) onBadWorkingHours?.();
         setToastWarning(problem);
+        return;
+      }
+      // Closed Dates left from before still count: saving clears them.
+      if (
+        !hoursChanged &&
+        !model.closures?.length &&
+        sameOverrides(providerOverrides(lines), providerOverrides(linesFromOverrides(model.scheduleOverrides)))
+      ) {
+        setToastWarning('No changes to save.');
         return;
       }
       setIsScheduleOverridesDialogOpen(true);
@@ -658,19 +683,8 @@ export function ScheduleOverridesComponent({
           handleClose={() => setIsScheduleOverridesDialogOpen(false)}
           open={isScheduleOverridesDialogOpen}
           handleConfirm={() => {
-            // A provider's lines become one override per date; its closures are cleared (none are shown).
-            const scheduleOverrides = isProvider
-              ? Object.fromEntries(
-                  lines.flatMap((line) => {
-                    const o = line.day;
-                    // Legacy whole-hour overrides stay as they are until edited (A3).
-                    const day = o.ranges
-                      ? { ...providerDay(rowsOf(o)), ...(o.copiedFrom && { copiedFrom: o.copiedFrom }) }
-                      : o;
-                    return lineDates(line).map((date) => [date, day]);
-                  })
-                )
-              : overrides ?? {};
+            // A provider's closures are cleared (none are shown).
+            const scheduleOverrides = isProvider ? providerOverrides(lines) : overrides ?? {};
             void update({ scheduleOverrides, closures: isProvider ? [] : closures ?? [] });
             setIsScheduleOverridesDialogOpen(false);
           }}

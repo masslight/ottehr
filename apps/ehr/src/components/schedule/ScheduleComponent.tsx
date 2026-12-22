@@ -459,6 +459,7 @@ export default function ScheduleComponent({
           ownerType={item.owner.type}
           badWorkingHours={isProvider && Object.values(weekEdits).some(hasBadRanges)}
           onBadWorkingHours={showBadWeekday}
+          hoursChanged={Object.keys(weekEdits).length > 0}
         />
       )}
     </>
