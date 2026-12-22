@@ -1,3 +1,4 @@
+import { ALLERGY_REACTION_MAX_LENGTH, ALLERGY_REACTIONS_MAX } from 'utils/lib/fhir/allergy-reactions';
 import {
   isValidSupplementalO2FlowRate,
   SUPPLEMENTAL_O2_DELIVERY_TYPE_OTHER_MAX_LENGTH,
@@ -67,6 +68,12 @@ const instructionSchema = z
     { message: 'must have a non-blank text or title' }
   );
 
+const allergySchema = z
+  .object({
+    reactions: z.array(z.string().max(ALLERGY_REACTION_MAX_LENGTH)).max(ALLERGY_REACTIONS_MAX).optional(),
+  })
+  .passthrough();
+
 const SaveChartDataBodySchema = z
   .object({
     encounterId: z.string().uuid(),
@@ -76,6 +83,7 @@ const SaveChartDataBodySchema = z
     vitalsObservations: z.array(observationSchema).optional(),
     notes: z.array(noteSchema).optional(),
     instructions: z.array(instructionSchema).optional(),
+    allergies: z.array(allergySchema).optional(),
   })
   .passthrough();
 

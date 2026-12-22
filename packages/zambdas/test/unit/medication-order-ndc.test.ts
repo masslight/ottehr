@@ -36,6 +36,10 @@ vi.mock('../../src/shared/practitioners', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getMyPractitionerId: vi.fn().mockResolvedValue('prov-1'),
 }));
+vi.mock('../../src/ehr/easy-chart-shared/visit-lock', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  assertVisitAllowsOrders: vi.fn().mockResolvedValue(undefined),
+}));
 
 const medicationWithNdc = (ndc: string): Medication => ({
   resourceType: 'Medication',

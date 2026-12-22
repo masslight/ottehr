@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { captureException } from '@sentry/node-core/light';
 import { Coverage, CoverageEligibilityResponse, Organization } from 'fhir/r4b';
 import { DateTime } from 'luxon';
@@ -34,7 +34,7 @@ export const parseEligibilityCheckResponsePromiseResult = (
     return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
   }
   try {
-    const coverageResponse = eligibilityCheckResponse.value;
+    const coverageResponse = eligibilityCheckResponse.value as FhirResourceReturnValue<CoverageEligibilityResponse>;
     console.log('coverageResponse: ', JSON.stringify(coverageResponse, null, 2));
     return parseCoverageEligibilityResponse(coverageResponse);
   } catch (error: any) {

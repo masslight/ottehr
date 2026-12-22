@@ -1,8 +1,10 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { CoverageEligibilityRequest } from 'fhir/r4b';
+import { CoverageEligibilityRequest, CoverageEligibilityResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { makeCoverageEligibilityRequest, parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
+import { BILLING_RESOURCE_TAG } from 'utils/lib/fhir/constants';
+import { getPatchOperationForNewMetaTag } from 'utils/lib/fhir/resourcePatch';
 import { CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingCoverageOption } from 'utils/lib/types/data/billing/billing.types';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
@@ -52,21 +54,32 @@ export async function performEffect(
   const coverageEligibilityRequest = await oystehr.fhir.create<CoverageEligibilityRequest>(CER);
   const eligibilityCheckResult = await performEligibilityCheckAndReturnStatus(oystehr, coverageEligibilityRequest.id);
 
-  return eligibilityCheckResult;
+  if (eligibilityCheckResult.response) {
+    await oystehr.fhir.patch({
+      resourceType: 'CoverageEligibilityResponse',
+      id: eligibilityCheckResult.response.id,
+      operations: [getPatchOperationForNewMetaTag(eligibilityCheckResult.response, BILLING_RESOURCE_TAG)],
+    });
+  }
+
+  return eligibilityCheckResult.parsed;
 }
 
 async function performEligibilityCheckAndReturnStatus(
   oystehr: Oystehr,
   coverageEligibilityRequestId: string
-): Promise<InsuranceCheckStatusWithDate> {
+): Promise<{ response?: FhirResourceReturnValue<CoverageEligibilityResponse>; parsed: InsuranceCheckStatusWithDate }> {
   console.log('coverageEligibilityRequestId', coverageEligibilityRequestId);
   try {
     const cer = await oystehr.rcm.eligibilityCheck({ eligibilityRequestId: coverageEligibilityRequestId });
-    return parseCoverageEligibilityResponse(cer);
+    return {
+      response: cer as FhirResourceReturnValue<CoverageEligibilityResponse>,
+      parsed: parseCoverageEligibilityResponse(cer as FhirResourceReturnValue<CoverageEligibilityResponse>),
+    };
   } catch (err) {
     const now = new Date().toISOString();
     console.error('eligibility check service failure reason: ', JSON.stringify(err, null, 2));
-    return { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now };
+    return { parsed: { status: InsuranceEligibilityCheckStatus.eligibilityNotChecked, dateISO: now } };
   }
 }
 

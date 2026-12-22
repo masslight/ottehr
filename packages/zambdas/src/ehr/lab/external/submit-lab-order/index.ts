@@ -16,6 +16,7 @@ import { checkOrCreateM2MClientToken } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../../easy-chart-shared/visit-lock';
 import {
   getBundledOrderResources,
   makeOrderFormsAndDocRefs,
@@ -51,6 +52,13 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   const currentUser = settledValueOrThrow(currentUserResult);
   const bundledOrdersByOrderNumber = settledValueOrThrow(bundledOrdersByOrderNumberResult);
   console.log('successfully retrieved resources');
+
+  const encounterIds = new Set(
+    Object.values(bundledOrdersByOrderNumber)
+      .map((resources) => resources.encounter.id)
+      .filter((id): id is string => !!id)
+  );
+  for (const encounterId of encounterIds) await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 
   // submit to oystehr labs when NOT manual order
   const successfulBundledOrders: OrderResourcesByOrderNumber = {};

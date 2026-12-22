@@ -4,12 +4,14 @@ import { PATIENT_BILLING_ACCOUNT_TYPE } from 'utils/lib/fhir/constants';
 import { getFullestAvailableName } from 'utils/lib/fhir/patient';
 import { getAttendingPractitionerId } from 'utils/lib/fhir/practitioners';
 import { CreateNursingOrderInputValidated } from 'utils/lib/types/data/orders/types';
+import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { createClinicalOystehrClient } from '../../shared/helpers';
 import { makeNursingOrderTransactionRequests } from '../../shared/nursing-orders';
 import { getMyPractitionerId } from '../../shared/practitioners';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
+import { assertVisitAllowsOrders } from '../easy-chart-shared/visit-lock';
 import { getPrimaryInsurance } from '../lab/shared/labs';
 import { validateRequestParameters } from './validateRequestParameters';
 
@@ -33,6 +35,8 @@ export const index = wrapHandler('create-nursing-order', async (input: ZambdaInp
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+  await assertVisitAllowsOrders(oystehr, encounterId, 'create-nursing-order');
 
   const encounterResourcesRequest = async (): Promise<(Encounter | Patient | Location | Coverage | Account)[]> =>
     (
@@ -136,7 +140,8 @@ export const index = wrapHandler('create-nursing-order', async (input: ZambdaInp
   const attendingPractitionerId = (() => {
     const practitionerId = getAttendingPractitionerId(encounter);
 
-    if (!practitionerId) throw Error('Attending practitioner not found');
+    if (!practitionerId)
+      throw INVALID_INPUT_ERROR('This visit has no attending provider assigned, so a nursing order cannot be created');
     return practitionerId;
   })();
 
