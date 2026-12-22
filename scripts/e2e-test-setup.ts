@@ -1,14 +1,20 @@
 import { input, password } from '@inquirer/prompts';
 import Oystehr, { BatchInputPostRequest, BatchInputPutRequest } from '@oystehr/sdk';
 import dotenv from 'dotenv';
-import { FhirResource, HealthcareService, Location, Practitioner, Schedule } from 'fhir/r4b';
+import { FhirResource, HealthcareService, Location, Organization, Practitioner, Schedule } from 'fhir/r4b';
 import fs from 'fs';
 import { SCHEDULE_EXTENSION_URL, SLUG_SYSTEM, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { allLicensesForPractitioner } from 'utils/lib/fhir/helpers';
 import { isLocationVirtual } from 'utils/lib/fhir/location';
 import { makeQualificationForPractitioner } from 'utils/lib/fhir/practitioners';
+import {
+  LAB_ACCOUNT_NUMBER_SYSTEM,
+  LAB_ORG_TYPE_CODING,
+  OYSTEHR_LAB_GUID_SYSTEM,
+} from 'utils/lib/types/data/labs/labs.constants';
 import { FULL_DAY_SCHEDULE } from 'utils/lib/utils/scheduleUtils';
+import { isFhirVersionConflictError } from '../packages/zambdas/src/shared/errors';
 import { createClinicalOystehrClient } from '../packages/zambdas/src/shared/helpers';
 
 // Default scheduling resources moved out of Terraform into config/runtime-seed/
@@ -291,6 +297,7 @@ async function getLocationsForTesting(ehrZambdaEnv: Record<string, string>): Pro
         ensureOwnerResourceSchedulesAndSlots(owner, defaultGroupSchedules, oystehr)
       ),
     ]);
+    await ensureLocationLabAccount(locationId, ehrZambdaEnv, oystehr);
   }
   console.groupEnd();
 
@@ -300,6 +307,54 @@ async function getLocationsForTesting(ehrZambdaEnv: Record<string, string>): Pro
     locationSlug,
     virtualLocationState,
   };
+}
+
+async function ensureLocationLabAccount(
+  locationId: string,
+  zambdaEnv: Record<string, string>,
+  oystehr: Oystehr
+): Promise<void> {
+  const location = await oystehr.fhir.get<Location>({ resourceType: 'Location', id: locationId });
+  if (location.identifier?.some((identifier) => identifier.system === LAB_ACCOUNT_NUMBER_SYSTEM)) return;
+
+  const labGuid = zambdaEnv['lab-autolab-lab-id'];
+  const accountNumber = zambdaEnv['lab-autolab-account-number'];
+  if (!labGuid || !accountNumber) {
+    console.warn('AutoLab is not configured in this environment — skipping lab account setup');
+    return;
+  }
+
+  const labOrganizations = (
+    await oystehr.fhir.search<Organization>({
+      resourceType: 'Organization',
+      params: [
+        { name: 'type', value: `${LAB_ORG_TYPE_CODING.system}|${LAB_ORG_TYPE_CODING.code}` },
+        { name: 'identifier', value: `${OYSTEHR_LAB_GUID_SYSTEM}|${labGuid}` },
+      ],
+    })
+  ).unbundle();
+  const labOrganization = labOrganizations[0];
+  if (!labOrganization?.id) {
+    console.warn('AutoLab organization not found — skipping lab account setup');
+    return;
+  }
+
+  const labAccount = {
+    system: LAB_ACCOUNT_NUMBER_SYSTEM,
+    value: accountNumber,
+    assigner: { type: 'Organization', reference: `Organization/${labOrganization.id}` },
+  };
+  try {
+    await oystehr.fhir.update<Location>(
+      { ...location, identifier: [...(location.identifier ?? []), labAccount] },
+      { optimisticLockingVersionId: location.meta?.versionId }
+    );
+  } catch (error) {
+    if (!isFhirVersionConflictError(error)) throw error;
+    console.warn('Location was updated by a parallel setup run — skipping lab account setup');
+    return;
+  }
+  console.log(`Added AutoLab account to location '${location.name}'`);
 }
 
 async function setTestEhrUserCredentials(ehrConfig: EhrConfig): Promise<void> {
