@@ -22,6 +22,7 @@ const COMMUNICATION_REFERENCE_PREFIX = 'Communication/';
 const ENCOUNTER_REFERENCE_PREFIX = 'Encounter/';
 const APPOINTMENT_REFERENCE_PREFIX = 'Appointment/';
 const PATIENT_REFERENCE_PREFIX = 'Patient/';
+const SERVICE_REQUEST_REFERENCE_PREFIX = 'ServiceRequest/';
 
 /**
  * The `category` search value matching every provider-notification type.
@@ -69,7 +70,15 @@ export const resolveNotificationTarget = (
       ?.map((about) => removePrefix(PATIENT_REFERENCE_PREFIX, about.reference ?? ''))
       .find((id): id is string => !!id);
     if (!patientId) return undefined;
-    return appointmentId ? { type: 'referral', patientId, appointmentId } : { type: 'referral', patientId };
+    const referralId = communication.about
+      ?.map((about) => removePrefix(SERVICE_REQUEST_REFERENCE_PREFIX, about.reference ?? ''))
+      .find((id): id is string => !!id);
+    return {
+      type: 'referral',
+      patientId,
+      ...(appointmentId ? { appointmentId } : {}),
+      ...(referralId ? { referralId } : {}),
+    };
   }
   if (appointmentId) return { type: 'visit', appointmentId };
   if (categoryCode !== inboundFaxCategory) return undefined;

@@ -1,18 +1,19 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { RelatedPerson } from 'fhir/r4b';
+import { Coverage, Organization, RelatedPerson } from 'fhir/r4b';
 import { getCoveragePlanType } from 'utils/lib/fhir/billing';
 import { getMemberIdFromCoverage } from 'utils/lib/fhir/helpers';
-import { GetPatientCoveragesInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { BillingInsuranceType, GetPatientCoveragesInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { BillingCoverageOption } from 'utils/lib/types/data/billing/billing.types';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { wrapHandler } from '../../shared/sentry';
 import { ZambdaInput } from '../../shared/types/common';
 import { ValidatedZambdaInput, validateWithSchema } from '../../shared/validation';
 import {
+  coverageGroupNumber,
   createBillingClient,
   fetchPatientCoverages,
-  getGroupNumber,
   resolvedPayerId,
   resolvePayersByRef,
   toAddressParts,
@@ -49,6 +50,13 @@ async function performEffect(
   oystehr: Oystehr,
   params: GetPatientCoveragesParams
 ): Promise<{ coverages: BillingCoverageOption[] }> {
+  return getPatientCoverages(oystehr, params);
+}
+
+export async function getPatientCoverages(
+  oystehr: Oystehr,
+  params: GetPatientCoveragesParams
+): Promise<{ coverages: BillingCoverageOption[] }> {
   // The patient's coverages (those their billing accounts reference), each already resolved to its
   // insurance type and policy holder — the same read the rules engine's "Coverage (from patient)"
   // prefetch performs.
@@ -59,28 +67,48 @@ async function performEffect(
   );
 
   const result = await Promise.all(
-    records.map(async ({ coverage, insuranceType, subscriber }): Promise<BillingCoverageOption> => {
-      const payorRef = coverage.payor?.[0]?.reference;
-      const payorOrg = payorRef ? payersByRef.get(payorRef) : undefined;
-
-      const groupNumber = await getGroupNumber(oystehr, coverage, payersByRef);
-
-      return {
-        id: coverage.id,
-        status: coverage.status,
-        subscriberId: coverage.subscriberId ?? '',
-        payorName: payorOrg?.name ?? '',
-        payorId: resolvedPayerId(payorOrg) ?? '',
-        payorFhirId: payorOrg?.id ?? '',
-        insuranceType,
-        planType: getCoveragePlanType(coverage),
-        relationship: coverage.relationship?.coding?.[0]?.display as BillingCoverageOption['relationship'],
-        memberId: coverage.subscriberId ?? getMemberIdFromCoverage(coverage) ?? '',
-        groupNumber,
-        policyHolder: extractPolicyHolder(subscriber),
-      };
+    records.map(async ({ coverage, insuranceType }): Promise<BillingCoverageOption> => {
+      return coverageToBillingCoverageOption(oystehr, coverage, insuranceType, payersByRef);
     })
   );
 
   return { coverages: result };
+}
+
+export async function coverageToBillingCoverageOption(
+  oystehr: Oystehr,
+  coverage: Coverage,
+  insuranceType?: BillingInsuranceType,
+  payersByRefParam?: Map<string, Organization>
+): Promise<BillingCoverageOption> {
+  const payersByRef =
+    payersByRefParam ??
+    (await resolvePayersByRef(
+      oystehr,
+      [coverage].map((coverage) => coverage.payor?.[0]?.reference)
+    ));
+  const payorRef = coverage.payor?.[0]?.reference;
+  const payorOrg = payorRef ? payersByRef.get(payorRef) : undefined;
+  const groupNumber = coverageGroupNumber(coverage, payorOrg);
+  const subscriber = coverage.subscriber?.reference?.startsWith('RelatedPerson/')
+    ? await oystehr.fhir.get<RelatedPerson>({
+        resourceType: 'RelatedPerson',
+        id: getIdFromReference(coverage.subscriber.reference)!,
+      })
+    : undefined;
+
+  return {
+    id: coverage.id,
+    status: coverage.status,
+    subscriberId: coverage.subscriberId ?? '',
+    payorName: payorOrg?.name ?? '',
+    payorId: resolvedPayerId(payorOrg) ?? '',
+    payorFhirId: payorOrg?.id ?? '',
+    insuranceType,
+    planType: getCoveragePlanType(coverage),
+    relationship: coverage.relationship?.coding?.[0]?.display as BillingCoverageOption['relationship'],
+    memberId: coverage.subscriberId ?? getMemberIdFromCoverage(coverage) ?? '',
+    groupNumber,
+    policyHolder: extractPolicyHolder(subscriber),
+  };
 }

@@ -13,6 +13,7 @@ import { getAvailableSlots, ScheduleExtension } from 'utils/lib/utils/scheduleUt
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ScheduleComponent from '../../src/components/schedule/ScheduleComponent';
 import { ScheduleOverridesComponent } from '../../src/components/schedule/ScheduleOverridesComponent';
+import { dataTestIds } from '../../src/constants/data-test-ids';
 import {
   scheduleReturnUrl,
   useScheduleBooking,
@@ -934,7 +935,39 @@ describe('Booking card', () => {
     const card = screen.getByTestId('schedule-booking-card');
     expect(within(card).getByText('Check before booking')).toBeTruthy();
     expect(within(card).getByText("Blocked on Avery Lin's schedule (12:00 PM – 1:50 PM).")).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue Anyway' })).toBeTruthy();
+  });
+
+  it('is an alert with the amber "Continue Anyway" while warnings show, and a form without them', () => {
+    const { unmount } = wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(12, 10) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const warned = screen.getByTestId('schedule-booking-card');
+    expect(warned.getAttribute('data-dialog-variant')).toBe('alert');
+    const footer = within(warned.querySelector<HTMLElement>('.MuiDialogActions-root')!);
+    expect(footer.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Continue Anyway']);
+    unmount();
+
+    wrap(
+      <BookingCard
+        target={{ day: lin, minute: H(11) }}
+        now={BEFORE}
+        onLengthChange={vi.fn()}
+        onMemberChange={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+    const open = screen.getByTestId('schedule-booking-card');
+    expect(open.getAttribute('data-dialog-variant')).toBe('form');
+    expect(open.getAttribute('data-dialog-size')).toBe('xs');
+    const openFooter = within(open.querySelector<HTMLElement>('.MuiDialogActions-root')!);
+    expect(openFooter.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Continue to Add Visit']);
   });
 
   it('warns that the provider is at an office that isn’t picked, and still lets staff continue', () => {
@@ -954,7 +987,7 @@ describe('Booking card', () => {
       />
     );
     expect(screen.getByText('Marcus Ortega is at Riverside then (1:00 PM – 5:00 PM).')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue Anyway' })).toBeTruthy();
   });
 
   it('has no warnings on open time and passes the provider’s own schedule details', () => {
@@ -1026,7 +1059,7 @@ describe('Visit length on the booking card (L2)', () => {
     expect(screen.getByText('30 min')).toBeTruthy();
     expect(screen.getByText("Overlaps Noah Diaz's visit at 9:40 AM (10 min).")).toBeTruthy();
     expect(screen.getByText("Overlaps Leo Park's visit at 9:40 AM (10 min).")).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Continue Anyway' })).toBeTruthy();
     const url = new URL(scheduleBookingUrl({ day: lin, minute: H(9, 30), length: 30 }), 'http://x');
     expect(url.searchParams.get('scheduleLength')).toBe('30');
     expect(
@@ -2072,7 +2105,7 @@ describe('Booking past times', () => {
     fireEvent.click(column, { clientY: rowTop });
     const card = await screen.findByTestId('schedule-booking-card');
     expect(within(card).getByText('This time is in the past.')).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue Anyway' })).toBeTruthy();
   });
 
   it('Double book on a past visit is enabled and its booking card warns', async () => {
@@ -2081,13 +2114,31 @@ describe('Booking past times', () => {
     const grid = await screen.findByTestId('schedule-day-grid');
     await userEvent.click(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40 AM/ }));
     const visitCard = await screen.findByTestId('schedule-visit-card');
-    const doubleBook = within(visitCard).getByRole('button', { name: 'Double book' });
+    const doubleBook = within(visitCard).getByRole('button', { name: 'Double Book' });
     expect(doubleBook).toBeEnabled();
     expect(screen.queryByText("Past times can't be booked from the Schedule.")).toBeNull();
     await userEvent.click(doubleBook);
     const card = await screen.findByTestId('schedule-booking-card');
     expect(within(card).getByText('This time is in the past.')).toBeTruthy();
-    expect(within(card).getByRole('button', { name: 'Continue anyway' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Continue Anyway' })).toBeTruthy();
+  });
+
+  it("visit card: the patient's name is the title and the first row links to the patient", async () => {
+    afternoonOfFixtureDay();
+    wrap(<ProviderSchedulePage />, dayUrl);
+    const grid = await screen.findByTestId('schedule-day-grid');
+    await userEvent.click(within(grid).getByRole('button', { name: /^Noah Diaz, 9:40 AM/ }));
+    const visitCard = await screen.findByTestId('schedule-visit-card');
+    expect(visitCard.getAttribute('data-dialog-variant')).toBe('form');
+    const title = within(visitCard).getByTestId(dataTestIds.dialog.title);
+    expect(title.textContent).toBe('Noah Diaz');
+    expect(within(title).queryByRole('link')).toBeNull();
+    const terms = Array.from(visitCard.querySelectorAll('dt')).map((dt) => dt.textContent);
+    expect(terms[0]).toBe('Patient');
+    const link = within(visitCard.querySelector<HTMLElement>('dd')!).getByRole('link', { name: 'Noah Diaz' });
+    expect(link.getAttribute('href')).toMatch(/^\/patient\/[^/]+$/);
+    const footer = within(visitCard.querySelector<HTMLElement>('.MuiDialogActions-root')!);
+    expect(footer.getAllByRole('button').map((b) => b.textContent)).toEqual(['Close', 'Double Book', 'Visit Details']);
   });
 
   it('later today has no past warning', () => {

@@ -2,7 +2,7 @@ import { Schedule } from 'fhir/r4b';
 import { SCHEDULE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { makeProviderScheduleDay } from 'utils/lib/utils/scheduleRanges';
 import { describe, expect, it } from 'vitest';
-import { openHoursOnDay } from '../../src/shared/adhoc-datasets/encounters';
+import { openHoursOnDay } from '../../src/shared/adhoc-datasets/encounters/helpers';
 
 const H = (h: number, m = 0): number => h * 60 + m;
 

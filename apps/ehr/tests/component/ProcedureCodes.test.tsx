@@ -195,6 +195,28 @@ describe('ProcedureCodes', () => {
     });
   });
 
+  describe('required fields on add', () => {
+    it('shows the missing fields instead of saving when Add is clicked on an empty form', async () => {
+      const user = userEvent.setup();
+      render(<ProcedureCodes feeSchedule={makeFeeSchedule([])} isFetching={false} />, { wrapper: createWrapper() });
+
+      await user.click(screen.getByText('Add procedure code'));
+      const addButton = screen.getByRole('button', { name: 'Add' });
+      expect(addButton).toBeEnabled();
+      expect(screen.queryByText('Amount is required')).not.toBeInTheDocument();
+
+      await user.click(addButton);
+
+      expect(screen.getByText(/^Code is required/)).toBeInTheDocument();
+      expect(screen.getByText('Amount is required')).toBeInTheDocument();
+      expect(mockAddCode).not.toHaveBeenCalled();
+
+      await user.type(screen.getByLabelText(/amount/i), '200');
+      expect(screen.queryByText('Amount is required')).not.toBeInTheDocument();
+      expect(screen.getByText(/^Code is required/)).toBeInTheDocument();
+    });
+  });
+
   describe('duplicate prevention on add', () => {
     it('shows error snackbar when adding a duplicate code', async () => {
       const user = userEvent.setup();
@@ -372,7 +394,7 @@ describe('ProcedureCodes', () => {
       });
 
       // Upload preview should open with 2 codes (not 3)
-      expect(screen.getByText('Upload Preview')).toBeInTheDocument();
+      expect(screen.getByText('Upload preview')).toBeInTheDocument();
       expect(screen.getByText(/Parsed/)).toBeInTheDocument();
     });
 
@@ -397,7 +419,7 @@ describe('ProcedureCodes', () => {
       uploadCsvFile(csvContent);
 
       await waitFor(() => {
-        expect(screen.getByText('Upload Preview')).toBeInTheDocument();
+        expect(screen.getByText('Upload preview')).toBeInTheDocument();
       });
 
       // Should show delta stats
@@ -474,6 +496,24 @@ describe('ProcedureCodes', () => {
       // The merged codes should contain: 99213 with new amount, 99214 unchanged, 99215 added
       const callArgs = mockBulkAdd.mock.calls[0][0];
       expect(callArgs.codes).toHaveLength(3);
+    });
+  });
+
+  describe('Import Delta with nothing to import', () => {
+    it('closes the preview without a request', async () => {
+      const user = userEvent.setup();
+      render(<ProcedureCodes feeSchedule={makeFeeSchedule([{ code: '99213', amount: 100 }])} isFetching={false} />, {
+        wrapper: createWrapper(),
+      });
+
+      uploadCsvFile(['Procedure Code,Modifier,Amount', '99213,,100.00'].join('\n'));
+
+      const importDelta = await screen.findByRole('button', { name: 'Import Delta' });
+      expect(importDelta).toBeEnabled();
+      await user.click(importDelta);
+
+      await waitFor(() => expect(screen.queryByText('Upload preview')).not.toBeInTheDocument());
+      expect(mockBulkAdd).not.toHaveBeenCalled();
     });
   });
 
@@ -744,7 +784,11 @@ describe('ProcedureCodes', () => {
 
       expect(screen.getByText(/error loading the selected version/i)).toBeInTheDocument();
       expect(screen.queryByText(/no changes found/i)).not.toBeInTheDocument();
-      expect(downloadButton()).toBeDisabled();
+
+      await user.click(downloadButton());
+      expect(downloadNames).toEqual([]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByText(/error loading the selected version/i)).toBeInTheDocument();
     });
 
     it('refuses to compare against a version other than the one selected', async () => {
@@ -760,7 +804,10 @@ describe('ProcedureCodes', () => {
 
       expect(screen.getByText(/error loading the selected version/i)).toBeInTheDocument();
       expect(screen.queryByText('Changed')).not.toBeInTheDocument();
-      expect(downloadButton()).toBeDisabled();
+
+      await user.click(downloadButton());
+      expect(downloadNames).toEqual([]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 
     it('previews the delta between the fetched version and the codes on screen', async () => {
@@ -791,7 +838,24 @@ describe('ProcedureCodes', () => {
       await selectVersion(user, PREVIOUS.timestamp);
 
       expect(screen.getByText(/no changes found between the selected version/i)).toBeInTheDocument();
-      expect(downloadButton()).toBeDisabled();
+
+      await user.click(downloadButton());
+      expect(downloadNames).toEqual([]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByText(/no changes found between the selected version/i)).toBeInTheDocument();
+    });
+
+    it('asks for a version when Download is clicked in delta mode with none selected', async () => {
+      const user = userEvent.setup();
+      renderSchedule();
+      await openDeltaMode(user);
+
+      expect(screen.queryByText('Select a version to compare against')).not.toBeInTheDocument();
+      await user.click(downloadButton());
+
+      expect(screen.getByText('Select a version to compare against')).toBeInTheDocument();
+      expect(downloadNames).toEqual([]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
 
     it('downloads the delta CSV named after the exact version time rather than the list timestamp', async () => {

@@ -104,6 +104,7 @@ export const InHouseLabOrderCreatePage: React.FC<InHouseLabOrderCreatePageProps>
   const draft = encounter.id ? getDraft(encounter.id) : {};
 
   const [selectedTests, setSelectedTests] = useState<DataEntryTestItem[]>(draft.testItems ?? formStateDefaults.tests);
+  const selectedTestNames = useMemo(() => selectedTests.map((test) => test.name), [selectedTests]);
   const [notes, setNotes] = useState<string>(draft.notes ?? formStateDefaults.notes);
 
   const diagnosis = useMemo<DiagnosisDTO[]>(
@@ -382,7 +383,7 @@ export const InHouseLabOrderCreatePage: React.FC<InHouseLabOrderCreatePageProps>
               <Grid item xs={12}>
                 <InHouseLabSelect
                   availableTests={availableTests}
-                  selectedTestNames={selectedTests.map((t) => t.name)}
+                  selectedTestNames={selectedTestNames}
                   onChange={handleTestSelectionChange}
                 />
 

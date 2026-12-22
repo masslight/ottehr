@@ -5,11 +5,6 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   IconButton,
   LinearProgress,
   Paper,
@@ -20,6 +15,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { DocumentReference } from 'fhir/r4b';
 import { FC, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { RoundedButton } from 'src/components/RoundedButton';
 import { dataTestIds } from 'src/constants/data-test-ids';
 import { describeAction } from 'src/features/easy-chart/executor/labels';
@@ -54,7 +50,7 @@ import { TemplateStage } from './TemplateStage';
 import { TranscriptEvidence } from './TranscriptEvidence';
 import { TemplateRecommendation } from './types';
 import { useApplyRecommendations } from './useApplyRecommendations';
-import { isVisitLockedError, useAutochartLock } from './useAutochartLock';
+import { AUTOCHART_LOCKED_NOTICE, isVisitLockedError, useAutochartLock } from './useAutochartLock';
 import { useNarrativeGenerator } from './useNarrativeGenerator';
 import { useScribeAnalyzer } from './useScribeAnalyzer';
 
@@ -137,7 +133,7 @@ const NarrativeStep: FC = () => {
   const generate = useNarrativeGenerator();
   const analyzer = useScribeAnalyzer();
   // A signed visit: nothing here may start a model call or a write.
-  const { locked } = useAutochartLock();
+  const { locked, reason: lockedReason } = useAutochartLock();
 
   // Transcripts come from the aiChat chart section, the same cache entry the layout's recording poll updates.
   const { encounter } = useAppointmentData();
@@ -211,7 +207,7 @@ const NarrativeStep: FC = () => {
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       {locked && (
         <Alert severity="info" data-testid={testIds.lockedNotice}>
-          This visit is signed and locked. AutoChart can’t change the chart, so its actions are turned off.
+          {AUTOCHART_LOCKED_NOTICE[lockedReason ?? 'signed']}
         </Alert>
       )}
       <Typography variant="body2" color="text.secondary">
@@ -232,7 +228,7 @@ const NarrativeStep: FC = () => {
               const source = getDocumentReferenceSource(doc);
               const selected = doc.id === sourceDocumentId;
               return (
-                <LockedHint key={doc.id} locked={locked}>
+                <LockedHint key={doc.id} locked={locked} reason={lockedReason}>
                   <Chip
                     label={`${source === 'audio' ? '🎤' : '💬'} ${getSource(
                       doc,
@@ -266,7 +262,7 @@ const NarrativeStep: FC = () => {
       <NarrativeEditor disabled={isBusy || locked} />
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, flexWrap: 'wrap' }}>
-        <LockedHint locked={locked}>
+        <LockedHint locked={locked} reason={lockedReason}>
           <RoundedButton
             variant="contained"
             onClick={() => (phase === 'ready' ? setReplanOpen(true) : runAnalysis())}
@@ -279,29 +275,17 @@ const NarrativeStep: FC = () => {
           </RoundedButton>
         </LockedHint>
       </Box>
-      <Dialog open={replanOpen} onClose={() => setReplanOpen(false)} data-testid={testIds.replanDialog}>
-        <DialogTitle>Replace the suggestions?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>Anything you’ve ticked or edited but not yet applied will be lost.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            onClick={() => setReplanOpen(false)}
-            sx={{ textTransform: 'none' }}
-            data-testid={testIds.replanCancelButton}
-          >
-            Cancel
-          </Button>
-          <RoundedButton
-            variant="contained"
-            onClick={runAnalysis}
-            sx={roundedButtonSx}
-            data-testid={testIds.replanConfirmButton}
-          >
-            Replace
-          </RoundedButton>
-        </DialogActions>
-      </Dialog>
+      <AppDialog
+        variant="confirm"
+        open={replanOpen}
+        onClose={() => setReplanOpen(false)}
+        title="Replace the suggestions?"
+        data-testid={testIds.replanDialog}
+        dismiss={{ 'data-testid': testIds.replanCancelButton }}
+        primary={{ label: 'Replace', onClick: runAnalysis, 'data-testid': testIds.replanConfirmButton }}
+      >
+        Anything you’ve ticked or edited but not yet applied will be lost.
+      </AppDialog>
       {isAnalyzing && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           <LinearProgress />
@@ -339,7 +323,7 @@ const ResultsStep: FC = () => {
   const { encounter } = useAppointmentData();
   const { chartData } = useEasyChartData(encounter?.id);
   const { applyObservations, applyRecommendation } = useApplyRecommendations();
-  const { locked } = useAutochartLock();
+  const { locked, reason: lockedReason } = useAutochartLock();
 
   // Marks off recommendations the chart already holds, however they got there.
   useSyncChartedRecommendations(recommendations);
@@ -395,6 +379,7 @@ const ResultsStep: FC = () => {
           templates={templates}
           locked={isApplying || locked}
           visitLocked={locked}
+          lockedReason={lockedReason}
           onEdit={(patch) => updateRecommendation(template.id, patch)}
           onApply={async (sectionActions, options) => {
             // Park the choice on the recommendation so the apply — and any retry — uses it.
@@ -450,7 +435,7 @@ const ResultsStep: FC = () => {
             )}
           </Box>
           {pending.length > 0 && (
-            <LockedHint locked={locked}>
+            <LockedHint locked={locked} reason={lockedReason}>
               <RoundedButton
                 variant="contained"
                 onClick={() => void applyObservations()}

@@ -11,6 +11,7 @@ import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getFormatDuration } from 'utils/lib/helpers/helpers';
 import { Secrets } from 'utils/lib/secrets';
 import { CreateResourcesFromAudioRecordingInput } from 'utils/lib/types/api/appointment.types';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
 import { assertDefined, createClinicalOystehrClient } from '../../shared/helpers';
 import { wrapHandler } from '../../shared/sentry';
@@ -33,9 +34,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
 
-  const providerUserProfile = (await userMe(userToken, secrets)).profile;
-
-  const encounter = await oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: visitID });
+  const [providerUserResult, encounterResult] = await Promise.allSettled([
+    userMe(userToken, secrets),
+    oystehr.fhir.get<Encounter>({ resourceType: 'Encounter', id: visitID }),
+  ]);
+  const providerUserProfile = settledValueOrThrow(providerUserResult).profile;
+  const encounter = settledValueOrThrow(encounterResult);
   const patientId = assertDefined(getIdFromReference(encounter.subject?.reference), 'patientId');
 
   const pendingDocumentReference: DocumentReference = {

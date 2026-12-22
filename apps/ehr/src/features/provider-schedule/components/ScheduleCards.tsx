@@ -1,8 +1,8 @@
-import { Alert, Box, Button, Link, MenuItem, TextField, Typography } from '@mui/material';
+import { Alert, Box, Link, MenuItem, TextField, Typography } from '@mui/material';
 import { DateTime } from 'luxon';
 import { ReactElement } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { CustomDialog } from 'src/components/dialogs/CustomDialog';
+import { AppDialog } from 'src/components/dialogs/AppDialog';
 import { InPersonAppointmentStatusChip } from 'src/components/InPersonAppointmentStatusChip';
 import { getInPersonVisitDetailsUrl } from 'src/features/visits/in-person/routing/helpers';
 import {
@@ -17,8 +17,6 @@ import {
   STEP,
 } from '../scheduleModel';
 import { LengthStepper } from './LengthStepper';
-
-const pill = { borderRadius: 100, textTransform: 'none', fontWeight: 500 } as const;
 
 export interface BookingTarget {
   day: ProviderDay;
@@ -110,61 +108,78 @@ export function BookingCard({
   const part = partForTime(booked.day, minute);
   // Until staff set a length the card checks the 10-minute row clicked, as before.
   const warnings = bookingWarnings(booked.day, minute, length ?? STEP, undefined, now);
-  return (
-    <CustomDialog
-      open
-      handleClose={onClose}
-      title={`${day.group?.strategy === 'owns' ? 'Book on' : 'Book with'} ${day.provider.name}`}
-      dataTestId="schedule-booking-card"
-      description={
-        <Box>
-          <Typography variant="body1" sx={{ mb: 1.5 }}>
-            {formatDate(day.date)} at {formatTime(minute)}
-            {part ? ` · ${part.locationName}` : ''}
-          </Typography>
-          {day.group?.strategy === 'owns' && (
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-              Staff set the attending provider on the visit later.
-            </Typography>
-          )}
-          {pool.length > 0 && (
-            <TextField
-              select
-              fullWidth
-              size="small"
-              id="schedule-pool-member"
-              label="Provider"
-              value={member?.day.provider.practitionerId ?? ''}
-              onChange={(e) => onMemberChange(e.target.value)}
-              sx={{ mb: 1.5 }}
-            >
-              {pool.map((m, i) => (
-                <MenuItem key={m.day.provider.practitionerId} value={m.day.provider.practitionerId}>
-                  {m.day.provider.name}
-                  {i === 0 && m.free ? ' (first free)' : ''}
-                </MenuItem>
-              ))}
-            </TextField>
-          )}
-          <Box sx={{ mb: warnings.length ? 2 : 0 }}>
-            <LengthStepper value={length} onChange={onLengthChange} />
+  const title = `${day.group?.strategy === 'owns' ? 'Book on' : 'Book with'} ${day.provider.name}`;
+  const content = (
+    <Box>
+      <Typography variant="body1" sx={{ mb: 1.5 }}>
+        {formatDate(day.date)} at {formatTime(minute)}
+        {part ? ` · ${part.locationName}` : ''}
+      </Typography>
+      {day.group?.strategy === 'owns' && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+          Staff set the attending provider on the visit later.
+        </Typography>
+      )}
+      {pool.length > 0 && (
+        <TextField
+          select
+          fullWidth
+          size="small"
+          id="schedule-pool-member"
+          label="Provider"
+          value={member?.day.provider.practitionerId ?? ''}
+          onChange={(e) => onMemberChange(e.target.value)}
+          sx={{ mb: 1.5 }}
+        >
+          {pool.map((m, i) => (
+            <MenuItem key={m.day.provider.practitionerId} value={m.day.provider.practitionerId}>
+              {m.day.provider.name}
+              {i === 0 && m.free ? ' (first free)' : ''}
+            </MenuItem>
+          ))}
+        </TextField>
+      )}
+      <Box sx={{ mb: warnings.length ? 2 : 0 }}>
+        <LengthStepper value={length} onChange={onLengthChange} />
+      </Box>
+      {warnings.length > 0 && (
+        <Alert severity="warning" icon={false}>
+          <b>Check before booking</b>
+          <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
           </Box>
-          {warnings.length > 0 && (
-            <Alert severity="warning" icon={false}>
-              <b>Check before booking</b>
-              <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
-                {warnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </Box>
-            </Alert>
-          )}
-        </Box>
-      }
-      confirmText={warnings.length ? 'Continue anyway' : 'Continue to Add Visit'}
-      handleConfirm={() => navigate(scheduleBookingUrl(booked, findRoom))}
-      closeButtonText="Cancel"
-    />
+        </Alert>
+      )}
+    </Box>
+  );
+  const proceed = (): void => navigate(scheduleBookingUrl(booked, findRoom));
+  // With warnings the card is an alert, and going ahead is the amber "Continue Anyway".
+  return warnings.length ? (
+    <AppDialog
+      variant="alert"
+      open
+      onClose={onClose}
+      title={title}
+      data-testid="schedule-booking-card"
+      primary={{ label: 'Continue Anyway', onClick: proceed }}
+      dismiss={{ label: 'Cancel' }}
+    >
+      {content}
+    </AppDialog>
+  ) : (
+    <AppDialog
+      variant="form"
+      size="xs"
+      open
+      onClose={onClose}
+      title={title}
+      data-testid="schedule-booking-card"
+      primary={{ label: 'Continue to Add Visit', onClick: proceed }}
+    >
+      {content}
+    </AppDialog>
   );
 }
 
@@ -183,6 +198,12 @@ export function VisitCard({ target, serviceName, onDoubleBook, onClose }: VisitC
   const { patientId, patientName, reasonForVisit, status, appointmentId } = visit.visit;
   const rows: [string, ReactElement | string][] = [
     [
+      'Patient',
+      <Link key="patient" component={RouterLink} to={`/patient/${patientId}`} underline="hover">
+        {patientName}
+      </Link>,
+    ],
+    [
       'When',
       `${formatDate(day.date)}, ${formatTime(visit.start)} – ${formatTime(visit.end)} (${visit.end - visit.start} min)`,
     ],
@@ -193,45 +214,30 @@ export function VisitCard({ target, serviceName, onDoubleBook, onClose }: VisitC
     ['Status', <InPersonAppointmentStatusChip key="status" status={status} />],
   ];
   return (
-    <CustomDialog
+    <AppDialog
+      variant="form"
+      size="xs"
       open
-      handleClose={onClose}
-      dataTestId="schedule-visit-card"
-      title={
-        <Link component={RouterLink} to={`/patient/${patientId}`} color="inherit" underline="hover">
-          {patientName}
-        </Link>
-      }
-      description={
-        <Box>
-          <Typography variant="body1" color="text.secondary" sx={{ mb: 1.5 }}>
-            {[serviceName, reasonForVisit].filter(Boolean).join(' · ')}
-          </Typography>
-          <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '84px 1fr', gap: '4px 12px', m: 0 }}>
-            {rows.map(([label, value]) => [
-              <Typography key={`${label}-t`} component="dt" variant="body2" color="text.secondary">
-                {label}
-              </Typography>,
-              <Typography key={`${label}-d`} component="dd" variant="body2" sx={{ m: 0 }}>
-                {value}
-              </Typography>,
-            ])}
-          </Box>
-        </Box>
-      }
-      actions={
-        <Box sx={{ display: 'flex', gap: 1, width: '100%', justifyContent: 'flex-start' }}>
-          <Button variant="contained" sx={pill} onClick={() => navigate(getInPersonVisitDetailsUrl(appointmentId))}>
-            Visit Details
-          </Button>
-          <Button variant="outlined" sx={pill} onClick={() => onDoubleBook({ day, minute: visit.start })}>
-            Double book
-          </Button>
-          <Button sx={pill} onClick={onClose}>
-            Close
-          </Button>
-        </Box>
-      }
-    />
+      onClose={onClose}
+      title={patientName}
+      data-testid="schedule-visit-card"
+      primary={{ label: 'Visit Details', onClick: () => navigate(getInPersonVisitDetailsUrl(appointmentId)) }}
+      actions={[{ label: 'Double Book', onClick: () => onDoubleBook({ day, minute: visit.start }) }]}
+      dismiss={{ label: 'Close' }}
+    >
+      <Typography variant="body1" color="text.secondary" sx={{ mb: 1.5 }}>
+        {[serviceName, reasonForVisit].filter(Boolean).join(' · ')}
+      </Typography>
+      <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: '84px 1fr', gap: '4px 12px', m: 0 }}>
+        {rows.map(([label, value]) => [
+          <Typography key={`${label}-t`} component="dt" variant="body2" color="text.secondary">
+            {label}
+          </Typography>,
+          <Typography key={`${label}-d`} component="dd" variant="body2" sx={{ m: 0 }}>
+            {value}
+          </Typography>,
+        ])}
+      </Box>
+    </AppDialog>
   );
 }

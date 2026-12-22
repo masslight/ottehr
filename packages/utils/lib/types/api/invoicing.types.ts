@@ -14,6 +14,7 @@ export const PREPARE_BILLING_INVOICE_ZAMBDA_KEY = 'prepare-billing-invoice';
 export const SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY = 'send-billing-invoice-sms';
 export const SEND_BILLING_OUTREACH_NOTIFICATION_ZAMBDA_KEY = 'send-billing-outreach-notification';
 export const GET_BILLING_INVOICE_VISIT_ZAMBDA_KEY = 'get-billing-invoice-visit';
+export const CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY = 'create-generate-statement-task';
 export const EXPORT_TASK_SYSTEM = ottehrCodeSystemUrl('export-task');
 export const EXPORT_INVOICES_CSV_TASK_CODE = 'export-invoices-csv';
 export const EXPORT_INVOICES_CSV_TASK_SYSTEM = EXPORT_TASK_SYSTEM;

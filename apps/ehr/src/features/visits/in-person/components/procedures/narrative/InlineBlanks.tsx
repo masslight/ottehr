@@ -19,7 +19,6 @@ import {
   Theme,
   Typography,
 } from '@mui/material';
-import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
 import {
   DatePicker,
   LocalizationProvider,
@@ -27,7 +26,8 @@ import {
   PickersShortcutsItemContext,
   TimePicker,
   TimePickerProps,
-} from '@mui/x-date-pickers-pro';
+} from '@mui/x-date-pickers';
+import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
 import { DateTime } from 'luxon';
 import {
   FC,
@@ -88,11 +88,19 @@ const ghostSx = (theme: Theme): Record<string, unknown> => ({
   '&:hover': { backgroundColor: theme.palette.action.hover, color: theme.palette.text.primary },
 });
 
-const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string }> = ({ label, value, dataTestId }) => (
+const ReadOnlyBlank: FC<{ label: string; value?: string; dataTestId?: string; multiline?: boolean }> = ({
+  label,
+  value,
+  dataTestId,
+  multiline,
+}) => (
   <Box
     component="span"
     data-testid={dataTestId}
-    sx={(theme) => (value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' })}
+    sx={(theme) => ({
+      ...(value ? { ...filledSx(theme), '&:hover': {} } : { color: 'text.secondary' }),
+      ...(multiline && { whiteSpace: 'pre-wrap' }),
+    })}
   >
     {value || `[${label}]`}
   </Box>
@@ -113,6 +121,8 @@ interface BlankButtonProps {
   /** Marks the blank invalid for assistive tech; `describedBy` points at the error text. */
   invalid?: boolean;
   describedBy?: string;
+  disabled?: boolean;
+  danger?: boolean;
 }
 
 /** The clickable value inside a sentence. Read-only surfaces get the same words as plain text. */
@@ -129,6 +139,8 @@ export const BlankButton: FC<BlankButtonProps> = ({
   popupId,
   invalid,
   describedBy,
+  disabled,
+  danger,
 }) => {
   if (readOnly) return <ReadOnlyBlank label={label} value={value} dataTestId={dataTestId} />;
   // An inline span rather than <button>: a long value then wraps across lines like the surrounding text.
@@ -136,7 +148,8 @@ export const BlankButton: FC<BlankButtonProps> = ({
     <Box
       component="span"
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
       aria-expanded={expanded}
       aria-controls={expanded ? popupId : undefined}
       aria-haspopup={popupId ? 'dialog' : undefined}
@@ -146,9 +159,9 @@ export const BlankButton: FC<BlankButtonProps> = ({
       aria-describedby={describedBy}
       data-testid={dataTestId}
       data-needed={!value && need ? true : undefined}
-      onClick={(event: MouseEvent<HTMLElement>) => onClick(event.currentTarget)}
+      onClick={(event: MouseEvent<HTMLElement>) => !disabled && onClick(event.currentTarget)}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (!disabled && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           onClick(event.currentTarget);
         }
@@ -163,6 +176,13 @@ export const BlankButton: FC<BlankButtonProps> = ({
         boxDecorationBreak: 'clone',
         WebkitBoxDecorationBreak: 'clone',
         ...(value ? filledSx(theme) : ghost ? ghostSx(theme) : emptySx(theme, need ?? false)),
+        ...(value && danger ? { color: theme.palette.error.dark } : {}),
+        ...(!value && invalid
+          ? { color: theme.palette.error.main, border: `1px solid ${theme.palette.error.main}` }
+          : {}),
+        ...(disabled
+          ? { color: theme.palette.text.disabled, borderColor: theme.palette.text.disabled, cursor: 'default' }
+          : {}),
         '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: 2 },
       })}
     >
@@ -240,6 +260,9 @@ export const PopoverBlank: FC<PopoverBlankProps> = ({ title, hideTitle, paperSx,
     },
     [anchor]
   );
+  useEffect(() => {
+    if (anchor && blank.disabled) close(false);
+  }, [anchor, blank.disabled, close]);
   useEffect(() => {
     if (!anchor) return;
     // Document-level, capture phase (as MUI's modal did): one Escape closes the popover wherever focus
@@ -354,6 +377,7 @@ interface SelectBlankProps {
   dataTestId?: string;
   helperText?: string;
   verbatim?: boolean;
+  reportRepick?: boolean;
 }
 
 export const SelectBlank: FC<SelectBlankProps> = ({
@@ -371,6 +395,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
   otherValue,
   onOtherChange,
   verbatim,
+  reportRepick,
 }) => {
   const [filter, setFilter] = useState('');
   const all = withSavedValues(options, value === undefined ? [] : [value]);
@@ -406,7 +431,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
               onChange={(event) => setFilter(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && shown[0]) {
-                  if (shown[0].value !== value) onChange(shown[0].value);
+                  if (reportRepick || shown[0].value !== value) onChange(shown[0].value);
                   if (shown[0].value !== OTHER || !onOtherChange) close();
                 }
               }}
@@ -431,7 +456,7 @@ export const SelectBlank: FC<SelectBlankProps> = ({
                   selected={option.value === value}
                   aria-selected={option.value === value}
                   onClick={() => {
-                    if (option.value !== value) onChange(option.value);
+                    if (reportRepick || option.value !== value) onChange(option.value);
                     if (option.value !== OTHER || !onOtherChange) close();
                   }}
                 >
@@ -592,6 +617,8 @@ interface TextBlankProps {
   max?: number;
   step?: number;
   width?: string;
+  /** Free text that wraps onto more lines and grows as it is typed (text only). */
+  multiline?: boolean;
   dataTestId?: string;
   invalid?: boolean;
   describedBy?: string;
@@ -610,16 +637,19 @@ export const TextBlank: FC<TextBlankProps> = ({
   max,
   step,
   width,
+  multiline,
   dataTestId,
   invalid,
   describedBy,
 }) => {
   const text = value === undefined ? '' : String(value);
-  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} />;
+  const grows = multiline && kind === 'text';
+  if (readOnly) return <ReadOnlyBlank label={label} value={text} dataTestId={dataTestId} multiline={grows} />;
   const placeholder = placeholderProp ?? label;
   return (
     <InputBase
-      type={kind}
+      type={grows ? undefined : kind}
+      multiline={grows}
       value={text}
       placeholder={placeholder}
       onChange={(event) => onChange(event.target.value)}
@@ -646,6 +676,16 @@ export const TextBlank: FC<TextBlankProps> = ({
             ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
             ...(kind === 'number' ? numberInputSx : {}),
           },
+          // The textarea takes the input's look, its first line on the sentence's baseline.
+          ...(grows
+            ? {
+                '& textarea': {
+                  ...(inline['& input'] as Record<string, unknown>),
+                  ...(text ? { ...filledSx(theme), padding: '1px 2px' } : {}),
+                },
+                verticalAlign: 'baseline',
+              }
+            : {}),
           maxWidth: '100%',
           // The box hugs its content: the placeholder at first, then whatever is typed.
           width: width ?? `calc(${(text || placeholder).length + 1}ch + 8px)`,
@@ -799,7 +839,8 @@ const JOIN = '\u2060';
 /** Inputs and pickers are atomic inlines: browsers may still break right after them, joiner or not, so
  * those blanks and their punctuation share a no-break wrapper. Text blanks keep wrapping internally. */
 const isAtomicBlank = (node: ReactNode): boolean =>
-  isValidElement(node) && (node.type === TextBlank || node.type === DateTimeBlank || node.type === ClockTimeBlank);
+  isValidElement<{ multiline?: boolean }>(node) &&
+  ((node.type === TextBlank && !node.props.multiline) || node.type === DateTimeBlank || node.type === ClockTimeBlank);
 
 /** Flattens fragments and keeps punctuation with its blank: a trailing ". " or ")" is joined to the
  * blank before it and an opening "(" to the blank after it, so a line never starts with a full stop or

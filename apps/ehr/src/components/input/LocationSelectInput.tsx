@@ -17,6 +17,7 @@ type Props = {
   dataTestId?: string;
   /** Called with every option's id once the locations load (pass a stable function). */
   onOptionsLoaded?: (ids: string[]) => void;
+  disabled?: boolean;
 };
 
 export const LocationSelectInput: React.FC<Props> = ({
@@ -30,6 +31,7 @@ export const LocationSelectInput: React.FC<Props> = ({
   type,
   dataTestId,
   onOptionsLoaded,
+  disabled,
 }) => {
   const { oystehr } = useApiClients();
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -93,6 +95,7 @@ export const LocationSelectInput: React.FC<Props> = ({
       limitTags={limitTags}
       size={size}
       dataTestId={dataTestId}
+      disabled={disabled}
     />
   );
 };

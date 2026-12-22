@@ -3,9 +3,10 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { DocumentReference } from 'fhir/r4b';
 import { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { ExamLeaf } from 'utils/lib/config-helpers/exam-leaves';
-import { EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
+import { CANCELLED_VISIT_NO_PROVIDER_MESSAGE, EASY_CHART_VISIT_LOCKED_MESSAGE } from 'utils/lib/easy-chart/access';
 import { ChartPlanResponse, NarrativeLine } from 'utils/lib/easy-chart/api';
 import { narrativeExtension, TRANSCRIPT_ATTACHMENT_TITLE } from 'utils/lib/easy-chart/narrative';
 import { RosFindingState } from 'utils/lib/ottehr-config/review-of-systems/in-person.config';
@@ -155,6 +156,8 @@ const mocks = vi.hoisted(() => ({
   apiClient: null as unknown,
   /** The visit is signed and locked, as the EHR's accessibility rule reads it. */
   readOnly: false,
+  /** Why it is read-only: signed and locked, or cancelled/no-show without a provider. */
+  readOnlyReason: 'signed' as 'signed' | 'cancelled',
 }));
 
 // The real accessibility rule, with the read-only flag under the test's control.
@@ -165,6 +168,7 @@ vi.mock('../../src/features/visits/shared/hooks/useGetAppointmentAccessibility',
     useGetAppointmentAccessibility: () => ({
       ...actual.useGetAppointmentAccessibility(),
       isAppointmentReadOnly: mocks.readOnly,
+      isVisitSignedLocked: mocks.readOnly && mocks.readOnlyReason === 'signed',
     }),
   };
 });
@@ -242,21 +246,24 @@ vi.mock('../../src/features/visits/shared/components/templates/TemplatePreviewDi
     onCancel: () => void;
     onApply: (actions: Record<string, string>) => void;
   }) =>
-    open ? (
-      <div data-testid="template-preview-dialog">
-        <span>{`Preview ${templateName} (${templateId ?? 'none'})`}</span>
-        <button data-testid="preview-cancel" onClick={onCancel}>
-          Cancel
-        </button>
-        <button
-          data-testid="preview-apply"
-          disabled={isApplying}
-          onClick={() => onApply({ hpi: 'append', ros: 'skip', mdm: 'overwrite' })}
-        >
-          Apply chosen sections
-        </button>
-      </div>
-    ) : null,
+    open
+      ? createPortal(
+          <div data-testid="template-preview-dialog">
+            <span>{`Preview ${templateName} (${templateId ?? 'none'})`}</span>
+            <button data-testid="preview-cancel" onClick={onCancel}>
+              Cancel
+            </button>
+            <button
+              data-testid="preview-apply"
+              disabled={isApplying}
+              onClick={() => onApply({ hpi: 'append', ros: 'skip', mdm: 'overwrite' })}
+            >
+              Apply chosen sections
+            </button>
+          </div>,
+          document.body
+        )
+      : null,
 }));
 
 vi.mock('../../src/features/visits/shared/components/templates/useListTemplates', () => ({
@@ -347,7 +354,10 @@ import {
 } from '../../src/features/visits/shared/components/scribe-recommendations/scribeRecommendations.store';
 import { ScribeRecommendationsDrawer } from '../../src/features/visits/shared/components/scribe-recommendations/ScribeRecommendationsDrawer';
 import { ScribeRecommendation } from '../../src/features/visits/shared/components/scribe-recommendations/types';
-import { AUTOCHART_LOCKED_TOOLTIP } from '../../src/features/visits/shared/components/scribe-recommendations/useAutochartLock';
+import {
+  AUTOCHART_CANCELLED_TOOLTIP,
+  AUTOCHART_LOCKED_TOOLTIP,
+} from '../../src/features/visits/shared/components/scribe-recommendations/useAutochartLock';
 import { useExamObservationsStore } from '../../src/features/visits/shared/stores/appointment/exam-observations.store';
 import { useRosObservationsStore } from '../../src/features/visits/shared/stores/appointment/ros-observations.store';
 
@@ -367,6 +377,7 @@ const resetStore = (): void => {
   mocks.vitals = undefined;
   mocks.written = {};
   mocks.readOnly = false;
+  mocks.readOnlyReason = 'signed';
   mocks.plan.mockReturnValue(PLAN);
   useRosObservationsStore.setState({}, true);
   useExamObservationsStore.setState({}, true);
@@ -637,6 +648,26 @@ describe('ScribeRecommendationsDrawer', () => {
       expect(screen.getByTestId(testIds.analyzeButton)).toBeDisabled();
       expect(screen.getByTestId(testIds.transcriptPreview)).toBeDisabled();
     });
+
+    it('does not lock the panel for good when the server refuses a save on a cancelled visit without a provider', async () => {
+      const user = userEvent.setup();
+      mocks.apiClient = {
+        easyChartSaveTranscript: vi.fn(async () => {
+          throw { output: { message: CANCELLED_VISIT_NO_PROVIDER_MESSAGE } };
+        }),
+      };
+
+      await openTranscriptBox(user);
+      seedNarrative();
+      await replaceTranscript(user, 'Provider: Hello.');
+      await user.click(screen.getByTestId(testIds.transcriptSaveButton));
+
+      expect(await screen.findByTestId(testIds.transcriptSaveError)).toHaveTextContent(
+        CANCELLED_VISIT_NO_PROVIDER_MESSAGE
+      );
+      expect(screen.queryByTestId(testIds.lockedNotice)).toBeNull();
+      expect(useScribeRecommendationsStore.getState().visitLockedByServer).toBe(false);
+    });
   });
 
   it('shows the Beta notice once Plan note is clicked, and keeps it even when planning fails', async () => {
@@ -679,6 +710,22 @@ describe('ScribeRecommendationsDrawer', () => {
       await user.click(screen.getByTestId(testIds.narrativeReadView));
       expect(screen.queryByTestId(testIds.narrativeInput)).toBeNull();
       expect(mocks.plan).not.toHaveBeenCalled();
+    });
+
+    it('says a cancelled visit without a provider needs one, not that it is signed', async () => {
+      const user = userEvent.setup();
+      mocks.readOnly = true;
+      mocks.readOnlyReason = 'cancelled';
+      render(<ScribeRecommendationsDrawer />, { wrapper: Wrapper });
+      await user.click(screen.getByTestId(testIds.openButton));
+      act(() => seedNarrative());
+
+      expect(screen.getByTestId(testIds.lockedNotice)).toHaveTextContent('cancelled or a no-show');
+      expect(screen.getByTestId(testIds.lockedNotice)).not.toHaveTextContent('signed');
+      const plan = screen.getByTestId(testIds.analyzeButton);
+      expect(plan).toBeDisabled();
+      await user.hover(plan.parentElement!);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(AUTOCHART_CANCELLED_TOOLTIP);
     });
 
     it('keeps suggestions on screen but stops them being charted once the visit is locked', async () => {
@@ -843,6 +890,29 @@ describe('ScribeRecommendationsDrawer', () => {
       `${observations().length} of ${observations().length} selected`
     );
     expect(screen.getByTestId(testIds.applyObservationsButton)).toBeEnabled();
+  });
+
+  const pastTooltipEnterDelay = (): Promise<void> => act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+
+  it('hides the template tooltip while the template preview is open', async () => {
+    const user = userEvent.setup();
+    await openPanelWithRecommendations(user);
+
+    await user.hover(screen.getByTestId(testIds.row(ID.template)));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Opens the template preview');
+
+    await user.click(screen.getByTestId(testIds.templateApplyButton));
+    await user.hover(screen.getByTestId('template-preview-dialog'));
+    await pastTooltipEnterDelay();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.click(screen.getByTestId('preview-cancel'));
+    await pastTooltipEnterDelay();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.unhover(screen.getByTestId(testIds.row(ID.template)));
+    await user.hover(screen.getByTestId(testIds.row(ID.template)));
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Opens the template preview');
   });
 
   it('adds only the checked observations, and never the template', async () => {

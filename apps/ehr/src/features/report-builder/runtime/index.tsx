@@ -1,10 +1,9 @@
-// Iframe runtime bundle entry point. Everything the report needs (React, MUI + DataGridPro, ECharts,
+// Iframe runtime bundle entry point. Everything the report needs (React, MUI, the data table, ECharts,
 // Vega-Lite, the Report components, the JSX transpiler) lives in this bundle — the frame has no
 // network and loads nothing else. Once ready, the SPA posts { type: 'render', code, data, schema };
 // the code is the JSX BODY of the function the runtime-scope catalog describes (the same contract
 // the generation prompt shows the model), exactly as generated. The runtime transpiles it here.
 import { createTheme, CssBaseline, ThemeProvider } from '@mui/material';
-import { LicenseInfo } from '@mui/x-license';
 import React, { useEffect } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import type { AdHocRow, LlmDatasetSchema } from 'utils/lib/types/adhoc/datasets/llm-schema';
@@ -26,7 +25,6 @@ interface RenderMessage {
   code: string;
   data: AdHocRow[];
   schema: LlmDatasetSchema;
-  muiLicenseKey?: string;
 }
 
 const theme = createTheme({
@@ -147,9 +145,6 @@ function start(): void {
     if (!msg || msg.type !== 'render' || typeof msg.code !== 'string') return;
 
     try {
-      // DataGridPro license — passed by the SPA (same key the app uses), set before render.
-      if (typeof msg.muiLicenseKey === 'string' && msg.muiLicenseKey) LicenseInfo.setLicenseKey(msg.muiLicenseKey);
-
       const transpiled = transpileReportJsx(msg.code);
 
       if ('error' in transpiled) {

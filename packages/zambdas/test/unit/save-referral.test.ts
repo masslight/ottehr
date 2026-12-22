@@ -3,6 +3,7 @@ import { DocumentReference, Encounter, List, Organization, Patient, ServiceReque
 import { BUCKET_NAMES, TASK_CATEGORY_IDENTIFIER } from 'utils/lib/fhir/constants';
 import { PATIENT_FOLDERS_CODE } from 'utils/lib/fhir/list';
 import { makeReferralServiceRequest } from 'utils/lib/fhir/referral';
+import { CODE_SYSTEM_ICD_10 } from 'utils/lib/helpers/rcm/constants';
 import { REFERRAL_TASK, SaveReferralInput } from 'utils/lib/types/api/referrals/referrals.types';
 import { ADDRESS_BOOK_TAG_CODE, ADDRESS_BOOK_TAG_SYSTEM } from 'utils/lib/types/data/address-book';
 import { FAX_PACKET_CODE } from 'utils/lib/types/data/paperwork/paperwork.constants';
@@ -170,6 +171,50 @@ describe('save-referral', () => {
     expect(JSON.parse(result.body)).toMatchObject({ code: APIErrorCode.INVALID_INPUT });
     expect(JSON.parse(result.body).message).toContain('recipientFax');
     expect(mockOystehr.fhir.get).not.toHaveBeenCalled();
+    expect(mockOystehr.fhir.transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a diagnosis that is not an ICD-10 code before reading anything', async () => {
+    reads({ encounter: encounterOf(PATIENT_ID) });
+
+    const result = await run({ diagnoses: [{ code: 'knee pain', display: 'Knee pain' }] });
+
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body)).toMatchObject({ code: APIErrorCode.INVALID_INPUT });
+    expect(JSON.parse(result.body).message).toContain('diagnoses');
+    expect(mockOystehr.fhir.get).not.toHaveBeenCalled();
+    expect(mockOystehr.fhir.transaction).not.toHaveBeenCalled();
+  });
+
+  it('writes each diagnosis once as an ICD-10 coding after the reason, with the prior authorization answer', async () => {
+    reads({ encounter: encounterOf(PATIENT_ID) });
+    const fracture = { code: 'S52.501A', display: 'Unspecified fracture of the lower end of right radius' };
+
+    const result = await run({
+      diagnoses: [fracture, { ...fracture, code: ' s52.501a ' }, { code: 'W19.XXXA', display: '' }],
+      priorAuthorizationNeeded: false,
+    });
+
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(JSON.stringify(writtenReferral().reasonCode))).toEqual([
+      { text: 'Distal radius fracture' },
+      { coding: [{ system: CODE_SYSTEM_ICD_10, ...fracture }] },
+      { coding: [{ system: CODE_SYSTEM_ICD_10, code: 'W19.XXXA' }] },
+    ]);
+    expect(JSON.parse(result.body).referral).toMatchObject({
+      reason: 'Distal radius fracture',
+      diagnoses: [fracture, { code: 'W19.XXXA', display: '' }],
+      priorAuthorizationNeeded: false,
+    });
+  });
+
+  it('refuses more than 12 diagnoses at validation', async () => {
+    reads({ encounter: encounterOf(PATIENT_ID) });
+    const diagnoses = Array.from({ length: 13 }, (_, i) => ({ code: `R${String(i).padStart(2, '0')}`, display: 'x' }));
+
+    const result = await run({ diagnoses });
+
+    expect(result.statusCode).toBe(400);
     expect(mockOystehr.fhir.transaction).not.toHaveBeenCalled();
   });
 

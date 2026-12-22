@@ -12,13 +12,16 @@ import {
   Tab,
   Typography,
 } from '@mui/material';
-import { DataGridPro, GridColDef } from '@mui/x-data-grid-pro';
+import { QueryObserverResult } from '@tanstack/react-query';
+import { enqueueSnackbar } from 'notistack';
 import { ReactElement, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { commaFormattedName } from 'utils/lib/fhir/billing';
+import { DataTableColumn } from 'ui-components/lib/components/data-table/types';
+import { checkBillingCoverageOptionMatchesDetails, commaFormattedName } from 'utils/lib/fhir/billing';
 import { getApiError } from 'utils/lib/helpers/oystehrApi';
 import { VALUE_SETS } from 'utils/lib/ottehr-config/value-sets';
 import { otherColors } from 'utils/lib/theme/billing-palette';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import { BillingInsuranceType, UpdateBillingPatientInput } from 'utils/lib/types/data/billing/billing.schemas';
 import {
   BILLING_INSURANCE_TYPE_OPTIONS,
@@ -27,20 +30,24 @@ import {
   PatientDetailResponse,
 } from 'utils/lib/types/data/billing/billing.types';
 import { formatAntCaseString } from 'utils/lib/types/data/billing/claim-status';
+import { mapEligibilityCheckResultToSimpleStatus } from 'utils/lib/types/data/telemed/eligibility.types';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { deleteBillingCoverage, getPatientCoverages, updateBillingCoverage, updateBillingPatient } from '../api/api';
 import { AddCoverageDialog } from '../components/AddCoverageDialog';
 import { AddressFields } from '../components/AddressFields';
-import { dataGridSlots, dataGridSx } from '../components/BillingDataGrid';
+import { BillingDataTable } from '../components/BillingDataTable';
 import { EditableSection, TitleWithSourceLink } from '../components/claim/EditableSection';
 import { CoverageFields } from '../components/CoverageFields';
 import { DemographicFields } from '../components/DemographicFields';
+import { EligibilityChip, EligibilityDetailsDialog } from '../components/EligibilityDetailsDialog';
 import { PatientPaymentsTab } from '../components/PatientPaymentsTab';
 import { Row } from '../components/Row';
 import { CLAIM_STATUS_COLORS, formatPatientResp } from '../constants/claimStatus';
 import { CoverageForm, coverageToUpdateInput, defaultCoverageFormValues } from '../constants/coverage';
 import { defaultPatientFormValues, PatientForm, patientToUpdateInput } from '../constants/patient';
 import { useApiClients } from '../hooks/useAppClients';
+import { CheckEligibilityMutationParams, useCheckEligibility } from '../hooks/useCheckEligibility';
+import { useGetEligibilityChecks } from '../hooks/useGetEligibilityChecks';
 import { usePatient } from '../hooks/usePatient';
 
 const INSURANCE_TYPE_ORDER: BillingInsuranceType[] = BILLING_INSURANCE_TYPE_OPTIONS.map((o) => o.value);
@@ -57,13 +64,12 @@ const PLAN_TYPE_OPTIONS = VALUE_SETS.insuranceTypeOptions;
 const planTypeLabel = (candidCode: string): string =>
   PLAN_TYPE_OPTIONS.find((option) => option.candidCode === candidCode)?.label ?? '';
 
-const claimColumns: GridColDef[] = [
+const claimColumns: DataTableColumn[] = [
   { field: 'serviceDate', headerName: 'Date of Service', width: 130 },
   {
     field: 'status',
     headerName: 'Status',
     width: 130,
-    display: 'flex',
     renderCell: ({ value }) => {
       const color = CLAIM_STATUS_COLORS[value as string] ?? 'default';
       return (
@@ -141,6 +147,19 @@ export default function PatientDetail(): ReactElement {
   const tab: PatientTab = isPatientTab(tabParam) ? tabParam : 'demographics';
   const setTab = (next: PatientTab): void => setSearchParams({ tab: next }, { replace: true });
   const [patient, refetch] = usePatient({ id: id!, onLoading: setLoading, onError: setError });
+
+  // Patient-level eligibility checks
+  const [eligibilityChecks, refetchEligibilityChecks] = useGetEligibilityChecks({
+    patientId: id,
+    onError: (err) =>
+      enqueueSnackbar(
+        getApiError({
+          error: err,
+          defaultError: 'Failed to get eligibility checks',
+        }),
+        { variant: 'error' }
+      ),
+  });
 
   const savePatient = useCallback(
     async (payload: Record<string, unknown>): Promise<string | null> => {
@@ -222,21 +241,21 @@ export default function PatientDetail(): ReactElement {
           </TabPanel>
 
           <TabPanel value="insurance" sx={{ px: 0, pt: 2 }}>
-            <InsuranceTab patientId={patient.id} />
+            <InsuranceTab
+              patientId={patient.id}
+              eligibilityChecks={eligibilityChecks}
+              refetchEligibilityChecks={refetchEligibilityChecks}
+            />
           </TabPanel>
 
           <TabPanel value="claims" sx={{ px: 0, pt: 2 }}>
-            <DataGridPro
+            <BillingDataTable
               rows={patient.claims}
               columns={claimColumns}
               onRowClick={(params) => navigate(`/claims/${params.id}`)}
-              disableRowSelectionOnClick
-              disableColumnMenu
               autoHeight
               pageSizeOptions={[25, 50]}
               initialState={{ pagination: { paginationModel: { pageSize: 25 } } }}
-              slots={dataGridSlots()}
-              sx={{ ...dataGridSx }}
             />
           </TabPanel>
 
@@ -301,7 +320,15 @@ export function PatientDemographicsSection({
   );
 }
 
-function InsuranceTab({ patientId }: { patientId: string }): ReactElement {
+function InsuranceTab({
+  patientId,
+  eligibilityChecks,
+  refetchEligibilityChecks,
+}: {
+  patientId: string;
+  eligibilityChecks: CoverageCheckWithDetails[] | null;
+  refetchEligibilityChecks: () => Promise<QueryObserverResult<CoverageCheckWithDetails[], Error>>;
+}): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [coverages, setCoverages] = useState<BillingCoverageOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -363,9 +390,14 @@ function InsuranceTab({ patientId }: { patientId: string }): ReactElement {
         coverages.map((coverage) => (
           <CoverageCard
             key={coverage.id}
+            patientId={patientId}
             coverage={coverage}
             unavailableTypes={takenTypes.filter((t) => t !== coverage.insuranceType)}
             onChanged={fetchCoverages}
+            eligibilityCheck={eligibilityChecks?.find((check) =>
+              checkBillingCoverageOptionMatchesDetails(coverage, check)
+            )}
+            refetchEligibilityChecks={refetchEligibilityChecks}
           />
         ))
       )}
@@ -382,18 +414,29 @@ function InsuranceTab({ patientId }: { patientId: string }): ReactElement {
 }
 
 export function CoverageCard({
+  patientId,
   coverage,
   unavailableTypes,
   onChanged,
+  eligibilityCheck,
+  refetchEligibilityChecks,
 }: {
+  patientId: string;
   coverage: BillingCoverageOption;
   unavailableTypes: BillingInsuranceType[];
   onChanged: () => Promise<void>;
+  eligibilityCheck?: CoverageCheckWithDetails;
+  refetchEligibilityChecks: () => Promise<QueryObserverResult<CoverageCheckWithDetails[], Error>>;
 }): ReactElement {
   const { oystehrZambda } = useApiClients();
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [showEligibilityDetails, setShowEligibilityDetails] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [_, checkEligibility, checkEligibilityMutation] = useCheckEligibility({
+    patientId,
+    coverageType: coverage.insuranceType,
+  });
 
   const resetForm = useCallback((): void => {
     setConfirming(false);
@@ -429,60 +472,84 @@ export function CoverageCard({
     await onChanged();
   };
 
-  const title = BILLING_INSURANCE_TYPE_TITLES[coverage.insuranceType ?? 'primary'];
+  const titleText = BILLING_INSURANCE_TYPE_TITLES[coverage.insuranceType ?? 'primary'];
   const policyHolderName = commaFormattedName(coverage.policyHolder);
+  const eligibilityCheckStatus = eligibilityCheck
+    ? mapEligibilityCheckResultToSimpleStatus(eligibilityCheck).status
+    : 'UNKNOWN';
 
   return (
-    <EditableSection
-      title={title}
-      onSave={handleSave}
-      onCancel={resetForm}
-      defaultValues={defaultCoverageFormValues(coverage)}
-      editForm={<CoverageFields unavailableTypes={unavailableTypes} />}
-    >
-      <Row label="Payer" value={coverage.payorName} />
-      <Row label="Payer ID" value={coverage.payorId} />
-      <Row label="Member ID" value={coverage.memberId ?? coverage.subscriberId} />
-      <Row label="Group Number" value={coverage.groupNumber} />
-      {coverage.planType ? <Row label="Plan type" value={planTypeLabel(coverage.planType)} /> : <></>}
-      <Row label="Relationship to insured" value={coverage.relationship ?? ''} hideBorder={!policyHolderName} />
-      {policyHolderName && <Row label="Policy holder" value={policyHolderName} hideBorder />}
-      <Box sx={{ mt: 1.5 }}>
-        {deleteError && (
-          <Alert severity="error" sx={{ mb: 1 }}>
-            {deleteError}
-          </Alert>
-        )}
-        {confirming ? (
-          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-            <Typography variant="body2" color="text.secondary">
-              Permanently delete this coverage? This cannot be undone.
+    <>
+      <EditableSection
+        title={
+          <Box sx={{ display: 'flex', flexDirection: 'row', gap: '1em' }}>
+            <Typography variant="h6" color="primary.dark" fontWeight={600} fontSize={16}>
+              {titleText}
             </Typography>
-            <Button size="small" onClick={() => setConfirming(false)} disabled={deleting}>
-              Cancel
-            </Button>
+            <EligibilityChip status={eligibilityCheckStatus} onClick={() => setShowEligibilityDetails(true)} />
+          </Box>
+        }
+        onSave={handleSave}
+        onCancel={resetForm}
+        defaultValues={defaultCoverageFormValues(coverage)}
+        editForm={<CoverageFields unavailableTypes={unavailableTypes} />}
+      >
+        <Row label="Payer" value={coverage.payorName} />
+        <Row label="Payer ID" value={coverage.payorId} />
+        <Row label="Member ID" value={coverage.memberId ?? coverage.subscriberId} />
+        <Row label="Group Number" value={coverage.groupNumber} />
+        {coverage.planType ? <Row label="Plan type" value={planTypeLabel(coverage.planType)} /> : <></>}
+        <Row label="Relationship to insured" value={coverage.relationship ?? ''} hideBorder={!policyHolderName} />
+        {policyHolderName && <Row label="Policy holder" value={policyHolderName} hideBorder />}
+        <Box sx={{ mt: 1.5 }}>
+          {deleteError && (
+            <Alert severity="error" sx={{ mb: 1 }}>
+              {deleteError}
+            </Alert>
+          )}
+          {confirming ? (
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+              <Typography variant="body2" color="text.secondary">
+                Permanently delete this coverage? This cannot be undone.
+              </Typography>
+              <Button size="small" onClick={() => setConfirming(false)} disabled={deleting}>
+                Cancel
+              </Button>
+              <Button
+                size="small"
+                color="error"
+                variant="contained"
+                onClick={() => void handleDelete()}
+                disabled={deleting}
+              >
+                {deleting ? 'Removing...' : 'Confirm remove'}
+              </Button>
+            </Box>
+          ) : (
             <Button
               size="small"
               color="error"
-              variant="contained"
-              onClick={() => void handleDelete()}
-              disabled={deleting}
+              startIcon={<DeleteOutlineIcon fontSize="small" />}
+              onClick={() => setConfirming(true)}
             >
-              {deleting ? 'Removing...' : 'Confirm remove'}
+              Remove coverage
             </Button>
-          </Box>
-        ) : (
-          <Button
-            size="small"
-            color="error"
-            startIcon={<DeleteOutlineIcon fontSize="small" />}
-            onClick={() => setConfirming(true)}
-          >
-            Remove coverage
-          </Button>
-        )}
-      </Box>
-    </EditableSection>
+          )}
+        </Box>
+      </EditableSection>
+      <EligibilityDetailsDialog
+        open={showEligibilityDetails}
+        onClose={() => setShowEligibilityDetails(false)}
+        eligibilityCheck={eligibilityCheck}
+        runEligibilityCheck={async (params: CheckEligibilityMutationParams) => {
+          const elig = await checkEligibility(params);
+          await refetchEligibilityChecks();
+          return elig;
+        }}
+        simpleStatus={eligibilityCheckStatus}
+        eligibilityCheckMutation={checkEligibilityMutation}
+      />
+    </>
   );
 }
 

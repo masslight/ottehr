@@ -31,6 +31,7 @@ import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/
 import {
   EligibilityCheckSimpleStatus,
   FinancialDetails,
+  getErrorDetailsFromCoverageResponse,
   InsuranceDetails,
   mapEligibilityCheckResultToSimpleStatus,
   PatientPaymentBenefit,
@@ -55,6 +56,7 @@ type InsuranceContainerProps = {
   appointmentId?: string;
   /** Visit-page-only: date of the visit (yyyy-MM-dd) the date picker starts on; today when absent. */
   visitDate?: string;
+  timezone?: string;
   initialEligibilityCheck?: CoverageCheckWithDetails;
   removeInProgress?: boolean;
   handleRemoveClick?: () => void;
@@ -114,24 +116,6 @@ function mapSimpleStatusToDetailedStatus(simpleStatus: EligibilityCheckSimpleSta
   }
 }
 
-function getErrorDetailsFromCoverageResponse(
-  eligibilityCheck?: CoverageCheckWithDetails
-): Array<{ code: string; text: string }> | undefined {
-  if (!eligibilityCheck) return undefined;
-
-  // First, try to extract errors from the errors field if available
-  if (eligibilityCheck.errors && eligibilityCheck.errors.length > 0) {
-    return eligibilityCheck.errors.map((error) => {
-      // Extract code and text from FHIR CodeableConcept
-      const code = error.code?.coding?.[0]?.code || error.code?.text || 'UNKNOWN';
-      const text = error.code?.text || 'No error details available';
-      return { code, text };
-    });
-  }
-
-  return undefined;
-}
-
 interface SimpleStatusCheckWithDate {
   status: EligibilityCheckSimpleStatus;
   dateISO: string;
@@ -150,6 +134,7 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
   patientId,
   appointmentId,
   visitDate,
+  timezone,
   removeInProgress,
   initialEligibilityCheck,
   handleRemoveClick,
@@ -329,25 +314,13 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
     const lastRefreshDateString = (() => {
       const dateISO = eligibilityStatus?.dateISO ?? '';
       if (dateISO) {
-        try {
-          const dt = new Date(dateISO);
-          const formattedTime = dt
-            .toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: true,
-            })
-            .toLowerCase();
-          return `Last checked: ${dt.toLocaleDateString()} ${formattedTime}`;
-        } catch {
-          return '';
-        }
+        const dt = DateTime.fromISO(dateISO).setZone(timezone);
+        return dt.isValid ? `Last checked: ${dt.toFormat('M/d/yyyy h:mm:ss a ZZZZ', { locale: 'en-US' })}` : '';
       }
       return '';
     })();
     const dosLabel = eligibilityStatus?.dateISO
-      ? getDateOfServiceLabel(eligibilityStatus.servicedDate, eligibilityStatus.dateISO)
+      ? getDateOfServiceLabel(eligibilityStatus.servicedDate, eligibilityStatus.dateISO, timezone)
       : undefined;
     const lastCheckedTextSx = {
       fontFamily: 'Rubik',
@@ -971,6 +944,7 @@ export const InsuranceContainer: FC<InsuranceContainerProps> = ({
           eligibilityCheck={getCurrentEligibilityData()}
           simpleStatus={eligibilityStatus?.status}
           errorDetails={getErrorDetailsFromCoverageResponse(getCurrentEligibilityData())}
+          timezone={timezone}
         />
       )}
     </>

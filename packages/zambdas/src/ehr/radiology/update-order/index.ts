@@ -4,15 +4,18 @@ import { Extension, Procedure, ServiceRequest, Task } from 'fhir/r4b';
 import { FHIR_EXTENSION } from 'utils/lib/fhir/constants';
 import { getExtension } from 'utils/lib/fhir/helpers';
 import { SERVICE_REQUEST_REQUESTED_TIME_EXTENSION_URL } from 'utils/lib/fhir/radiology';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import { getPatchOperationToUpdateExtension } from 'utils/lib/fhir/resourcePatch';
 import { createOystehrClient } from 'utils/lib/helpers/helpers';
 import { UpdateRadiologyOrderZambdaInput, UpdateRadiologyOrderZambdaOutput } from 'utils/lib/types/api/radiology';
 import { RADIOLOGY_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { makeCptModifierExtension } from '../../../shared/candid';
 import { isRadiologyOrderReviewed, savePerformedBy } from '../../../shared/radiology';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import { buildRadiologyOrderContent, ValidatedCPTCode } from '../create-order';
 import {
   validateCPTCode,
@@ -66,6 +69,9 @@ async function performEffect(
   });
   console.groupEnd();
   console.debug('Service request fetched successfully');
+
+  const encounterId = getIdFromReference(serviceRequest.encounter?.reference);
+  if (encounterId) await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
 
   switch (update.type) {
     case 'content':
@@ -157,13 +163,17 @@ async function updateOrderContent(
 
   // An external order is editable only until results are uploaded (spec: editable/reprintable up to the
   // time results have been entered). Once a result DocumentReference exists, the order is locked.
-  const resultDocRefs = await searchRadiologyResultDocRefs(existing.id!, oystehr);
-  if (resultDocRefs.length > 0) {
+  const [resultDocRefsResult, diagnosesResult, cptResult] = await Promise.allSettled([
+    searchRadiologyResultDocRefs(existing.id!, oystehr),
+    validateICD10Codes(edit.diagnosisCodes, oystehr),
+    validateCPTCode(edit.cptCode, oystehr),
+  ]);
+  if (settledValueOrThrow(resultDocRefsResult).length > 0) {
     throw new Error('Cannot edit a radiology order after results have been uploaded');
   }
 
-  const diagnoses = await validateICD10Codes(edit.diagnosisCodes, oystehr);
-  const cpt = await validateCPTCode(edit.cptCode, oystehr);
+  const diagnoses = settledValueOrThrow(diagnosesResult);
+  const cpt = settledValueOrThrow(cptResult);
 
   const clinicalHistory = edit.clinicalHistory?.trim() ?? '';
 

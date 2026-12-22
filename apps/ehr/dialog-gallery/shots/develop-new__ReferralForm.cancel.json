@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/ReferralForm.cancel",
+  "status": "ok",
+  "title": "Cancel a referral",
+  "source": "apps/ehr/src/features/referrals/ReferralForm.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit → Plan → Referrals card → saved, unsent referral → \"Cancel\"",
+  "notes": "The real referral form for a saved, not-yet-sent referral; the prompt is opened from its own Cancel button. Develop renders it with ConfirmationDialog, this branch with confirmDestructive (ConfirmDialogHost).",
+  "shot": "develop-new__ReferralForm.cancel.png",
+  "full": "develop-new__ReferralForm.cancel.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 172,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Cancel this referral?",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Keep Referral",
+        "Cancel Referral"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Keep Referral",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Cancel Referral",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 284
+      }
+    ]
+  },
+  "unmatched": []
+}

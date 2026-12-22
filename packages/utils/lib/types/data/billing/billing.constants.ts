@@ -3,6 +3,10 @@ import { ClaimResponse, Invoice, Patient, PaymentReconciliation, Task } from 'fh
 // An applied claim tag is `{ system: CLAIM_TAG_SYSTEM, code: <tag name> }`; the tag's definition
 // (description, system flag) is a separate Basic resource (see save-billing-tag).
 export const CLAIM_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/claim-tag';
+// The same tags applied to an ERA: `{ system: ERA_TAG_SYSTEM, code: <tag name> }` on the
+// PaymentReconciliation's meta.tag. ERAs take user-defined tags only; the system-managed ones are
+// about claims.
+export const ERA_TAG_SYSTEM = 'https://fhir.ottehr.com/billing/era-tag';
 
 export const TAG_NAME_FORBIDDEN_CHARACTERS = /[&=:,|\\$#%]|\p{C}|[^\S ]/u;
 export const TAG_NAME_FORBIDDEN_CHARACTERS_ERROR =
@@ -90,6 +94,10 @@ export const PERSON_GENDER_OPTIONS: { value: NonNullable<Patient['gender']>; lab
   { value: 'unknown', label: 'Unknown' },
 ];
 
+// X12 REF02 holds up to 50 characters, but item 23 of the CMS-1500 only prints 29.
+export const PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH = 50;
+export const CMS1500_PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH = 29;
+
 // X12 drug quantity unit codes offered by the service line medication detail dialog.
 export const DRUG_UNIT_CODE_VALUES = ['UN', 'ME', 'ML', 'GR', 'F2'] as const;
 export type DrugUnitCode = (typeof DRUG_UNIT_CODE_VALUES)[number];
@@ -118,10 +126,16 @@ export const normalizeNdcTo11Digits = (ndc: string): string => {
   if (labeler.length + product.length + pkg.length !== 10) return ndc;
   return `${labeler.padStart(5, '0')}-${product.padStart(4, '0')}-${pkg.padStart(2, '0')}`;
 };
+export const NDC_FORMAT_ERROR_MESSAGE = 'NDC must be in XXXXX-XXXX-XX format (e.g. 12345-6789-01)';
+export const isDashed542Ndc = (ndc: string): boolean => /^\d{5}-\d{4}-\d{2}$/.test(ndc);
 // Values that aren't 11 digits (e.g. legacy entries) are shown as stored.
 export const formatNdcForDisplay = (ndc: string): string => {
   const digits = ndcToDigits(ndc);
   return /^\d{11}$/.test(digits) ? `${digits.slice(0, 5)}-${digits.slice(5, 9)}-${digits.slice(9)}` : ndc;
+};
+export const toDashed542Ndc = (ndc: string): string => {
+  const normalized = normalizeNdcTo11Digits(ndc.trim());
+  return NDC_REGEX.test(normalized) ? formatNdcForDisplay(normalized) : ndc;
 };
 
 export const X12_ADJUSTMENT_GROUP_CODE = {
@@ -250,6 +264,8 @@ export const BILLING_INVOICE_LIMITS = {
   voidReasonLength: 300,
   paymentReferenceLength: 300,
   nioInvoiceClaimCount: 100,
+  // Stripe rejects a longer invoice description. Counted after the memo's placeholders are filled in.
+  memoLength: 500,
 } as const;
 
 export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {
@@ -263,3 +279,6 @@ export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {
   '43': 'Disabled Beneficiary Under Age 65 with Large Group Health Plan (LGHP)',
   '47': 'Other Liability Insurance is Primary',
 } as const;
+
+export const DEFAULT_BILLING_PROVIDER_EXTENSION_URL =
+  'https://extensions.fhir.ottehr.com/billing/default-billing-provider';

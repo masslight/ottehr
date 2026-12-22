@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import { getAllFhirSearchPages } from 'utils/lib/fhir/getAllFhirSearchPages';
 import { getMedicationName } from 'utils/lib/fhir/medication-administration';
 import {
+  getCatalogMedicationType,
   getMedicationInventoryConfig,
   INVENTORY_LOT_IDENTIFIER_SYSTEM,
   INVENTORY_LOT_IDENTIFIER_VALUE,
@@ -19,7 +20,10 @@ import {
   ListMedicationInventoryInputSchema,
   ListMedicationInventoryResponse,
 } from 'utils/lib/types/api/config/in-house-medications';
-import { INVENTORY_MEDICATION_TYPE_CODE } from 'utils/lib/types/api/medication-administration.constants';
+import {
+  INVENTORY_MEDICATION_TYPE_CODE,
+  INVENTORY_VACCINE_TYPE_CODE,
+} from 'utils/lib/types/api/medication-administration.constants';
 import { INVENTORY_STAFF_ROLES } from 'utils/lib/types/api/user.types';
 import { checkOrCreateM2MClientToken, getUserToken, requireUserWithRole } from '../../../../shared/auth';
 import { createClinicalOystehrClient } from '../../../../shared/helpers';
@@ -70,23 +74,30 @@ export const performEffect = async (
   }
 
   const today = params.today ?? DateTime.now().toISODate();
-  const [drugs, lots] = await Promise.all([getTrackedDrugs(oystehr), getLots(oystehr, params)]);
+  const [drugs, lots, activeLocations] = await Promise.all([
+    getTrackedDrugs(oystehr),
+    getLots(oystehr, params),
+    params.view === 'location' ? undefined : listActiveLocations(oystehr, { inPersonOnly: true }),
+  ]);
   if (params.view === 'location') {
     return { drugs: buildLocationRows(drugs, lots, params.locationId, today), entries: [] };
   }
-  const { locations } = await listActiveLocations(oystehr, { inPersonOnly: true });
-  return { drugs: buildAllLocationsRows(drugs, lots, locations, today), entries: [] };
+  return { drugs: buildAllLocationsRows(drugs, lots, activeLocations?.locations ?? [], today), entries: [] };
 };
 
 const getTrackedDrugs = async (oystehr: Oystehr): Promise<TrackedDrug[]> => {
   const catalog = await getAllFhirSearchPages<Medication>(
-    { resourceType: 'Medication', params: [{ name: 'identifier', value: INVENTORY_MEDICATION_TYPE_CODE }] },
+    {
+      resourceType: 'Medication',
+      params: [{ name: 'identifier', value: `${INVENTORY_MEDICATION_TYPE_CODE},${INVENTORY_VACCINE_TYPE_CODE}` }],
+    },
     oystehr
   );
   return catalog.flatMap((medication) => {
     const inventory = getMedicationInventoryConfig(medication);
-    return medication.id && inventory
-      ? [{ medicationId: medication.id, name: getMedicationName(medication) ?? '', inventory }]
+    const type = getCatalogMedicationType(medication);
+    return medication.id && inventory && type
+      ? [{ medicationId: medication.id, name: getMedicationName(medication) ?? '', type, inventory }]
       : [];
   });
 };

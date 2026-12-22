@@ -11,10 +11,12 @@ import {
 } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
+  getBillingInvoiceClaims,
   getPaymentNoticeInvoiceId,
   NIO_INVOICE_PAYMENT_ID_SYSTEM,
   PAYMENT_REFERENCE_IDENTIFIER_SYSTEM,
 } from 'utils/lib/fhir/billing-invoice';
+import { chunkThings } from 'utils/lib/fhir/chat';
 import { CLAIM_STATUS_RESPONSE_EVENT_SYSTEM, PAYMENT_METHOD_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { getContainedReconciliation } from 'utils/lib/fhir/payments';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
@@ -26,11 +28,16 @@ import {
   X12AdjustmentGroupCode,
 } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimNioPayment, ClaimPatientPayment, ClaimRemitAdjustment } from 'utils/lib/types/data/billing/billing.types';
+import { mapWithConcurrency } from 'utils/lib/utils/concurrency';
 import { roundNumberToDecimalPlaces } from 'utils/lib/utils/convert';
 import { fetchAllPages } from '../shared/fhir';
-import { PATIENT_PAYMENT_IDENTIFIER_FILTER } from './payments';
+import { PATIENT_PAYMENT_IDENTIFIER_FILTER, paymentNoticeClaimId } from './payments';
 import { ERA_STATUS_CODE_EXTENSION, isEraProcessingProvenance } from './shared';
 
+export const OYSTEHR_INPATIENT_REMARK_CODE_EXTENSION_PREFIX =
+  'https://extensions.fhir.oystehr.com/era-inpatient-remark-code-';
+export const OYSTEHR_OUTPATIENT_REMARK_CODE_EXTENSION_PREFIX =
+  'https://extensions.fhir.oystehr.com/era-outpatient-remark-code-';
 export const OYSTEHR_ADJUDICATION_SYSTEM = 'https://terminology.fhir.oystehr.com/CodeSystem/adjudication';
 export const X12_ADJUSTMENT_GROUP_SYSTEM = 'https://x12.org/codes/claim-adjustment-group-codes';
 export const ADJUDICATION_CODES = {
@@ -61,11 +68,27 @@ export interface ClaimPaymentSummary {
   adjudicated: boolean;
 }
 
-function allAdjudications(claimResponse: ClaimResponse): ClaimResponseItemAdjudication[] {
-  return [
-    ...(claimResponse.item ?? []).flatMap((item) => item.adjudication ?? []),
-    ...(claimResponse.addItem ?? []).flatMap((item) => item.adjudication ?? []),
-  ];
+export function claimResponseRemarkCodes(claimResponse: ClaimResponse): string[] {
+  return (claimResponse.extension ?? [])
+    .filter(
+      (ext) =>
+        ext.url.startsWith(OYSTEHR_INPATIENT_REMARK_CODE_EXTENSION_PREFIX) ||
+        ext.url.startsWith(OYSTEHR_OUTPATIENT_REMARK_CODE_EXTENSION_PREFIX)
+    )
+    .map((ext) => ext.valueString)
+    .filter((val): val is string => !!val);
+}
+
+export function claimResponseItemAdjudications(claimResponse: ClaimResponse): ClaimResponseItemAdjudication[] {
+  return (claimResponse.item ?? []).flatMap((item) => item.adjudication ?? []);
+}
+
+export function claimResponseClaimLevelAdjudications(claimResponse: ClaimResponse): ClaimResponseItemAdjudication[] {
+  return (claimResponse.addItem ?? []).flatMap((item) => item.adjudication ?? []);
+}
+
+export function allAdjudications(claimResponse: ClaimResponse): ClaimResponseItemAdjudication[] {
+  return [...claimResponseItemAdjudications(claimResponse), ...claimResponseClaimLevelAdjudications(claimResponse)];
 }
 
 function adjudicationCode(adj: ClaimResponseItemAdjudication): string | undefined {
@@ -108,7 +131,7 @@ export function extractClaimResponseAmounts(claimResponse: ClaimResponse): Claim
 
 // CAS adjustments as written by both ERA converters: category = group code (system
 // X12_ADJUSTMENT_GROUP_SYSTEM), reason = CARC reason code, amount = the adjusted amount.
-function extractAdjustments(adjudications: ClaimResponseItemAdjudication[]): ClaimRemitAdjustment[] {
+export function extractAdjustments(adjudications: ClaimResponseItemAdjudication[]): ClaimRemitAdjustment[] {
   return adjudications
     .filter((adj) => adj.category?.coding?.[0]?.system === X12_ADJUSTMENT_GROUP_SYSTEM && adjudicationCode(adj) != null)
     .map((adj) => ({
@@ -160,7 +183,7 @@ export function extractLineAmounts(adjudications: ClaimResponseItemAdjudication[
   };
 }
 
-export function sortClaimResponsesByRecency(claimResponses: ClaimResponse[]): ClaimResponse[] {
+export function sortClaimResponsesByOldestFirst(claimResponses: ClaimResponse[]): ClaimResponse[] {
   return [...claimResponses].sort(
     (a, b) =>
       (a.created ?? '').localeCompare(b.created ?? '') ||
@@ -295,7 +318,7 @@ export interface ClaimBalanceStep {
 export function claimBalanceSteps(claimResponses: ClaimResponse[], billed: number): ClaimBalanceStep[] {
   const steps: ClaimBalanceStep[] = [];
   let balances = initialClaimBalances();
-  for (const claimResponse of sortClaimResponsesByRecency(claimResponses)) {
+  for (const claimResponse of sortClaimResponsesByOldestFirst(claimResponses)) {
     const remit = readRemitAmounts(claimResponse, billed);
     balances = applyRemit(balances, remit);
     steps.push({ claimResponseId: claimResponse.id, remit, balances });
@@ -306,7 +329,7 @@ export function claimBalanceSteps(claimResponses: ClaimResponse[], billed: numbe
 // The remit patient responsibility comes from (see applyRemit): the latest one that isn't a denial,
 // undefined while every remit is. Its lines say which procedures the patient owes for.
 export function patientRespRemit(claimResponses: ClaimResponse[]): ClaimResponse | undefined {
-  return sortClaimResponsesByRecency(claimResponses).findLast(
+  return sortClaimResponsesByOldestFirst(claimResponses).findLast(
     (claimResponse) => !isDenial(readRemitAmounts(claimResponse))
   );
 }
@@ -401,9 +424,36 @@ export function sumPatientPayments(notices: PaymentNotice[]): number {
 
 // Notices for other invoices are ignored, so callers can pass a claim's whole list.
 export function getInvoiceBalanceInCents(invoice: Invoice, notices: PaymentNotice[]): number {
-  if (!invoice.id) throw new Error('An invoice balance needs a saved invoice');
-  const invoicePayments = notices.filter((notice) => getPaymentNoticeInvoiceId(notice) === invoice.id);
+  const invoiceId = savedInvoiceId(invoice);
+  const invoicePayments = notices.filter((notice) => getPaymentNoticeInvoiceId(notice) === invoiceId);
   return Math.round(((invoice.totalGross?.value ?? 0) - sumPatientPayments(invoicePayments)) * 100);
+}
+
+const savedInvoiceId = (invoice: Invoice): string => {
+  if (!invoice.id) throw new Error('An invoice balance needs a saved invoice');
+  return invoice.id;
+};
+
+export function getInvoiceClaimBalanceInCents({
+  invoice,
+  claimId,
+  notices,
+}: {
+  invoice: Invoice;
+  claimId: string;
+  notices: PaymentNotice[];
+}): number {
+  const invoiceId = savedInvoiceId(invoice);
+  const lineCents = getBillingInvoiceClaims(invoice).find((line) => line.claimId === claimId)?.amountCents ?? 0;
+  const claimPayments = notices.filter(
+    (notice) => getPaymentNoticeInvoiceId(notice) === invoiceId && paymentNoticeClaimId(notice) === claimId
+  );
+  return Math.max(lineCents - Math.round(sumPatientPayments(claimPayments) * 100), 0);
+}
+
+export function invoiceHasPayment(invoice: Invoice, notices: PaymentNotice[]): boolean {
+  const totalInCents = getBillingInvoiceClaims(invoice).reduce((sum, line) => sum + line.amountCents, 0);
+  return getInvoiceBalanceInCents(invoice, notices) !== totalInCents;
 }
 
 export function toClaimPatientPayment(notice: PaymentNotice): ClaimPatientPayment {
@@ -416,6 +466,7 @@ export function toClaimPatientPayment(notice: PaymentNotice): ClaimPatientPaymen
     description: reconciliation?.disposition ?? '',
     checkNumber: reconciliation?.paymentIdentifier?.value,
     status: notice.status,
+    outcome: reconciliation?.outcome,
   };
 }
 
@@ -466,6 +517,7 @@ export function countEraClaims(claimResponses: ClaimResponse[]): EraClaimCounts 
 }
 
 const BATCH = 100;
+const BATCH_CONCURRENCY = 5;
 const PAGE_SIZE = 200;
 const PATIENT_PAYMENT_ENCOUNTER_BATCH = 50;
 
@@ -488,8 +540,8 @@ export async function fetchResourcesGrouped<T extends FhirResource>({
 }): Promise<Map<string, T[]>> {
   const grouped = new Map<string, T[]>();
   const uniqueIds = [...new Set(ids)];
-  for (let i = 0; i < uniqueIds.length; i += batchSize) {
-    const batch = uniqueIds.slice(i, i + batchSize);
+  const batchResults = await mapWithConcurrency(chunkThings(uniqueIds, batchSize), BATCH_CONCURRENCY, async (batch) => {
+    const resources: T[] = [];
     await fetchAllPages(async (offset, count) => {
       const bundle = await oystehr.fhir.search<T>({
         resourceType,
@@ -505,18 +557,37 @@ export async function fetchResourcesGrouped<T extends FhirResource>({
           },
         ],
       });
-      for (const resource of bundle.unbundle()) {
-        if (keep && !keep(resource)) continue;
-        const key = groupKeyOf(resource);
-        if (!key) continue;
-        const list = grouped.get(key) ?? [];
-        list.push(resource);
-        grouped.set(key, list);
-      }
+      resources.push(...bundle.unbundle());
       return bundle;
     }, PAGE_SIZE);
+    return resources;
+  });
+  for (const resource of batchResults.flat()) {
+    if (keep && !keep(resource)) continue;
+    const key = groupKeyOf(resource);
+    if (!key) continue;
+    const list = grouped.get(key) ?? [];
+    list.push(resource);
+    grouped.set(key, list);
   }
   return grouped;
+}
+
+const OYSTEHR_CLAIM_RESPONSE_TYPE_TAG_SYSTEM = 'https://tags.fhir.oystehr.com/rcm-claim-response-type';
+
+function claimResponseHasTypeTag(claimResponse: ClaimResponse): boolean {
+  return claimResponse.meta?.tag?.some((tag) => tag.system === OYSTEHR_CLAIM_RESPONSE_TYPE_TAG_SYSTEM) ?? false;
+}
+
+function isClaimResponseOfType(
+  claimResponse: ClaimResponse,
+  type: 'submission-response' | 'status-update' | 'era'
+): boolean {
+  return (
+    claimResponse.meta?.tag?.some(
+      (tag) => tag.system === OYSTEHR_CLAIM_RESPONSE_TYPE_TAG_SYSTEM && tag.code === type
+    ) ?? false
+  );
 }
 
 // The CLP02 claim status Oystehr stamps on each ERA remit, which matching leaves in place
@@ -540,19 +611,27 @@ export async function fetchClaimResponsesByClaimIds(
         name: 'request',
         value: batch.map((id) => `Claim/${id}`).join(','),
       },
-      // Filter out error CRs, which come from claim submission
-      {
-        name: 'outcome:not',
-        value: 'error',
-      },
       {
         name: 'status:not',
         value: ERA_VOID_STATUS,
       },
     ],
     groupKeyOf: (claimResponse) => claimResponse.request?.reference?.replace('Claim/', ''),
-    // Queued CRs come from claim submission too, but an ERA can also be queued
-    keep: (claimResponse) => claimResponse.outcome !== 'queued' || hasEraStatusCode(claimResponse),
+    keep: (claimResponse) => {
+      // Respect type tag if present
+      if (claimResponseHasTypeTag(claimResponse)) {
+        return isClaimResponseOfType(claimResponse, 'era');
+      }
+      // Check for untagged response with ERA-only status code
+      if (hasEraStatusCode(claimResponse)) {
+        return true;
+      }
+      // Filter out untagged submission-responses
+      if (claimResponse.outcome === 'error' || claimResponse.outcome === 'queued') {
+        return false;
+      }
+      return true;
+    },
   });
 }
 
@@ -648,9 +727,8 @@ export async function fetchEraProcessingProvenances(oystehr: Oystehr, targetRefs
   const byId = new Map<string, Provenance>();
   const uniqueRefs = [...new Set(targetRefs)];
 
-  for (let i = 0; i < uniqueRefs.length; i += BATCH) {
-    const batch = uniqueRefs.slice(i, i + BATCH);
-
+  const batchResults = await mapWithConcurrency(chunkThings(uniqueRefs, BATCH), BATCH_CONCURRENCY, async (batch) => {
+    const provenances: Provenance[] = [];
     await fetchAllPages(async (offset, count) => {
       const bundle = await oystehr.fhir.search<Provenance>({
         resourceType: 'Provenance',
@@ -670,12 +748,14 @@ export async function fetchEraProcessingProvenances(oystehr: Oystehr, targetRefs
         ],
       });
 
-      for (const provenance of bundle.unbundle()) {
-        if (provenance.id && isEraProcessingProvenance(provenance)) byId.set(provenance.id, provenance);
-      }
+      provenances.push(...bundle.unbundle());
 
       return bundle;
     }, PAGE_SIZE);
+    return provenances;
+  });
+  for (const provenance of batchResults.flat()) {
+    if (provenance.id && isEraProcessingProvenance(provenance)) byId.set(provenance.id, provenance);
   }
   return [...byId.values()];
 }
@@ -690,12 +770,10 @@ export function eraProvenanceTargetIds(provenance: Provenance, resourceType: str
 }
 
 async function fetchPaymentReconciliationsByIds(oystehr: Oystehr, ids: string[]): Promise<PaymentReconciliation[]> {
-  const results: PaymentReconciliation[] = [];
   const uniqueIds = [...new Set(ids)];
 
-  for (let i = 0; i < uniqueIds.length; i += BATCH) {
-    const batch = uniqueIds.slice(i, i + BATCH);
-
+  const batchResults = await mapWithConcurrency(chunkThings(uniqueIds, BATCH), BATCH_CONCURRENCY, async (batch) => {
+    const results: PaymentReconciliation[] = [];
     await fetchAllPages(async (offset, count) => {
       const bundle = await oystehr.fhir.search<PaymentReconciliation>({
         resourceType: 'PaymentReconciliation',
@@ -719,8 +797,9 @@ async function fetchPaymentReconciliationsByIds(oystehr: Oystehr, ids: string[])
 
       return bundle;
     }, PAGE_SIZE);
-  }
-  return results;
+    return results;
+  });
+  return batchResults.flat();
 }
 
 export async function fetchClaimResponsesByPaymentReconciliations(
@@ -834,15 +913,26 @@ export async function fetchClaimEraLinks(oystehr: Oystehr, claimResponses: Claim
 // 277 claim-status responses (their event identifier) and ERA remits (the CLP02 stamp, adjudicated
 // lines) are not submissions even when they share that outcome.
 function isClaimSubmissionResponse(claimResponse: ClaimResponse): boolean {
-  if (claimResponse.outcome !== 'queued') return false;
+  // Filter out responses tagged with other types
+  if (claimResponseHasTypeTag(claimResponse) && !isClaimResponseOfType(claimResponse, 'submission-response')) {
+    return false;
+  }
 
+  // Filter out untagged status-update responses
   if (claimResponse.identifier?.some((identifier) => identifier.system === CLAIM_STATUS_RESPONSE_EVENT_SYSTEM)) {
     return false;
   }
 
+  // Filter out untagged era responses
   if (hasEraStatusCode(claimResponse)) return false;
 
-  return allAdjudications(claimResponse).length === 0;
+  // Filter out submissions that failed
+  if (claimResponse.outcome !== 'queued') return false;
+
+  // Filter out claim responses with adjudications
+  if (allAdjudications(claimResponse).length > 0) return false;
+
+  return true;
 }
 
 // When the claim was first sent to the payer: the earliest submission response, '' when none.

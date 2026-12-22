@@ -1,7 +1,8 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
 import { Claim, Resource } from 'fhir/r4b';
-import { SearchBillingClaimsInput } from 'utils/lib/types/data/billing/billing.schemas';
+import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
+import { SearchBillingClaimsInput, SearchBillingClaimsRequest } from 'utils/lib/types/data/billing/billing.schemas';
 import { SearchBillingClaimsResponse } from 'utils/lib/types/data/billing/billing.types';
 import { APIErrorCode, CLAIM_SEARCH_TOO_BROAD_ERROR } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,7 +38,7 @@ vi.mock('../../../src/billing/shared', async (importOriginal) => {
 
 type ZambdaHandler = (input: ZambdaInput) => Promise<APIGatewayProxyResult>;
 
-const makeInput = (body: SearchBillingClaimsInput): ZambdaInput => ({
+const makeInput = (body: SearchBillingClaimsRequest | Record<string, unknown>): ZambdaInput => ({
   headers: null,
   body: JSON.stringify(body),
   secrets: {
@@ -299,6 +300,88 @@ describe('search-billing-claims sort', () => {
   });
 });
 
+type ServiceLine = NonNullable<Claim['item']>[number];
+
+const serviceLine = (cpt: string, modifiers: string[] = [], pos?: string): ServiceLine => ({
+  sequence: 1,
+  servicedDate: '2026-01-10',
+  productOrService: { coding: [{ code: cpt }] },
+  modifier: modifiers.map((code) => ({ coding: [{ code }] })),
+  ...(pos ? { locationCodeableConcept: { coding: [{ code: pos }] } } : {}),
+});
+
+const claimWithLines = (id: string, ...lines: ServiceLine[]): Claim =>
+  ({ ...servicedClaim(id, '2026-01-10'), item: lines }) as Claim;
+
+describe('search-billing-claims service line filters', () => {
+  let handler!: ZambdaHandler;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    ({ index: handler } = (await import('../../../src/billing/search-billing-claims/index')) as {
+      index: ZambdaHandler;
+    });
+  });
+
+  const search = async (input: SearchBillingClaimsInput): Promise<SearchBillingClaimsResponse> => {
+    const result = await handler(makeInput(input));
+    expect(result.statusCode).toBe(200);
+    return JSON.parse(result.body) as SearchBillingClaimsResponse;
+  };
+
+  // Claim has no search parameter for its lines, so a line filter sent down the server-paginated path
+  // would be silently dropped and every claim returned.
+  it.each<[string, SearchBillingClaimsInput]>([
+    ['CPT code', { cptCode: ['99213'] }],
+    ['modifier', { modifier: ['25'] }],
+    ['place of service', { placeOfService: ['11'] }],
+  ])('scans the service lines when filtering by %s alone', async (_, input) => {
+    stubSearches([
+      claimWithLines('match', serviceLine('99213', ['25'], '11')),
+      claimWithLines('other', serviceLine('87880')),
+    ]);
+
+    const response = await search({ ...input, pageSize: 25 });
+
+    expect(scanSearches()).toHaveLength(1);
+    const [{ params }] = scanSearches();
+    expect(paramNamed(params, '_include')).toBeUndefined();
+    expect(paramNamed(params, '_elements')?.value).toBe('id,meta,created,item,billablePeriod');
+    expect(response.claims.map((claim) => claim.id)).toEqual(['match']);
+    expect(response.total).toBe(1);
+  });
+
+  it('filters before counting and paging, and hydrates only the page', async () => {
+    stubSearches([
+      claimWithLines('a', serviceLine('99213')),
+      claimWithLines('skip-1', serviceLine('87880')),
+      claimWithLines('b', serviceLine('87880'), serviceLine('99213')),
+      claimWithLines('skip-2'),
+      claimWithLines('c', serviceLine('99213')),
+    ]);
+
+    const response = await search({ cptCode: ['99213'], offset: 1, pageSize: 1 });
+
+    expect(response.total).toBe(3);
+    expect(response.claims.map((claim) => claim.id)).toEqual(['b']);
+    expect(hydrationSearches()).toHaveLength(1);
+    expect(paramNamed(hydrationSearches()[0].params, '_id')?.value).toBe('b');
+  });
+
+  it('needs one line to carry the CPT code and the modifier together', async () => {
+    stubSearches([
+      claimWithLines('same-line', serviceLine('99213', ['25'])),
+      claimWithLines('split-lines', serviceLine('99213'), serviceLine('87880', ['25'])),
+    ]);
+
+    const response = await search({ cptCode: ['99213'], modifier: ['25'] });
+
+    expect(response.claims.map((claim) => claim.id)).toEqual(['same-line']);
+    expect(response.total).toBe(1);
+  });
+});
+
 describe('search-billing-claims response size limit', () => {
   let handler!: ZambdaHandler;
 
@@ -369,5 +452,101 @@ describe('search-billing-claims response size limit', () => {
         })
       )
     ).rejects.toBe(error);
+  });
+});
+
+describe('search-billing-claims V2 filters', () => {
+  let handler!: ZambdaHandler;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.resetModules();
+    ({ index: handler } = (await import('../../../src/billing/search-billing-claims/index')) as {
+      index: ZambdaHandler;
+    });
+  });
+
+  const search = async (input: SearchBillingClaimsRequest): Promise<SearchBillingClaimsResponse> => {
+    const result = await handler(makeInput(input));
+    expect(result.statusCode).toBe(200);
+    return JSON.parse(result.body) as SearchBillingClaimsResponse;
+  };
+
+  it('pages a search the server can apply on its own', async () => {
+    stubSearches([]);
+
+    await search({ filters: [{ field: 'tag', op: 'noneOf', values: [{ label: 'on-hold' }] }], pageSize: 25 });
+
+    // One search, with the list's includes and the server's paging; no scan, no hydration by id.
+    expect(claimSearches()).toHaveLength(1);
+    expect(hydrationSearches()).toHaveLength(0);
+    const [{ params }] = claimSearches();
+    expect(paramNamed(params, '_include')).toBeDefined();
+    expect(params).toContainEqual({ name: '_tag:not', value: `${CLAIM_TAG_SYSTEM}|on-hold` });
+  });
+
+  it('scans, reading only what the in-memory conditions need, when a condition has no search parameter', async () => {
+    stubSearches([billedClaim('big', 500), billedClaim('small', 50)]);
+
+    const response = await search({ filters: [{ field: 'billed', op: 'gte', value: 100 }], pageSize: 25 });
+
+    expect(paramNamed(scanSearches()[0].params, '_elements')?.value).toBe('id,meta,total');
+    expect(response.claims.map((claim) => claim.id)).toEqual(['big']);
+    expect(response.total).toBe(1);
+  });
+
+  it('asks the biller to narrow the search when what the rows show is too large to read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    stubSearches([billedClaim('a', 10)]);
+    const searchStub = mockOystehrClient.fhir.search.getMockImplementation()!;
+    mockOystehrClient.fhir.search.mockImplementation(async (arg: any) => {
+      if (arg.resourceType === 'ClaimResponse') throw responseTooLarge();
+      return searchStub(arg);
+    });
+
+    await expect(handler(makeInput({ filters: [], pageSize: 25 }))).rejects.toMatchObject({
+      code: APIErrorCode.CLAIM_SEARCH_TOO_BROAD,
+    });
+    // The page itself was read: the failure is the enrichment's.
+    expect(claimSearches()).toHaveLength(1);
+  });
+
+  it('does not blame the page size for a size failure resolving a filter', async () => {
+    const error = responseTooLarge();
+    mockOystehrClient.fhir.search.mockRejectedValue(error);
+
+    await expect(
+      handler(
+        makeInput({
+          filters: [
+            { field: 'patient', op: 'anyOf', values: [{ id: '8a1c4e2f-5b6d-4c3a-9e8f-1d2c3b4a5e6f', label: 'Jones' }] },
+          ],
+        })
+      )
+    ).rejects.toBe(error);
+  });
+
+  it('refuses a condition the filter bar cannot offer, before searching', async () => {
+    stubSearches([billedClaim('a', 10)]);
+
+    await expect(
+      handler(makeInput({ filters: [{ field: 'payer', op: 'allOf', values: [{ id: 'P1', label: 'Payer' }] }] }))
+    ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining('allOf') });
+    await expect(
+      handler(makeInput({ filters: [{ field: 'payer', op: 'anyOf', values: [{ label: 'Main St' }] }] }))
+    ).rejects.toMatchObject({
+      code: APIErrorCode.INVALID_INPUT,
+      message: expect.stringContaining('chosen from the list'),
+    });
+    expect(claimSearches()).toHaveLength(0);
+  });
+
+  it('refuses a V2 request that also carries V1 filters, before searching', async () => {
+    stubSearches([billedClaim('a', 10)]);
+
+    await expect(
+      handler(makeInput({ filters: [{ field: 'billed', op: 'gte', value: 100 }], tag: ['urgent'] }))
+    ).rejects.toMatchObject({ code: APIErrorCode.INVALID_INPUT, message: expect.stringContaining('tag') });
+    expect(claimSearches()).toHaveLength(0);
   });
 });

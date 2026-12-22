@@ -101,13 +101,19 @@ const mockApiClients: { oystehr: typeof mockOystehr; oystehrZambda: unknown } = 
 vi.mock('../../src/hooks/useAppClients', () => ({
   useApiClients: () => mockApiClients,
 }));
-// A booking started on the Schedule page loads the provider's day (L2 test below).
-const scheduleApi = vi.hoisted(() => ({ getProviderScheduleView: vi.fn(), createSlot: vi.fn() }));
+// A booking started on the Schedule page loads the provider's day (L2 test below). The new patient
+// in these tests matches no one, so the duplicate check passes.
+const scheduleApi = vi.hoisted(() => ({
+  getProviderScheduleView: vi.fn(),
+  createSlot: vi.fn(),
+  checkDuplicatePatients: vi.fn(),
+}));
 vi.mock('../../src/api/api', async () => ({ ...(await vi.importActual('../../src/api/api')), ...scheduleApi }));
 
 describe('AddVisit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    scheduleApi.checkDuplicatePatients.mockResolvedValue({ candidates: [] });
   });
 
   const selectServiceCategory = async (
@@ -307,7 +313,9 @@ describe('AddVisit', () => {
         await user.click(screen.getByTestId(dataTestIds.addPatientPage.addButton));
         const dialog = await screen.findByRole('dialog');
         expect(within(dialog).getByText("Blocked on Avery Lin's schedule (12:00 PM – 1:50 PM).")).toBeTruthy();
-        expect(within(dialog).getByRole('button', { name: 'Book anyway' })).toBeTruthy();
+        expect(dialog.closest('[data-dialog-variant]')?.getAttribute('data-dialog-variant')).toBe('alert');
+        expect(within(dialog).getByRole('button', { name: 'Book Anyway' })).toBeTruthy();
+        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
         expect(within(dialog).getAllByText('Check before booking')).toHaveLength(1);
       } finally {
         mockApiClients.oystehrZambda = null;
@@ -430,7 +438,7 @@ describe('AddVisit', () => {
         const dialog = await screen.findByRole('dialog');
         expect(within(dialog).getByText('This time is in the past.')).toBeTruthy();
         expect(scheduleApi.createSlot).not.toHaveBeenCalled();
-        await user.click(within(dialog).getByRole('button', { name: 'Book anyway' }));
+        await user.click(within(dialog).getByRole('button', { name: 'Book Anyway' }));
         await waitFor(() => expect(scheduleApi.createSlot).toHaveBeenCalled());
         expect(scheduleApi.createSlot.mock.calls[0][0]).toMatchObject({ startISO, walkin: false });
       } finally {

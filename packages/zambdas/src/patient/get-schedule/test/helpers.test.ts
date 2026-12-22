@@ -1,7 +1,7 @@
 import { HealthcareService, Location, PractitionerRole, Schedule } from 'fhir/r4b';
-import { SCHEDULE_AT_LOCATION_EXTENSION_URL } from 'utils/lib/fhir/constants';
+import { SCHEDULE_AT_LOCATION_EXTENSION_URL, TIMEZONE_EXTENSION_URL } from 'utils/lib/fhir/constants';
 import { describe, expect, it } from 'vitest';
-import { isEntryAtBookableLocation, isEntryAtLocation } from '../helpers';
+import { getSharedScheduleTimezone, isEntryAtBookableLocation, isEntryAtLocation } from '../helpers';
 
 const bookable = (id: string): Location => ({ resourceType: 'Location', id, status: 'active' });
 const deactivated = (id: string): Location => ({ resourceType: 'Location', id, status: 'inactive' });
@@ -121,5 +121,39 @@ describe('isEntryAtLocation', () => {
     const riverside = { ...groupAt('loc-1', 'loc-2'), schedule: scheduleAt('loc-2') };
     expect(isEntryAtLocation(riverside, 'loc-1')).toBe(false);
     expect(isEntryAtLocation(riverside, 'loc-2')).toBe(true);
+  });
+});
+
+describe('getSharedScheduleTimezone', () => {
+  const scheduleIn = (timezone?: string): { schedule: Schedule } => ({
+    schedule: {
+      resourceType: 'Schedule',
+      actor: [],
+      extension: timezone ? [{ url: TIMEZONE_EXTENSION_URL, valueString: timezone }] : [],
+    },
+  });
+
+  it('returns the timezone of a single schedule', () => {
+    expect(getSharedScheduleTimezone([scheduleIn('America/Chicago')])).toBe('America/Chicago');
+  });
+
+  it('returns the shared timezone when several schedules agree', () => {
+    expect(getSharedScheduleTimezone([scheduleIn('America/Chicago'), scheduleIn('America/Chicago')])).toBe(
+      'America/Chicago'
+    );
+  });
+
+  it('returns undefined when schedules disagree', () => {
+    expect(getSharedScheduleTimezone([scheduleIn('America/Chicago'), scheduleIn('America/Denver')])).toBeUndefined();
+  });
+
+  it('returns undefined when there are no schedules', () => {
+    expect(getSharedScheduleTimezone([])).toBeUndefined();
+    expect(getSharedScheduleTimezone([{}])).toBeUndefined();
+  });
+
+  it('treats a schedule without a timezone as the default zone the slots are computed in', () => {
+    expect(getSharedScheduleTimezone([scheduleIn(), scheduleIn('America/New_York')])).toBe('America/New_York');
+    expect(getSharedScheduleTimezone([scheduleIn(), scheduleIn('America/Chicago')])).toBeUndefined();
   });
 });

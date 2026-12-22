@@ -67,6 +67,7 @@ import {
   createBillingClient,
   fetchById,
   fetchClaimGraph,
+  fetchErasForClaim,
   fetchPatientCoverages,
   findRulesEngineList,
   hasTag,
@@ -224,19 +225,27 @@ export async function complexValidation(
   }
   console.log(`[rules-engine] ${engine} starting for Claim/${claimId}`);
   const [rules, model] = await Promise.all([loadRules(oystehr, engine, env), loadClaimModel(oystehr, claimId)]);
-  const [referenceResources, chargeMasters, patientCoverageContext, nioOrganizations, customInsuranceOrganizations] =
-    await Promise.all([
-      loadReferenceResources(oystehr, rules),
-      loadChargeMasters(oystehr, rules),
-      loadPatientCoverageContext(oystehr, rules, model.patient),
-      loadNioOrganizations(oystehr, rules),
-      loadCustomInsuranceOrganizations(oystehr, rules),
-    ]);
+  const [
+    referenceResources,
+    chargeMasters,
+    patientCoverageContext,
+    nioOrganizations,
+    customInsuranceOrganizations,
+    { claimResponses },
+  ] = await Promise.all([
+    loadReferenceResources(oystehr, rules),
+    loadChargeMasters(oystehr, rules),
+    loadPatientCoverageContext(oystehr, rules, model.patient),
+    loadNioOrganizations(oystehr, rules),
+    loadCustomInsuranceOrganizations(oystehr, rules),
+    fetchErasForClaim(oystehr, claimId),
+  ]);
   model.referenceResources = referenceResources;
   model.chargeMasters = chargeMasters;
   model.patientCoverageContext = patientCoverageContext;
   model.nioOrganizations = nioOrganizations;
   model.customInsuranceOrganizations = customInsuranceOrganizations;
+  model.claimResponses = claimResponses;
   console.log(
     `[rules-engine] loaded ${rules.length} rule(s); patient=${model.patient?.id ?? 'none'}, ` +
       `coverages=${model.coverages.length}, renderingProvider=${model.renderingProvider?.id ?? 'none'}, ` +
@@ -250,7 +259,8 @@ export async function complexValidation(
       (model.nioOrganizations ? `, nioOrganizations=${model.nioOrganizations.size}` : '') +
       (model.customInsuranceOrganizations
         ? `, customInsuranceOrganizations=${model.customInsuranceOrganizations.size}`
-        : '')
+        : '') +
+      (model.claimResponses ? `, claimResponses=${model.claimResponses.length}` : '')
   );
   return {
     engine,
@@ -350,11 +360,11 @@ export async function loadCustomInsuranceOrganizations(
 }
 
 // The candidate charge masters for the applyChargeMasterPrices action: every active billing
-// ChargeItemDefinition designated as the insurance or self-pay default, via the same shared search
-// definition the charge master screen's list is built on. Both kinds are fetched because the action
-// picks between them at apply time — earlier rules in the same run can change the claim's coverage
-// (and therefore its billing type). Skipped entirely when no enabled rule applies charge master
-// prices.
+// ChargeItemDefinition designated as the insurance, self-pay, or non-insurance default, via the same
+// shared search definition the charge master screen's list is built on. All kinds are fetched because
+// the action picks between them at apply time — earlier rules in the same run can change the claim's
+// coverage (and therefore its billing type). Skipped entirely when no enabled rule applies charge
+// master prices.
 async function loadChargeMasters(
   oystehr: Oystehr,
   rules: BillingRule[]
@@ -362,7 +372,7 @@ async function loadChargeMasters(
   if (!rules.some((rule) => rule.enabled && ruleUsesChargeMasterPrices(rule))) return undefined;
   const result = await oystehr.fhir.search<ChargeItemDefinition>({
     resourceType: 'ChargeItemDefinition',
-    params: activeDefaultChargeMasterSearchParams(['insurance', 'self-pay']),
+    params: activeDefaultChargeMasterSearchParams(['insurance', 'self-pay', 'non-insurance']),
   });
   return result.unbundle();
 }

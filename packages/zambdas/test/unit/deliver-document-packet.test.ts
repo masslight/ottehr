@@ -25,6 +25,11 @@ vi.mock('../../src/shared/document-link-email', () => ({
   sendDocumentLinkEmailAttempt: (...args: unknown[]) => mockSendDocumentLinkEmailAttempt(...args),
 }));
 
+const mockGetPatientFolders = vi.fn();
+vi.mock('../../src/shared/patient-folders', () => ({
+  getPatientFolders: (...args: unknown[]) => mockGetPatientFolders(...args),
+}));
+
 const mockCaptureException = vi.fn();
 vi.mock('@sentry/node-core/light', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -154,15 +159,14 @@ describe('deliverDocumentPacket', () => {
 
   it('records what a referral packet fulfils, and the version it was built from, on every delivery attempt', async () => {
     await deliverDocumentPacket(
-      deliverArgs([{ faxNumber: '+12125551234' }], {
+      deliverArgs([{ faxNumber: '+12125551234' }, { email: 'referrals@riverside.example' }], {
         plan: plan({ basedOnReference: 'ServiceRequest/referral-1', basedOnVersionId: '3' }),
       })
     );
 
-    expect(mockSendFaxAttempt.mock.calls[0][0]).toMatchObject({
-      basedOnReference: 'ServiceRequest/referral-1',
-      basedOnVersionId: '3',
-    });
+    const referral = { basedOnReference: 'ServiceRequest/referral-1', basedOnVersionId: '3' };
+    expect(mockSendFaxAttempt.mock.calls[0][0]).toMatchObject(referral);
+    expect(mockSendDocumentLinkEmailAttempt.mock.calls[0][0]).toMatchObject(referral);
   });
 
   it('sends a patient-level packet that names no visit', async () => {
@@ -197,6 +201,7 @@ describe('deliverDocumentPacket', () => {
       resourceType: 'Task',
       id: `task-${input.email}`,
     }));
+    mockGetPatientFolders.mockResolvedValue([]);
   });
 
   it('emails a link for an email recipient and faxes the others, one packet each', async () => {
@@ -386,6 +391,39 @@ describe('deliverDocumentPacket', () => {
       ['+12125553333', 'https://z3/+12125553333.pdf'],
     ]);
   });
+
+  it('files each later recipient against the folders as the previous upload left them', async () => {
+    const planFolders = [{ resourceType: 'List', id: 'fax-folder', entry: [] }];
+    const foldersAfterFirstUpload = [
+      { resourceType: 'List', id: 'fax-folder', entry: [{ item: { reference: 'DocumentReference/docref-1' } }] },
+    ];
+    const foldersAfterSecondUpload = [
+      {
+        resourceType: 'List',
+        id: 'fax-folder',
+        entry: [
+          { item: { reference: 'DocumentReference/docref-1' } },
+          { item: { reference: 'DocumentReference/docref-2' } },
+        ],
+      },
+    ];
+    mockGetPatientFolders
+      .mockResolvedValueOnce(foldersAfterFirstUpload)
+      .mockResolvedValueOnce(foldersAfterSecondUpload);
+
+    await deliverDocumentPacket(
+      deliverArgs([{ faxNumber: '+12125551111' }, { faxNumber: '+12125552222' }, { faxNumber: '+12125553333' }], {
+        plan: plan({ listResources: planFolders }),
+      })
+    );
+
+    expect(mockUploadDocumentPacket.mock.calls.map(([input]) => input.listResources)).toEqual([
+      planFolders,
+      foldersAfterFirstUpload,
+      foldersAfterSecondUpload,
+    ]);
+    expect(mockGetPatientFolders.mock.calls.map(([, patientId]) => patientId)).toEqual(['patient-1', 'patient-1']);
+  });
 });
 
 describe('buildSharedCoverSheetFields', () => {
@@ -528,6 +566,7 @@ describe('markReferralSentIfDelivered', () => {
   const sent = [{ faxNumber: '+12125551234', status: 'sent' as const }];
   const failed = [{ faxNumber: '+12125551234', status: 'failed' as const }];
   const emailed = [{ email: 'clinic@example.com', status: 'sent' as const }];
+  const emailFailed = [{ email: 'clinic@example.com', status: 'failed' as const }];
   const conflict = Object.assign(new Error('version conflict'), { code: 412 });
   // The version `referral()` is at, as the packet recorded it when it was built.
   const FAXED_VERSION = '3';
@@ -567,7 +606,7 @@ describe('markReferralSentIfDelivered', () => {
     vi.clearAllMocks();
   });
 
-  it('moves a referral to Sent once any fax recipient received it, guarding against concurrent edits', async () => {
+  it('moves a referral to Sent once any recipient received it, guarding against concurrent edits', async () => {
     const { transaction, oystehr } = oystehrFor(referral('given-to-patient'));
 
     await markReferralSentIfDelivered('referral-1', FAXED_VERSION, [...failed, ...sent], oystehr);
@@ -625,20 +664,35 @@ describe('markReferralSentIfDelivered', () => {
   });
 
   it.each([
-    ['nobody received the fax', failed],
     ['only an email went out', emailed],
     ['the email went out but the fax failed', [...emailed, ...failed]],
   ] as [string, DocumentPacketRecipientResult[]][])(
-    'leaves the referral alone when %s, since only a fax delivery sends a referral',
+    'moves a referral to Sent when %s, since an emailed referral is as sent as a faxed one',
     async (_label, results) => {
-      const { get, transaction, oystehr } = oystehrFor(referral('not-sent'));
+      const { transaction, oystehr } = oystehrFor(referral('not-sent'));
 
       await markReferralSentIfDelivered('referral-1', FAXED_VERSION, results, oystehr);
 
-      expect(get).not.toHaveBeenCalled();
-      expect(transaction).not.toHaveBeenCalled();
+      const [put] = requestsOf(transaction);
+      expect(put).toMatchObject({ method: 'PUT', url: '/ServiceRequest/referral-1', ifMatch: 'W/"3"' });
+      expect(getReferralDetails(put.resource as ServiceRequest)).toMatchObject({
+        status: 'sent',
+        sentAt: expect.any(String),
+      });
     }
   );
+
+  it.each([
+    ['nobody received the fax', failed],
+    ['nobody received the email', emailFailed],
+  ] as [string, DocumentPacketRecipientResult[]][])('leaves the referral alone when %s', async (_label, results) => {
+    const { get, transaction, oystehr } = oystehrFor(referral('not-sent'));
+
+    await markReferralSentIfDelivered('referral-1', FAXED_VERSION, results, oystehr);
+
+    expect(get).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
 
   it('keeps a referral that already has a response as Response received', async () => {
     const { transaction, oystehr } = oystehrFor(referral('response-received'));

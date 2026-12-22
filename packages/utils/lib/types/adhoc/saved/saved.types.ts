@@ -1,6 +1,8 @@
 // A saved report persists only the definition (dataset + criteria + generated code), never data;
 // opening one re-fetches live data and re-runs the code. Stored practice-wide as one FHIR Basic each.
 import { z } from 'zod';
+import { SAVED_AD_HOC_REPORT_ROLES } from '../../api/adhoc-report-access';
+import { RoleType } from '../../api/user.types';
 
 // Bump when the iframe runtime contract changes incompatibly (the execution contract the generated
 // code was written against). A saved report with an older version should be regenerated from its
@@ -34,8 +36,15 @@ export const SavedAdHocReportDefinitionSchema = z.object({
 });
 export type SavedAdHocReportDefinition = z.infer<typeof SavedAdHocReportDefinitionSchema>;
 
+const SavedAdHocReportRolesSchema = z
+  .array(z.nativeEnum(RoleType))
+  .refine((roles) => roles.every((role) => SAVED_AD_HOC_REPORT_ROLES.includes(role)), {
+    message: 'roles must be assignable to a saved report',
+  });
+
 export const SavedAdHocReportSchema = SavedAdHocReportDefinitionSchema.extend({
   id: z.string(),
+  roles: z.array(z.nativeEnum(RoleType)),
   updatedAt: z.string().optional(),
 });
 export type SavedAdHocReport = z.infer<typeof SavedAdHocReportSchema>;
@@ -44,6 +53,7 @@ export const SaveAdHocReportInputSchema = z.object({
   // Present → update; absent → create. `reportId` avoids the zambda-id key collision.
   reportId: z.string().optional(),
   definition: SavedAdHocReportDefinitionSchema,
+  roles: SavedAdHocReportRolesSchema,
 });
 export type SaveAdHocReportInput = z.infer<typeof SaveAdHocReportInputSchema>;
 

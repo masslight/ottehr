@@ -12,6 +12,8 @@ import { SurgicalHistoryContainer } from 'src/features/visits/shared/components/
 import { SectionList } from 'src/features/visits/shared/components/SectionList';
 import { usePatientInstructionsVisibility } from 'src/features/visits/shared/hooks/usePatientInstructionsVisibility';
 import { useAppointmentData } from 'src/features/visits/shared/stores/appointment/appointment.store';
+import { excludeCancelledPrescriptions } from 'utils/lib/helpers/medications/prescriptions.helper';
+import { thisVisitNotes } from 'utils/lib/helpers/visit-note/progress-note-chart-data-requested-fields.helper';
 import { NOTE_TYPE } from 'utils/lib/types/api/chart-data/chart-data.types';
 import { LabType } from 'utils/lib/types/data/labs/labs.types';
 import { dataTestIds } from '../../../../../constants/data-test-ids';
@@ -23,7 +25,7 @@ import { InHouseMedicationsContainer } from '../progress-note/InHouseMedications
 
 export const FollowUpNoteDetails: FC = () => {
   const { encounter } = useAppointmentData();
-  const { data: note } = useVisitNote();
+  const { data: note, encounterId: noteEncounterId } = useVisitNote();
   const { medications: inHouseMedications } = useMedicationAPI();
 
   const { data: immunizationOrdersResponse } = useGetImmunizationOrders({
@@ -34,16 +36,17 @@ export const FollowUpNoteDetails: FC = () => {
     ['administered', 'administered-partly'].includes(order.status)
   );
 
-  // Filter notes by type
-  const allergyNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.ALLERGY);
-  const intakeMedicationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.INTAKE_MEDICATION);
-  const hospitalizationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.HOSPITALIZATION);
-  const medicalConditionNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.MEDICAL_CONDITION);
-  const surgicalHistoryNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.SURGICAL_HISTORY);
-  const inHouseMedicationNotes = note?.notes.notes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
+  // This visit's notes, by type
+  const visitNotes = note && thisVisitNotes(note.notes.notes, noteEncounterId);
+  const allergyNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.ALLERGY);
+  const intakeMedicationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.INTAKE_MEDICATION);
+  const hospitalizationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.HOSPITALIZATION);
+  const medicalConditionNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.MEDICAL_CONDITION);
+  const surgicalHistoryNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.SURGICAL_HISTORY);
+  const inHouseMedicationNotes = visitNotes?.filter((note) => note.type === NOTE_TYPE.MEDICATION);
 
   // Get data from chart fields
-  const prescriptions = note?.plan.prescribedMedications;
+  const prescriptions = excludeCancelledPrescriptions(note?.plan.prescribedMedications);
   const externalLabResults = note?.externalLabResults;
   const inHouseLabResults = note?.inHouseLabResults;
 
@@ -71,7 +74,7 @@ export const FollowUpNoteDetails: FC = () => {
   const showInHouseLabsResultsContainer = !!(inHouseLabResultsPending || inHouseLabResultsEntered);
 
   const showProceduresContainer = (note?.assessment.procedures?.length ?? 0) > 0;
-  const showPrescribedMedications = !!(prescriptions && prescriptions.length > 0);
+  const showPrescribedMedications = prescriptions.length > 0;
 
   const { showPatientInstructions } = usePatientInstructionsVisibility();
 

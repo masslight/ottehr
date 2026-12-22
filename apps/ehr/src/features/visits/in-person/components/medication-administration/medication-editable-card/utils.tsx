@@ -15,6 +15,7 @@ import {
   UpdateMedicationOrderInput,
 } from 'utils/lib/types/api/medication-administration.types';
 import { MEDISPAN_DISPENSABLE_DRUG_ID_CODE_SYSTEM } from 'utils/lib/types/constants';
+import { isDashed542Ndc, NDC_FORMAT_ERROR_MESSAGE } from 'utils/lib/types/data/billing/billing.constants';
 import { getFieldsConfig, MedicationOrderType } from './fieldsConfig';
 import { ReasonSelect } from './ReasonSelect';
 
@@ -98,6 +99,15 @@ export const validateAllMedicationFields = (
   return { isValid: missingFields.length === 0, missingFields };
 };
 
+export const getNdcError = (
+  localValues: Partial<MedicationData>,
+  savedMedication: MedicationData | undefined
+): string | undefined => {
+  const ndc = localValues.ndc?.trim();
+  if (!ndc || ndc === savedMedication?.ndc || isDashed542Ndc(ndc)) return undefined;
+  return NDC_FORMAT_ERROR_MESSAGE;
+};
+
 // this check is used in order-new and order-edit to prevent user from exit page and lose unsaved data
 export const isUnsavedMedicationData = (
   savedMedication: ExtendedMedicationDataForResponse | undefined,
@@ -162,7 +172,7 @@ export interface ConfirmSaveModalConfig {
   icon?: React.ReactNode;
   showCloseButton?: boolean;
   showConfirmButton?: boolean;
-  ContentComponent?: React.FC;
+  ContentComponent?: React.FC<{ showErrors?: boolean }>;
 }
 
 export const getConfirmSaveModalConfigs = ({
@@ -197,11 +207,12 @@ export const getConfirmSaveModalConfigs = ({
     </Box>
   );
 
-  const ReasonSelectField = (): React.ReactElement => (
+  const ReasonSelectField = ({ showErrors }: { showErrors?: boolean }): React.ReactElement => (
     <ReasonSelect
       dataTestId={dataTestIds.inHouseMedicationAdministrationConfirmationDialog.reasonField}
       updateRequestInputRef={updateRequestInputRef}
       setIsReasonSelected={setIsReasonSelected}
+      showErrors={showErrors}
     />
   );
 
@@ -209,7 +220,7 @@ export const getConfirmSaveModalConfigs = ({
     administered: {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Administered',
+      title: 'Medication administered',
       confirmText: 'Mark as Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
@@ -221,30 +232,30 @@ export const getConfirmSaveModalConfigs = ({
     'administered-partly': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Partly Administered',
+      title: 'Medication partly administered',
       confirmText: 'Mark as Partly Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
       showConfirmButton: true,
-      ContentComponent: () => (
+      ContentComponent: ({ showErrors }) => (
         <>
           {confirmationModalContentJSX}
-          <ReasonSelectField />
+          <ReasonSelectField showErrors={showErrors} />
         </>
       ),
     },
     'administered-not': {
       icon: null,
       color: 'primary.main',
-      title: 'Medication Not Administered',
+      title: 'Medication not administered',
       confirmText: 'Mark as Not Administered',
       closeButtonText: 'Cancel',
       showCloseButton: true,
       showConfirmButton: true,
-      ContentComponent: () => (
+      ContentComponent: ({ showErrors }) => (
         <>
           {confirmationModalContentJSX}
-          <ReasonSelectField />
+          <ReasonSelectField showErrors={showErrors} />
         </>
       ),
     },

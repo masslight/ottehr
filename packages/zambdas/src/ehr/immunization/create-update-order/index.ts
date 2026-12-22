@@ -4,6 +4,7 @@ import { Encounter, MedicationAdministration } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import { createReference } from 'utils/lib/fhir/helpers';
 import { mapFhirToOrderStatus } from 'utils/lib/fhir/medication-administration';
+import { getIdFromReference } from 'utils/lib/fhir/reference';
 import {
   MEDICATION_ADMINISTRATION_PERFORMER_TYPE_SYSTEM,
   PRACTITIONER_ORDERED_MEDICATION_CODE,
@@ -13,11 +14,13 @@ import {
   CreateUpdateImmunizationOrderResponse,
 } from 'utils/lib/types/data/immunization/types';
 import { INVALID_INPUT_ERROR } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { checkOrCreateM2MClientToken } from '../../../shared/auth';
 import { createClinicalOystehrClient, fillMeta, validateJsonBody } from '../../../shared/helpers';
 import { getMyPractitionerId } from '../../../shared/practitioners';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import {
   applyOrderAdministrationDetails,
   IMMUNIZATION_ORDER_CREATED_DATETIME_EXTENSION_URL,
@@ -35,12 +38,12 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, validatedParameters.secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, validatedParameters.secrets);
   const userToken = input.headers.Authorization.replace('Bearer ', '');
-  const userPractitionerId = await getMyPractitionerId(userToken, validatedParameters.secrets);
+  const validatedInput = await complexValidation(oystehr, validatedParameters, userToken);
   let response;
   if (validatedParameters.orderId) {
     response = await updateImmunizationOrder(oystehr, validatedParameters);
   } else {
-    response = await createImmunizationOrder(oystehr, validatedParameters, userPractitionerId);
+    response = await createImmunizationOrder(oystehr, validatedParameters, validatedInput);
   }
   return {
     statusCode: 200,
@@ -48,16 +51,41 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
   };
 });
 
+interface ImmunizationOrderValidationOutput {
+  userPractitionerId: string;
+  encounter: Encounter | undefined;
+}
+
+async function complexValidation(
+  oystehr: Oystehr,
+  input: CreateUpdateImmunizationOrderRequest & Pick<ZambdaInput, 'secrets'>,
+  userToken: string
+): Promise<ImmunizationOrderValidationOutput> {
+  const [userPractitionerIdResult, encounterResult] = await Promise.allSettled([
+    getMyPractitionerId(userToken, input.secrets),
+    input.orderId
+      ? undefined
+      : oystehr.fhir.get<Encounter>({
+          resourceType: 'Encounter',
+          id: input.encounterId,
+        }),
+  ]);
+  return {
+    userPractitionerId: settledValueOrThrow(userPractitionerIdResult),
+    encounter: settledValueOrThrow(encounterResult),
+  };
+}
+
 async function createImmunizationOrder(
   oystehr: Oystehr,
   input: CreateUpdateImmunizationOrderRequest,
-  userPractitionerId: string
+  { userPractitionerId, encounter }: ImmunizationOrderValidationOutput
 ): Promise<CreateUpdateImmunizationOrderResponse> {
   const { encounterId, details, administrationDetails } = input;
-  const encounter = await oystehr.fhir.get<Encounter>({
-    resourceType: 'Encounter',
-    id: encounterId,
-  });
+  if (!encounter) {
+    throw new Error('Encounter is required to create an immunization order');
+  }
+  await assertVisitAllowsOrders(oystehr, encounterId, ZAMBDA_NAME);
   if (!encounter.subject) {
     throw new Error(`Encounter ${encounter.id} has no subject`);
   }
@@ -105,6 +133,8 @@ export async function updateImmunizationOrder(
     resourceType: 'MedicationAdministration',
     id: orderId!,
   });
+  const storedEncounterId = getIdFromReference(medicationAdministration.context?.reference);
+  if (storedEncounterId) await assertVisitAllowsOrders(oystehr, storedEncounterId, ZAMBDA_NAME);
   // administered orders are edited through administer-immunization-order, which keeps statements and CPT lines in sync
   if (administrationDetails && medicationAdministration.status !== 'in-progress') {
     const currentStatus = mapFhirToOrderStatus(medicationAdministration);

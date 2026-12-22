@@ -15,6 +15,7 @@ import {
 } from 'utils/lib/fhir/outbound-delivery';
 import { getFormattedPatientFullName } from 'utils/lib/fhir/patient';
 import { getIdFromReference } from 'utils/lib/fhir/reference';
+import { escapeFhirSearchValue } from 'utils/lib/fhir/searchValue';
 import {
   ACTION_LOGS_DISPLAY_WINDOW_DAYS,
   ACTION_LOGS_PAGE_SIZE,
@@ -33,13 +34,6 @@ import { validateRequestParameters } from './validateRequestParameters';
 
 const ZAMBDA_NAME = 'get-action-logs';
 let m2mToken = '';
-
-// FHIR search values use \, $, and | as syntax characters (list separator, chained-param
-// separator, and OR separator); escape them so a literal value like "Last, First" isn't
-// parsed as two search terms.
-function escapeFhirSearchValue(value: string): string {
-  return value.replace(/[\\,$|]/g, (char) => `\\${char}`);
-}
 
 export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   const parameters = validateRequestParameters(input);

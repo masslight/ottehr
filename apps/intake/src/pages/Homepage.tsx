@@ -5,6 +5,7 @@ import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined
 import MedicalInformationOutlinedIcon from '@mui/icons-material/MedicalInformationOutlined';
 import VideoCameraFrontOutlinedIcon from '@mui/icons-material/VideoCameraFrontOutlined';
 import { Box, Button, Skeleton, Typography } from '@mui/material';
+import type { BookingConfig as BookingConfigShape } from 'config-types/config/booking';
 import { HomepageOptions } from 'config-types/config/homepage-options';
 import { useEffect, useMemo, useState } from 'react';
 import { generatePath, useNavigate } from 'react-router-dom';
@@ -186,6 +187,8 @@ const Homepage = (): JSX.Element => {
   const showStartVirtualOption = homepageOptions.some((opt) => opt.id === HomepageOptions.StartVirtualVisit);
   const showScheduleInPersonOption = homepageOptions.some((opt) => opt.id === HomepageOptions.ScheduleInPersonVisit);
   const showStartInPersonOption = homepageOptions.some((opt) => opt.id === HomepageOptions.StartInPersonVisit);
+  const { hidePastVisits } = BOOKING_CONFIG as Pick<BookingConfigShape, 'hidePastVisits'>;
+  const showPastVisitsOption = !hidePastVisits;
 
   // Get labels from config
   const scheduleVirtualLabel = homepageOptions.find((opt) => opt.id === HomepageOptions.ScheduleVirtualVisit)?.label;
@@ -272,13 +275,15 @@ const Homepage = (): JSX.Element => {
             dataTestId={dataTestIds.startInPersonVisitButton}
           />
         ) : null}
-        <HomepageOption
-          title="Past Visits"
-          icon={<MedicalInformationOutlinedIcon />}
-          handleClick={handlePastVisits}
-          subtitle="School/Work Notes and Prescriptions"
-          dataTestId={dataTestIds.navigatePastVisitsButton}
-        />
+        {showPastVisitsOption ? (
+          <HomepageOption
+            title="Past Visits"
+            icon={<MedicalInformationOutlinedIcon />}
+            handleClick={handlePastVisits}
+            subtitle="School/Work Notes and Prescriptions"
+            dataTestId={dataTestIds.navigatePastVisitsButton}
+          />
+        ) : null}
 
         <HomepageOption
           title="Contact Support"

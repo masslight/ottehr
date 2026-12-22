@@ -93,6 +93,16 @@ export type EmailRecipient = Extract<DocumentPacketRecipient, { email: string }>
 export const isEmailRecipient = (recipient: DocumentPacketRecipient): recipient is EmailRecipient =>
   typeof recipient.email === 'string';
 
+/** A send form's prefill: unlike a recipient being sent to, it may hold both a fax number and an email. */
+export interface DocumentPacketRecipientPrefill {
+  name?: string;
+  credential?: string;
+  organization?: string;
+  faxNumber?: string;
+  email?: string;
+  phoneNumber?: string;
+}
+
 /** How a recipient is addressed on the cover sheet and in the logs: "Jane Doe, MD", or the name alone. */
 export const formatRecipientName = (
   recipient: Pick<DocumentPacketRecipient, 'name' | 'credential'>
@@ -233,7 +243,7 @@ export interface GetDocumentPacketPreviewOutput {
   /** Prefill for the first recipient, taken from the patient's PCP when one is on file. */
   pcp?: DocumentPacketRecipient;
   /** Prefill for the first recipient of a referral packet: the referral's address-book contact. */
-  recipient?: DocumentPacketRecipient;
+  recipient?: DocumentPacketRecipientPrefill;
   /** Drives the default state of the "Save as patient's PCP" checkbox. */
   hasSavedPcp: boolean;
   /** The number the packet is transmitted from, i.e. the sending organization's fax telecom. Shown to the

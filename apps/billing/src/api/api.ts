@@ -1,6 +1,11 @@
 import Oystehr from '@oystehr/sdk';
 import { apiErrorToThrow, chooseJson } from 'utils/lib/helpers/oystehrApi';
+import {
+  GetBillingPatientMessagesInputSchema,
+  GetBillingPatientMessagesResponse,
+} from 'utils/lib/types/api/billing-patient-messages.types';
 import { InvoiceConfigResponse, SaveInvoiceConfigInput } from 'utils/lib/types/api/invoice-config.types';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import { RefundPatientPaymentResponse, VoidPatientPaymentResponse } from 'utils/lib/types/api/patient-payment-types';
 import {
   NotificationsTimeRestriction,
@@ -17,6 +22,7 @@ import {
   BillingOutreachTaskInputSchema,
   BulkAddChargeItemDefinitionProcedureCodesInputSchema,
   ChargeBillingNioInvoiceCardInputSchema,
+  CheckEligibilityInputSchema,
   CreateBillingClaimInputSchema,
   CreateBillingCoverageInputSchema,
   CreateBillingInvoiceInputSchema,
@@ -48,6 +54,8 @@ import {
   GetClaimCms1500InputSchema,
   GetClaimDetailInputSchema,
   GetClaimHistoryInputSchema,
+  GetEligibilityChecksDetailsSchema,
+  GetEligibilityChecksSchema,
   GetEraDetailInputSchema,
   GetPatientCoveragesInputSchema,
   GetPatientDetailInputSchema,
@@ -84,6 +92,7 @@ import {
   SearchErasInputSchema,
   SearchServiceFacilitiesInputSchema,
   TagBillingClaimInputSchema,
+  TagBillingEraInputSchema,
   UnmatchClaimResponseInputSchema,
   UpdateBillingClaimTaskInputSchema,
   UpdateBillingCoverageInputSchema,
@@ -91,6 +100,7 @@ import {
   UpdateBillingProviderInputSchema,
   UpdateBillingResourceInputSchema,
   UpdateChargeItemDefinitionInputSchema,
+  VoidBillingInvoiceInputSchema,
   VoidBillingPatientPaymentInputSchema,
   VoidClaimWriteOffInputSchema,
   VoidEraInputSchema,
@@ -193,6 +203,7 @@ import {
   SaveBillingWorkQueueInputSchema,
   SearchBillingWorkQueueOwnersResponse,
 } from 'utils/lib/types/data/billing/work-queue.schemas';
+import { InsuranceCheckStatusWithDate } from 'utils/lib/types/data/telemed/eligibility.types';
 import z from 'zod';
 
 async function executeBillingZambda<T>(oystehr: Oystehr, id: string, parameters?: Record<string, unknown>): Promise<T> {
@@ -243,6 +254,12 @@ export const cancelOutreachTask = (
   parameters: z.input<typeof BillingOutreachTaskInputSchema>
 ): Promise<unknown> => executeBillingZambda(oystehr, 'cancel-billing-outreach-task', parameters);
 
+export const getOutreachHistory = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetBillingPatientMessagesInputSchema>
+): Promise<GetBillingPatientMessagesResponse> =>
+  executeBillingZambda(oystehr, 'get-billing-outreach-history', parameters);
+
 // --- Invoices ---
 
 export const getBillingInvoiceRecipient = (
@@ -287,6 +304,11 @@ export const recordBillingNioInvoicePayment = (
   parameters: z.input<typeof RecordBillingNioInvoicePaymentInputSchema>
 ): Promise<RecordBillingNioInvoicePaymentResponse> =>
   executeBillingZambda(oystehr, 'record-billing-nio-invoice-payment', parameters);
+
+export const voidBillingNioInvoice = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof VoidBillingInvoiceInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'void-billing-nio-invoice', parameters);
 
 export const presignBillingInvoicePaymentAttachment = (
   oystehr: Oystehr,
@@ -465,6 +487,11 @@ export const tagBillingClaim = (
   parameters: z.input<typeof TagBillingClaimInputSchema>
 ): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-claim', parameters);
 
+export const tagBillingEra = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof TagBillingEraInputSchema>
+): Promise<OkResponse> => executeBillingZambda(oystehr, 'tag-billing-era', parameters);
+
 export const addBillingClaimNote = (
   oystehr: Oystehr,
   parameters: z.input<typeof AddClaimNoteInputSchema>
@@ -538,6 +565,21 @@ export const deleteBillingCoverage = (
   oystehr: Oystehr,
   parameters: z.input<typeof DeleteBillingCoverageInputSchema>
 ): Promise<DeletedResponse> => executeBillingZambda(oystehr, 'delete-billing-coverage', parameters);
+
+export const checkEligibility = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof CheckEligibilityInputSchema>
+): Promise<InsuranceCheckStatusWithDate> => executeBillingZambda(oystehr, 'check-eligibility', parameters);
+
+export const getEligibilityChecks = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetEligibilityChecksSchema>
+): Promise<CoverageCheckWithDetails[]> => executeBillingZambda(oystehr, 'get-eligibility-checks', parameters);
+
+export const getEligibilityCheckDetails = (
+  oystehr: Oystehr,
+  parameters: z.input<typeof GetEligibilityChecksDetailsSchema>
+): Promise<CoverageCheckWithDetails> => executeBillingZambda(oystehr, 'get-eligibility-check-details', parameters);
 
 // --- Service Facilities ---
 

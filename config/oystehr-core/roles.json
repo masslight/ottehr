@@ -276,6 +276,16 @@
           "resource": [
             "RCM:Payer"
           ]
+        },
+        {
+          "action": [
+            "eRx:SearchMedication",
+            "eRx:GetMedication"
+          ],
+          "effect": "Allow",
+          "resource": [
+            "eRx:Medication"
+          ]
         }
       ]
     },
@@ -311,6 +321,7 @@
             "Zambda:Function:list-billing-outreach-tasks",
             "Zambda:Function:retry-billing-outreach-task",
             "Zambda:Function:cancel-billing-outreach-task",
+            "Zambda:Function:get-billing-outreach-history",
             "Zambda:Function:create-billing-invoice",
             "Zambda:Function:check-billing-nio-invoice",
             "Zambda:Function:preview-billing-nio-invoice",
@@ -319,6 +330,7 @@
             "Zambda:Function:search-billing-invoices",
             "Zambda:Function:get-billing-invoice",
             "Zambda:Function:record-billing-nio-invoice-payment",
+            "Zambda:Function:void-billing-nio-invoice",
             "Zambda:Function:presign-billing-invoice-payment-attachment",
             "Zambda:Function:setup-billing-nio-invoice-card",
             "Zambda:Function:list-billing-nio-invoice-payment-methods",
@@ -340,6 +352,7 @@
             "Zambda:Function:search-billing-eras",
             "Zambda:Function:create-billing-coverage",
             "Zambda:Function:tag-billing-claim",
+            "Zambda:Function:tag-billing-era",
             "Zambda:Function:delete-billing-coverage",
             "Zambda:Function:save-billing-service-facility",
             "Zambda:Function:update-billing-provider",
@@ -396,7 +409,8 @@
             "Zambda:Function:add-era-attachment",
             "Zambda:Function:rename-era-attachment",
             "Zambda:Function:delete-era-attachment",
-            "Zambda:Function:download-era-attachment"
+            "Zambda:Function:download-era-attachment",
+            "Zambda:Function:check-eligibility"
           ]
         }
       ]

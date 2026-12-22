@@ -17,7 +17,7 @@ import {
 } from 'tests/e2e/page/RadiologyPage';
 import { SideMenu } from 'tests/e2e/page/SideMenu';
 import { dismissSnackbars } from 'tests/e2e-utils/helpers/tests-utils';
-import { ResourceHandler } from 'tests/e2e-utils/resource-handler';
+import { makeUniquePatientEmail, ResourceHandler } from 'tests/e2e-utils/resource-handler';
 import { IN_HOUSE_MEDICATION_UNIT_OPTIONS } from 'utils/lib/fhir/medication-administration';
 import { FEATURE_FLAGS_CONFIG } from 'utils/lib/ottehr-config/feature-flags';
 import { radiologyStudiesConfig } from 'utils/lib/ottehr-config/radiology';
@@ -56,6 +56,8 @@ const PROCEDURE_CPT_DISPLAY = formatProcedureCptCode({ code: PROCEDURE_CPT_CODE,
 // Optional — instances without registered in-house medications skip the
 // in-house medication deletion test rather than failing the whole spec at module init.
 let MEDICATION_NAME: string | undefined;
+// Zambda integration tests create and delete "IT Med …" / "IT Medication …" in the same environment while e2e runs.
+const INTEGRATION_TEST_MEDICATION_PREFIX = 'IT Med';
 const MEDICATION_DOSE = '2'; // Test value
 const MEDICATION_UNITS = IN_HOUSE_MEDICATION_UNIT_OPTIONS[0].label;
 const MEDICATION_ROUTE = medicationApplianceRoutes.ORAL.display || 'Oral route';
@@ -73,11 +75,19 @@ test.beforeAll(async () => {
   const medications = (
     await oystehr.fhir.search<Medication>({
       resourceType: 'Medication',
-      params: [{ name: 'identifier', value: INVENTORY_MEDICATION_TYPE_CODE }],
+      params: [
+        { name: 'identifier', value: INVENTORY_MEDICATION_TYPE_CODE },
+        { name: '_count', value: '1000' },
+      ],
     })
   ).unbundle();
 
-  const firstMed = medications[0];
+  const firstMed = medications.find(
+    (medication) =>
+      !medication.identifier
+        ?.find((id) => id.system === MEDICATION_IDENTIFIER_NAME_SYSTEM)
+        ?.value?.startsWith(INTEGRATION_TEST_MEDICATION_PREFIX)
+  );
   if (!firstMed) {
     console.warn('No in-house medications registered in FHIR; the in-house medication deletion test will be skipped.');
   } else {
@@ -88,7 +98,7 @@ test.beforeAll(async () => {
     MEDICATION_NAME = nameIdentifier.value;
   }
 
-  await resourceHandler.setResources({ skipPaperwork: true });
+  await resourceHandler.setResources({ skipPaperwork: true, email: makeUniquePatientEmail() });
   await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
 });
 
@@ -316,9 +326,7 @@ test.describe('Order Deletion - Happy Path', () => {
         await orderMedicationPage.editMedicationCard.enterDose(MEDICATION_DOSE);
         await orderMedicationPage.editMedicationCard.selectUnits(MEDICATION_UNITS);
         await orderMedicationPage.editMedicationCard.selectRoute(MEDICATION_ROUTE);
-
-        // Wait for Ordered By field to load
-        await orderMedicationPage.editMedicationCard.waitForLoadOrderedBy();
+        await orderMedicationPage.editMedicationCard.selectFirstNonEmptyOrderedBy();
 
         // Click save button
         await orderMedicationPage.clickOrderMedicationButton();

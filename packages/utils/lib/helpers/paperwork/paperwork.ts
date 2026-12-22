@@ -46,6 +46,7 @@ import {
   validateQuestionnaireDataType,
 } from '../../types/data/paperwork/paperwork.types';
 import { prepareQuestionnaireResponseForHarvest } from '../../types/data/paperwork/prepareQuestionnaireItemsForHarvest';
+import { settledValueOrThrow } from '../../utils/concurrency';
 import { DOB_DATE_FORMAT } from '../../utils/date';
 
 export const PAPERWORK_PDF_ATTACHMENT_TITLE = 'Paperwork';
@@ -90,14 +91,10 @@ export async function getQuestionnaireAndValueSets(
   oystehr: Oystehr
 ): Promise<{ questionnaire: Questionnaire; valueSets: ValueSet[] }> {
   console.log(`searching for a questionnaire with canonical ${questionnaireUrl}`);
-  const questionnaire = await getCanonicalQuestionnaire(
-    { version: questionnaireVersion, url: questionnaireUrl },
-    oystehr
-  );
-
   console.log(`searching for value sets with reference ${valueSetRef}`);
-  const valueSets = (
-    await oystehr.fhir.search<ValueSet>({
+  const [questionnaireResult, valueSetBundleResult] = await Promise.allSettled([
+    getCanonicalQuestionnaire({ version: questionnaireVersion, url: questionnaireUrl }, oystehr),
+    oystehr.fhir.search<ValueSet>({
       resourceType: 'ValueSet',
       params: [
         {
@@ -105,8 +102,10 @@ export async function getQuestionnaireAndValueSets(
           value: valueSetRef,
         },
       ],
-    })
-  ).unbundle();
+    }),
+  ]);
+  const questionnaire = settledValueOrThrow(questionnaireResult);
+  const valueSets = settledValueOrThrow(valueSetBundleResult).unbundle();
   console.log(`${valueSets.length} value sets found`);
   return { questionnaire, valueSets };
 }
@@ -785,6 +784,12 @@ const REMOVABLE_FIELDS = [
   'employer-contact-email',
   'employer-contact-phone',
   'employer-contact-fax',
+  'pcp-first',
+  'pcp-last',
+  'pcp-practice',
+  'pcp-address',
+  'pcp-number',
+  'pcp-fax',
 ];
 
 /**

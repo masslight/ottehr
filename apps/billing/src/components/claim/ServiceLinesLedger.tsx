@@ -39,9 +39,9 @@ import { otherColors } from 'utils/lib/theme/billing-palette';
 import { formatNdcForDisplay, X12_ADJUSTMENT_GROUP_CODE } from 'utils/lib/types/data/billing/billing.constants';
 import { ClaimDetailResponse, ClaimRemit, ClaimRemitAdjustment } from 'utils/lib/types/data/billing/billing.types';
 import { carcDescription, PATIENT_RESP_CARC, X12_ADJUSTMENT_GROUP_LABELS } from 'utils/lib/types/data/billing/carc';
+import { adjustmentCode, isAdverseRemitStatus } from 'utils/lib/types/data/billing/era';
 import { formatCurrency } from 'utils/lib/utils/convert';
 import { formatPatientResp } from '../../constants/claimStatus';
-import { adjustmentCode, isAdverseRemitStatus } from '../../constants/era';
 import {
   adjustmentColumn,
   claimPayerNames,
@@ -59,6 +59,7 @@ import { formatDate } from '../../utils/format';
 import { CopyButton } from '../CopyButton';
 import { AdjustmentChip, AmountChip, EraStatusChip } from '../EraChips';
 import { thSx } from '../ReadOnlySection';
+import { hasAdditionalFields, showsAdditionalFields } from './AdditionalFieldsDialog';
 import { useRemitHighlightTarget } from './RemitHighlight';
 import { ServiceLineIndicators } from './ServiceLineIndicators';
 
@@ -206,16 +207,19 @@ function OpenRemitCardProvider({ children }: { children: ReactNode }): ReactElem
 
 // The claim's service lines. Once an ERA is matched, each line also lists its transactions: the
 // charge, then every remit's response to it with the CAS adjustments behind that response.
-// Each line also shows its medication (NDC) and ordering-provider indicators; clicking one opens
-// its dialog via onDrugClick / onProviderClick (indexes into claim.serviceLines).
+// Each line also shows its medication (NDC), ordering-provider and additional-fields indicators;
+// clicking one opens its dialog via onDrugClick / onProviderClick / onAdditionalFieldsClick (indexes
+// into claim.serviceLines).
 export function ServiceLinesTable({
   claim,
   onDrugClick,
   onProviderClick,
+  onAdditionalFieldsClick,
 }: {
   claim: ClaimDetailResponse;
   onDrugClick: (lineIndex: number) => void;
   onProviderClick: (lineIndex: number) => void;
+  onAdditionalFieldsClick: (lineIndex: number) => void;
 }): ReactElement {
   const hasRemits = claim.remits.length > 0;
   const { byClaimLine, other } = useMemo(
@@ -249,14 +253,18 @@ export function ServiceLinesTable({
       <ServiceLineIndicators
         drug={line.drug ?? null}
         orderingProvider={line.orderingProvider ?? null}
+        additionalFields={line}
         onDrugClick={() => onDrugClick(index)}
         onProviderClick={() => onProviderClick(index)}
+        onAdditionalFieldsClick={
+          showsAdditionalFields(claim.type, line) ? () => onAdditionalFieldsClick(index) : undefined
+        }
       />
     </TableCell>,
     ...cells((column) => column.claimLineCell(line, claim)),
   ];
   const lineExtras = (line: ServiceLine): ReactNode =>
-    line.drug || line.orderingProvider ? <ServiceLineExtras line={line} /> : null;
+    line.drug || line.orderingProvider || hasAdditionalFields(line) ? <ServiceLineExtras line={line} /> : null;
 
   return (
     <OpenRemitCardProvider>
@@ -411,7 +419,7 @@ function ExpandableLedgerRows({
   );
 }
 
-// The line's medication (NDC + dose) and ordering provider, as captions under its row.
+// The line's medication (NDC + dose), ordering provider and additional fields, as captions under its row.
 function ServiceLineExtras({ line }: { line: ServiceLine }): ReactElement {
   return (
     <>
@@ -424,6 +432,11 @@ function ServiceLineExtras({ line }: { line: ServiceLine }): ReactElement {
         <Typography variant="caption" display="block" color="text.secondary">
           Ordering Provider: {commaFormattedName(line.orderingProvider)}
           {line.orderingProvider.npi ? ` · NPI ${line.orderingProvider.npi}` : ''}
+        </Typography>
+      )}
+      {line.priorAuthorizationNumber && (
+        <Typography variant="caption" display="block" color="text.secondary">
+          Prior Authorization Number: {line.priorAuthorizationNumber}
         </Typography>
       )}
     </>

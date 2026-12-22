@@ -21,6 +21,7 @@ import {
   NIO_COVERAGE_KIND_CODE,
   NIO_EMPLOYER_KIND_CODE,
   NIO_KIND_CODE,
+  NIO_NOTES_EXTENSION_URL,
   NIO_ORGANIZATION_KIND_SYSTEM,
   NIO_PORTAL_NOTES_EXTENSION_URL,
   NIO_PREFERRED_SUBMISSION_EXTENSION_URL,
@@ -163,6 +164,7 @@ export function buildNioOrganization(input: CreateNonInsuranceOrgInput, existing
       ...(input.employer ? [{ coding: [{ system: NIO_ORGANIZATION_KIND_SYSTEM, code: NIO_EMPLOYER_KIND_CODE }] }] : []),
     ],
     ...(address ? { address: [address] } : {}),
+    ...(input.notes ? { extension: [{ url: NIO_NOTES_EXTENSION_URL, valueString: input.notes }] } : {}),
     ...(contacts.length ? { contact: contacts } : {}),
   };
 }
@@ -317,6 +319,7 @@ export function mapNonInsuranceOrganization(params: {
     .map(toNioContact)
     .filter((contact): contact is NioContact => contact !== undefined);
   const address = toNioAddress(org.address?.[0]);
+  const notes = getExtension(org, NIO_NOTES_EXTENSION_URL)?.valueString;
 
   return {
     id: org.id ?? '',
@@ -324,6 +327,7 @@ export function mapNonInsuranceOrganization(params: {
     employer: isNioEmployer(org),
     active: org.active !== false,
     ...(address ? { address } : {}),
+    ...(notes ? { notes } : {}),
     contacts,
     covers,
   };

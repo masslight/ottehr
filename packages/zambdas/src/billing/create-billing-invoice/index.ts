@@ -20,17 +20,21 @@ import { chooseJson } from 'utils/lib/helpers/oystehrApi';
 import { fillInvoiceTemplate, parseInvoiceConfigFromQR } from 'utils/lib/helpers/rcm/invoice-config';
 import { getSecret, SecretsKeys } from 'utils/lib/secrets';
 import {
+  CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY,
   PREPARE_BILLING_INVOICE_ZAMBDA_KEY,
   PrepareBillingInvoiceResponse,
   SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY,
 } from 'utils/lib/types/api/invoicing.types';
+import { BILLING_INVOICE_LIMITS } from 'utils/lib/types/data/billing/billing.constants';
 import { CreateBillingInvoiceResponse } from 'utils/lib/types/data/billing/billing.types';
 import { getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
 import {
   BILLING_INVOICE_CONFLICT_ERROR,
   FHIR_RESOURCE_NOT_FOUND,
+  INVALID_INPUT_ERROR,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { formatCurrencyFromCents } from 'utils/lib/utils/convert';
 import { formatDateConfigurable } from 'utils/lib/utils/dateUtils';
 import { getOrCreateInvoicingConfig } from '../../rcm/invoice-config/helpers';
@@ -58,26 +62,46 @@ export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promis
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, params.secrets);
   const oystehr = createBillingClient(m2mToken, params.secrets);
-  const agent = await resolveClaimActor('caller', oystehr, input.headers?.Authorization, params.secrets);
-
-  const response = await performEffect(oystehr, getStripeClient(params.secrets), params, agent);
+  const validatedInput = await complexValidation(oystehr, params, input.headers?.Authorization);
+  const response = await performEffect(oystehr, getStripeClient(params.secrets), params, validatedInput);
   return { statusCode: 200, body: JSON.stringify(response) };
 });
+
+interface CreateBillingInvoiceInput {
+  agent: ProvenanceAgent;
+  claim: Claim;
+  resources: (Claim | Location | Organization | Practitioner)[];
+}
+
+export async function complexValidation(
+  oystehr: Oystehr,
+  params: CreateBillingInvoiceParams,
+  authorizationHeader: string | undefined
+): Promise<CreateBillingInvoiceInput> {
+  const [agentResult, claimResourcesResult] = await Promise.allSettled([
+    resolveClaimActor('caller', oystehr, authorizationHeader, params.secrets),
+    oystehr.fhir
+      .search<Claim | Location | Organization | Practitioner>({
+        resourceType: 'Claim',
+        params: [{ name: '_id', value: params.claimId }, ...INVOICE_ISSUER_CLAIM_INCLUDES],
+      })
+      .then((bundle) => {
+        const resources = bundle.unbundle();
+        const claim = resources.find((resource): resource is Claim => resource.resourceType === 'Claim');
+        if (!claim) throw FHIR_RESOURCE_NOT_FOUND('Claim');
+        return { claim, resources };
+      }),
+  ]);
+  return { agent: settledValueOrThrow(agentResult), ...settledValueOrThrow(claimResourcesResult) };
+}
 
 export async function performEffect(
   oystehr: Oystehr,
   stripe: Stripe,
   params: CreateBillingInvoiceParams,
-  agent: ProvenanceAgent
+  { agent, claim, resources }: CreateBillingInvoiceInput
 ): Promise<CreateBillingInvoiceResponse> {
-  const resources = (
-    await oystehr.fhir.search<Claim | Location | Organization | Practitioner>({
-      resourceType: 'Claim',
-      params: [{ name: '_id', value: params.claimId }, ...INVOICE_ISSUER_CLAIM_INCLUDES],
-    })
-  ).unbundle();
-  const claim = resources.find((resource): resource is Claim => resource.resourceType === 'Claim');
-  if (!claim) throw FHIR_RESOURCE_NOT_FOUND('Claim');
+  const env = getSecret(SecretsKeys.ENVIRONMENT, params.secrets);
   const encounterId = getInvoiceableEncounterId(claim);
   const { questionnaireResponse } = await getOrCreateInvoicingConfig(oystehr);
   const config = parseInvoiceConfigFromQR(questionnaireResponse);
@@ -87,6 +111,19 @@ export async function performEffect(
   const visit = chooseJson<PrepareBillingInvoiceResponse>(
     await oystehr.zambda.execute({ id: PREPARE_BILLING_INVOICE_ZAMBDA_KEY, encounterId })
   );
+
+  // Checked before the draft, so a memo that is too long saves no invoice and uses no invoice number.
+  const memo = fillInvoiceTemplate(params.memo, {
+    ...visit.placeholders,
+    amountCents: params.amountCents,
+    dueDate: params.dueDate,
+  });
+  if (memo.length > BILLING_INVOICE_LIMITS.memoLength) {
+    throw INVALID_INPUT_ERROR(
+      `Invoice memo can't be longer than ${BILLING_INVOICE_LIMITS.memoLength} characters. ` +
+        `It is ${memo.length} with placeholders filled in.`
+    );
+  }
 
   let invoice = await findOrCreateDraft(oystehr, stripe, claim, params, issuer.organization);
   // Only the request that sends the invoice knows whether its SMS went out.
@@ -102,17 +139,31 @@ export async function performEffect(
         ],
       });
     }
-    ({ invoice, smsSent } = await sendDraft(oystehr, stripe, invoice, { encounterId, visit, params }));
+    ({ invoice, smsSent } = await sendDraft(oystehr, stripe, invoice, { encounterId, visit, memo, params }));
   }
 
   // Outside the draft step so a retry of a sent invoice schedules outreach an earlier attempt missed.
   if (invoice.status === 'issued') {
-    const env = getSecret(SecretsKeys.ENVIRONMENT, params.secrets);
     try {
       await produceBillingInvoiceIssuedOutreach(oystehr, invoice);
     } catch (error) {
       // The patient already has the invoice, so the send must not be reported as failed.
       console.error(`Failed to schedule outreach for Invoice/${invoice.id}:`, error);
+      await sendErrors(error, env, { invoiceId: invoice.id! });
+    }
+  }
+
+  // Outside the draft step for the same reason; payment can land before a retry, so a paid invoice counts.
+  if (invoice.status === 'issued' || invoice.status === 'balanced') {
+    try {
+      await oystehr.zambda.execute({
+        id: CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY,
+        encounterId,
+        billingAppInvoice: true,
+        invoiceId: invoice.id,
+      });
+    } catch (error) {
+      console.error(`Failed to request the statement for Invoice/${invoice.id}:`, error);
       await sendErrors(error, env, { invoiceId: invoice.id! });
     }
   }
@@ -201,13 +252,17 @@ async function sendDraft(
   oystehr: Oystehr,
   stripe: Stripe,
   draft: Invoice,
-  context: { encounterId: string; visit: PrepareBillingInvoiceResponse; params: CreateBillingInvoiceParams }
+  context: {
+    encounterId: string;
+    visit: PrepareBillingInvoiceResponse;
+    memo: string;
+    params: CreateBillingInvoiceParams;
+  }
 ): Promise<{ invoice: Invoice; smsSent?: boolean }> {
-  const { encounterId, visit, params } = context;
+  const { encounterId, visit, memo, params } = context;
   const amountCents = getBillingInvoiceClaims(draft)[0].amountCents;
   const dueDate = getBillingInvoiceDueDate(draft)!;
   const placeholders = { ...visit.placeholders, amountCents, dueDate };
-  const memo = fillInvoiceTemplate(params.memo, placeholders);
 
   let invoice = draft;
   let stripeInvoice: Stripe.Invoice;

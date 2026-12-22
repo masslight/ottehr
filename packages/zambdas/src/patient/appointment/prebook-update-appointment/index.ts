@@ -18,6 +18,7 @@ import {
   POST_TELEMED_APPOINTMENT_CANT_BE_MODIFIED_ERROR,
   SCHEDULE_NOT_FOUND_ERROR,
 } from 'utils/lib/types/errors';
+import { settledValueOrThrow, throwIfAnyRejected } from 'utils/lib/utils/concurrency';
 import { getAvailableSlotsForSchedules, normalizeSlotToUTC } from 'utils/lib/utils/scheduleUtils';
 import { updateAppointmentTime } from '../../../shared/fhir';
 import { getAuth0Token } from '../../../shared/getAuth0Token';
@@ -199,39 +200,42 @@ export const index = wrapHandler('update-appointment', async (input: ZambdaInput
   }
 
   console.log(`updating appointment with id ${appointmentID}`);
-  const updatedAppointment: Appointment = await updateAppointmentTime(
-    fhirAppointment,
-    startTime,
-    endTime,
-    oystehr,
-    keepsOwnSlot ? ownSlot : slot
-  );
   console.log('getting patient');
-  const fhirPatient: Patient = await oystehr.fhir.get({
-    resourceType: 'Patient',
-    id: getParticipantFromAppointment(updatedAppointment, 'Patient'),
-  });
+  const [updatedAppointmentResult, fhirPatientResult] = await Promise.allSettled([
+    updateAppointmentTime(fhirAppointment, startTime, endTime, oystehr, keepsOwnSlot ? ownSlot : slot),
+    (async () =>
+      oystehr.fhir.get<Patient>({
+        resourceType: 'Patient',
+        id: getParticipantFromAppointment(fhirAppointment, 'Patient'),
+      }))(),
+  ]);
+  const updatedAppointment: Appointment = settledValueOrThrow(updatedAppointmentResult);
+  const fhirPatient: Patient = settledValueOrThrow(fhirPatientResult);
 
-  if (fhirAppointment.id) {
-    const confirmationTextTask = getTaskResource(
-      TaskIndicator.confirmationMessages,
-      `Send confirmation text for appointment ${getFullestAvailableName(fhirPatient)}`,
-      fhirAppointment.id!
-    );
-    try {
-      await oystehr.fhir.create(confirmationTextTask);
-    } catch (error) {
-      console.error('Error creating confirmation text task:', error);
-      captureException(error);
-    }
-  }
+  const postUpdateResults = await Promise.allSettled([
+    (async () => {
+      if (fhirAppointment.id) {
+        const confirmationTextTask = getTaskResource(
+          TaskIndicator.confirmationMessages,
+          `Send confirmation text for appointment ${getFullestAvailableName(fhirPatient)}`,
+          fhirAppointment.id!
+        );
+        try {
+          await oystehr.fhir.create(confirmationTextTask);
+        } catch (error) {
+          console.error('Error creating confirmation text task:', error);
+          captureException(error);
+        }
+      }
+    })(),
+    createAuditEvent(AuditableZambdaEndpoints.appointmentUpdate, oystehr, input, fhirPatient.id || '', secrets),
+  ]);
+  throwIfAnyRejected(postUpdateResults);
 
   const response = {
     message: 'Successfully updated an appointment',
     appointmentID: updatedAppointment.id,
   };
-
-  await createAuditEvent(AuditableZambdaEndpoints.appointmentUpdate, oystehr, input, fhirPatient.id || '', secrets);
 
   // todo 1.10: define an output type for this, as it's actually a very tricky type that is differently shaped
   // depending on whether the slot was unavailable or not

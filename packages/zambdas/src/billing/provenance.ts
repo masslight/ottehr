@@ -42,6 +42,7 @@ import {
   CODE_SYSTEM_CLAIM_ACCIDENT_DATE_CODE,
   CODE_SYSTEM_CLAIM_INFORMATION_CATEGORY,
 } from 'utils/lib/helpers/rcm/constants';
+import { paymentStatusLabel } from 'utils/lib/helpers/rcm/payment-status';
 import { Secrets } from 'utils/lib/secrets';
 import { CLAIM_TAG_SYSTEM, MEDICARE_SECONDARY_REASON_OPTIONS } from 'utils/lib/types/data/billing/billing.constants';
 import {
@@ -54,6 +55,7 @@ import {
   CLAIM_PROVENANCE_TRANSMIT_EXTENSION_URL,
   CLAIM_RULES_ENGINE_DEVICE_IDENTIFIER,
   CLAIM_RULES_ENGINE_DEVICE_NAME,
+  CLAIM_SUBMISSION_ERROR_FIELD,
   CLAIM_SYSTEM_DEVICE_IDENTIFIER,
   CLAIM_SYSTEM_DEVICE_NAME,
   ClaimAcknowledgmentEvent,
@@ -100,6 +102,7 @@ import {
   fhirName,
   formatAddress,
   getClaimBillType,
+  getClaimRenderingProvider,
   getClaimService,
   getClaimSupportingInfo,
   getClaimType,
@@ -110,6 +113,8 @@ import {
   isInstitutionalClaim,
   readClaimItemDrug,
   readClaimItemOrderingProvider,
+  readClaimItemPriorAuthorizationNumber,
+  readClaimPriorAuthorizationNumber,
   sortClaimInsurance,
 } from './shared';
 
@@ -182,6 +187,14 @@ function joinOrderingProviders(claim: Claim): string {
   return lines.some(Boolean) ? lines.join('; ') : '';
 }
 
+function joinLinePriorAuthorizationNumbers(claim: Claim): string {
+  return (claim.item ?? [])
+    .map((item) => ({ item, number: readClaimItemPriorAuthorizationNumber(claim, item) }))
+    .filter(({ number }) => number)
+    .map(({ item, number }) => `Line ${item.sequence}: ${number}`)
+    .join('; ');
+}
+
 function projectClaim(claim: Claim): FieldProjection[] {
   const institutional = claim.type != null && isInstitutionalClaim(claim);
   const out: FieldProjection[] = [
@@ -195,7 +208,7 @@ function projectClaim(claim: Claim): FieldProjection[] {
       value: formatClaimStatusValue(field, values[field.key]),
     });
   }
-  const rendering = claim.careTeam?.[0]?.provider;
+  const rendering = getClaimRenderingProvider(claim);
   const sortedInsurance = sortClaimInsurance(claim);
   out.push(
     { field: 'diagnoses', label: 'Diagnoses', value: joinDiagnoses(claim) },
@@ -312,6 +325,16 @@ function projectClaim(claim: Claim): FieldProjection[] {
       value: joinOrderingProviders(claim),
     },
     {
+      field: 'priorAuthorizationNumber',
+      label: 'Prior Authorization Number',
+      value: readClaimPriorAuthorizationNumber(claim) ?? '',
+    },
+    {
+      field: 'linePriorAuthorizationNumbers',
+      label: 'Service Line Prior Authorization Numbers',
+      value: joinLinePriorAuthorizationNumbers(claim),
+    },
+    {
       field: 'medicareSecondaryReason',
       label: 'Medicare as Non-Primary Insurance Reason',
       value:
@@ -421,7 +444,7 @@ function projectPaymentNotice(notice: PaymentNotice): FieldProjection[] {
     {
       field: 'status',
       label: 'Status',
-      value: payment.status,
+      value: paymentStatusLabel(payment),
     },
     {
       // filters out refund reservations
@@ -1254,7 +1277,7 @@ export async function addErrorProvenanceForClaimSubmission(
     claimReference,
     extraChanges: [
       {
-        field: 'error',
+        field: CLAIM_SUBMISSION_ERROR_FIELD,
         label: 'Error',
         previousValue: null,
         newValue: error.message,

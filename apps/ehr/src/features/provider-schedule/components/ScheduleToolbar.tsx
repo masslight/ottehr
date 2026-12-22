@@ -16,9 +16,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import { DatePicker } from '@mui/x-date-pickers';
+import { DatePicker, LocalizationProvider } from '@mui/x-date-pickers';
 import { AdapterLuxon } from '@mui/x-date-pickers/AdapterLuxon';
-import { LocalizationProvider } from '@mui/x-date-pickers-pro';
 import { DateTime } from 'luxon';
 import { ReactElement, useEffect } from 'react';
 import { FormProvider, useForm } from 'react-hook-form';

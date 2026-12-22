@@ -20,6 +20,7 @@ import { AI_SURFACE } from './ScribeStage';
 import { roundedButtonSx, scaled } from './scribeTheme';
 import { SectionRail } from './SectionRail';
 import { ScribeRecommendation, TemplateRecommendation } from './types';
+import { AutochartLockReason } from './useAutochartLock';
 
 interface TemplateStageProps {
   recommendation: TemplateRecommendation;
@@ -29,6 +30,7 @@ interface TemplateStageProps {
   locked: boolean;
   /** The chart is signed and locked; the apply button says so. */
   visitLocked?: boolean;
+  lockedReason?: AutochartLockReason;
   onEdit: (patch: Partial<ScribeRecommendation>) => void;
   /** Resolves once the apply has finished, successfully or not. */
   onApply: (sectionActions: TemplateSectionActions, options?: TemplatePreviewApplyOptions) => Promise<void>;
@@ -43,11 +45,13 @@ export const TemplateStage: FC<TemplateStageProps> = ({
   templates,
   locked,
   visitLocked = false,
+  lockedReason,
   onEdit,
   onApply,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   // Shares the panel-wide single editor, so opening it here closes (and saves) any open row.
   const isEditing = useScribeRecommendationsStore((state) => state.editingId === recommendation.id);
   const setEditingId = useScribeRecommendationsStore((state) => state.setEditingId);
@@ -68,6 +72,15 @@ export const TemplateStage: FC<TemplateStageProps> = ({
       : 'This template isn’t available in this environment. Choose another one.';
   const provenance = { warning, note: detail, evidence: recommendation.evidence };
   const canStartEditing = !isApplied && !isApplying && !locked && !isEditing;
+
+  // The portalled preview's pointer events reach this tooltip and the stage never gets their mouseleave, so the
+  // tooltip ignores the pointer while blocked and forgets whether it was open once the block changes.
+  const isTooltipBlocked = isEditing || isPreviewOpen || !hasProvenance(provenance);
+  const [wasTooltipBlocked, setWasTooltipBlocked] = useState(isTooltipBlocked);
+  if (wasTooltipBlocked !== isTooltipBlocked) {
+    setWasTooltipBlocked(isTooltipBlocked);
+    setIsTooltipOpen(false);
+  }
 
   const stage = (
     <Paper
@@ -125,7 +138,7 @@ export const TemplateStage: FC<TemplateStageProps> = ({
                   </Typography>
                 </Box>
               ) : (
-                <LockedHint locked={visitLocked}>
+                <LockedHint locked={visitLocked} reason={lockedReason}>
                   <RoundedButton
                     variant="contained"
                     size="small"
@@ -195,11 +208,20 @@ export const TemplateStage: FC<TemplateStageProps> = ({
     </Paper>
   );
 
-  // As in RecommendationRow: an empty title closes the tooltip while editing, and keeping the wrapper avoids
-  // remounting the stage.
-  const title = !hasProvenance(provenance) || isEditing ? '' : <ProvenanceContent {...provenance} />;
+  // Keeping the wrapper while blocked avoids remounting the stage.
+  const title = isTooltipBlocked ? '' : <ProvenanceContent {...provenance} />;
   return (
-    <Tooltip title={title} placement="left" enterDelay={300}>
+    <Tooltip
+      title={title}
+      placement="left"
+      enterDelay={300}
+      open={isTooltipOpen && !isTooltipBlocked}
+      onOpen={() => setIsTooltipOpen(true)}
+      onClose={() => setIsTooltipOpen(false)}
+      disableHoverListener={isTooltipBlocked}
+      disableFocusListener={isTooltipBlocked}
+      disableTouchListener={isTooltipBlocked}
+    >
       {stage}
     </Tooltip>
   );

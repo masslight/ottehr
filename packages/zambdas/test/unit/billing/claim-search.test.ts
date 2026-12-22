@@ -3,7 +3,11 @@ import { Claim, ClaimResponse, Coverage, Location, Organization, Patient, Practi
 import { CANDID_PLAN_TYPE_SYSTEM } from 'utils/lib/fhir/insurance';
 import { ottehrIdentifierSystem } from 'utils/lib/fhir/systemUrls';
 import { getPayerUrl } from 'utils/lib/helpers/helpers';
-import { CODE_SYSTEM_CLAIM_TYPE, EXTENSION_CLAIM_INSURANCE_TYPE } from 'utils/lib/helpers/rcm/constants';
+import {
+  CODE_SYSTEM_CLAIM_TYPE,
+  CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE,
+  EXTENSION_CLAIM_INSURANCE_TYPE,
+} from 'utils/lib/helpers/rcm/constants';
 import { CLAIM_TAG_SYSTEM } from 'utils/lib/types/data/billing/billing.constants';
 import { AR_STAGE, AR_STAGE_NONE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
 import {
@@ -18,9 +22,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildClaimFilterParams,
   CLAIM_LIST_ELEMENTS,
+  claimMatchesInMemoryFilters,
   claimMatchesServiceDateRange,
+  claimMatchesServiceLineFilter,
   filterClaimsByPrimaryPlanType,
   getClaimServiceDate,
+  hasInMemoryClaimFilter,
   mapClaimToItem,
 } from '../../../src/billing/claim-search';
 import { getClaimTypeCoding } from '../../../src/billing/shared';
@@ -353,6 +360,25 @@ describe('mapClaimToItem: rendering provider', () => {
     expect(item.renderingProvider).toBe('Riverside Group');
   });
 
+  it('names the member in the rendering role, not the referring provider listed before it', () => {
+    const member = (sequence: number, code: string, reference: string): NonNullable<Claim['careTeam']>[number] => ({
+      sequence,
+      provider: { reference },
+      role: { coding: [{ system: CODE_SYSTEM_OYSTEHR_CLAIM_REFERRING_PROVIDER_TYPE, code }] },
+    });
+    const claim: Claim = {
+      ...makeClaim('claim-1', 100),
+      careTeam: [member(1, 'DN', 'Practitioner/referring'), member(2, '82', 'Practitioner/rendering')],
+    };
+    const providers: Practitioner[] = [
+      { resourceType: 'Practitioner', id: 'referring', name: [{ family: 'Reed', given: ['Rita'] }] },
+      { resourceType: 'Practitioner', id: 'rendering', name: [{ family: 'Black', given: ['Oliver'] }] },
+    ];
+
+    const item = mapClaimToItem(claim, makeLookups(new Map(), new Map(), providers));
+    expect(item.renderingProvider).toBe('Black, Oliver');
+  });
+
   it('leaves the column blank when the claim has no care team', () => {
     const item = mapClaimToItem(makeClaim('claim-1', 100), makeLookups(new Map()));
     expect(item.renderingProvider).toBe('');
@@ -401,6 +427,12 @@ describe('CLAIM_LIST_ELEMENTS', () => {
       value: 250,
       currency: 'USD',
     },
+    extension: [
+      {
+        url: 'https://fhir.ottehr.com/billing/non-insurance-payer',
+        valueReference: { reference: 'Organization/nio-1', display: 'FedEx' },
+      },
+    ],
     patient: {
       reference: 'Patient/patient-1',
     },
@@ -609,6 +641,7 @@ describe('CLAIM_LIST_ELEMENTS', () => {
     expect(fromFull.memberId).toBe('MEM-1');
     expect(fromFull.rulesEngine).toBe('claim-submission');
     expect(fromFull.payerName).toBe('Acme Health');
+    expect(fromFull.nonInsurancePayerName).toBe('FedEx');
   });
 
   it.each(narrowedFixtures)(
@@ -671,6 +704,72 @@ describe('claim search service date', () => {
   it('includes same-day claims when bounds are passed as ISO datetimes', () => {
     const claim = makeServiceDatedClaim('2026-07-21', '2026-07-19');
     expect(claimMatchesServiceDateRange(claim, '2026-07-19T00:00:00Z', '2026-07-19T23:59:59Z')).toBe(true);
+  });
+});
+
+describe('claim search service lines', () => {
+  const line = (cpt: string, modifiers: string[], pos?: string): NonNullable<Claim['item']>[number] => ({
+    sequence: 1,
+    productOrService: { coding: [{ system: 'http://www.ama-assn.org/go/cpt', code: cpt }] },
+    modifier: modifiers.map((code) => ({ coding: [{ code }] })),
+    ...(pos ? { locationCodeableConcept: { coding: [{ code: pos }] } } : {}),
+  });
+  const claimWith = (...items: NonNullable<Claim['item']>): Claim => ({
+    ...makeClaim('c-1', 100),
+    item: items,
+  });
+  const claim = claimWith(line('99213', ['25'], '11'), line('87880', ['QW'], '20'));
+
+  it('matches every claim when no line filter is set', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(), {})).toBe(true);
+    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: [], modifier: [], placeOfService: [] })).toBe(true);
+  });
+
+  it('matches a claim with a line carrying any one of the CPT codes', () => {
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99999', '99213'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99214'] })).toBe(false);
+  });
+
+  it('matches modifiers and places of service, ignoring case and whitespace', () => {
+    expect(claimMatchesServiceLineFilter(claim, { modifier: ['qw'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { modifier: [' 59 '] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['20'] })).toBe(true);
+    expect(claimMatchesServiceLineFilter(claim, { placeOfService: ['22'] })).toBe(false);
+  });
+
+  it('requires one line to match every filter, not the filters spread over lines', () => {
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['25'], placeOfService: ['11'] })).toBe(
+      true
+    );
+    // 99213 is on the office line and QW on the urgent care line.
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['99213'], modifier: ['QW'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claim, { cptCode: ['87880'], placeOfService: ['11'] })).toBe(false);
+  });
+
+  it('matches a modifier on any position of the line', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(line('20610', ['RT', '59'])), { modifier: ['59'] })).toBe(true);
+  });
+
+  it('never matches a claim without service lines or the asked-for fields', () => {
+    expect(claimMatchesServiceLineFilter(claimWith(), { cptCode: ['99213'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { modifier: ['25'] })).toBe(false);
+    expect(claimMatchesServiceLineFilter(claimWith(line('99213', [])), { placeOfService: ['11'] })).toBe(false);
+  });
+
+  it('combines the line filters with the service date range', () => {
+    const dated = claimWith({ ...line('99213', [], '11'), servicedPeriod: { start: '2026-07-19' } });
+    expect(hasInMemoryClaimFilter({ cptCode: ['99213'] })).toBe(true);
+    expect(hasInMemoryClaimFilter({ cptCode: [] })).toBe(false);
+    expect(
+      claimMatchesInMemoryFilters(dated, {
+        cptCode: ['99213'],
+        serviceDateFrom: '2026-07-01',
+        serviceDateTo: '2026-07-31',
+      })
+    ).toBe(true);
+    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99213'], serviceDateFrom: '2026-08-01' })).toBe(false);
+    expect(claimMatchesInMemoryFilters(dated, { cptCode: ['99214'], serviceDateFrom: '2026-07-01' })).toBe(false);
   });
 });
 

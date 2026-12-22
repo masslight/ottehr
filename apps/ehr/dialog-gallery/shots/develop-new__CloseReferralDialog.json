@@ -1,0 +1,75 @@
+{
+  "id": "develop-new/CloseReferralDialog",
+  "status": "ok",
+  "title": "Close a referral (reason and outcome)",
+  "source": "apps/ehr/src/features/referrals/CloseReferralDialog.tsx",
+  "base": "AppDialog",
+  "kind": "destructive-confirm",
+  "where": "Visit → Plan → Referrals card → saved referral → \"Close\"; also Patient → Referrals tab",
+  "notes": "Mounted directly (the form mounts it only while open); as first met, no reason picked yet.",
+  "shot": "develop-new__CloseReferralDialog.png",
+  "full": "develop-new__CloseReferralDialog.full.png",
+  "measured": {
+    "surfaceCount": 1,
+    "paper": {
+      "width": 444,
+      "height": 256,
+      "padding": "0px",
+      "radius": "4px",
+      "maxWidth": "444px",
+      "muiMaxWidth": "Xs",
+      "fullWidth": true,
+      "fullScreen": false
+    },
+    "title": {
+      "text": "Close referral",
+      "isDialogTitle": true,
+      "fontSize": "24px",
+      "fontWeight": "500",
+      "color": "rgb(15, 52, 124)",
+      "padding": "0px",
+      "align": "start"
+    },
+    "content": {
+      "padding": "8px 24px 20px",
+      "dividers": false
+    },
+    "actions": {
+      "justify": "flex-end",
+      "padding": "8px 24px 20px",
+      "labels": [
+        "Cancel",
+        "Close Referral"
+      ]
+    },
+    "variant": "destructive",
+    "size": "xs",
+    "hasDialogActions": true,
+    "hasCloseIcon": true,
+    "buttons": [
+      {
+        "label": "Cancel",
+        "variant": "outlined",
+        "color": "Primary",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 24
+      },
+      {
+        "label": "Close Referral",
+        "variant": "contained",
+        "color": "Error",
+        "inActions": true,
+        "radius": "100px",
+        "textTransform": "none",
+        "fontWeight": "500",
+        "height": 32,
+        "x": 293
+      }
+    ]
+  },
+  "unmatched": []
+}

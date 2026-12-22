@@ -37,6 +37,10 @@ vi.mock('ui-components/lib/components/InputMask', async () => {
   };
 });
 
+vi.mock('src/hooks/useEligibilityConfig', () => ({
+  useResolvedEligibilityConfig: () => ({ shortListCodes: ['UC'], primaryCode: 'UC' }),
+}));
+
 const executeZambdaMock = vi.hoisted(() => vi.fn());
 vi.mock('src/hooks/useAppClients', () => ({
   useApiClients: () => ({ oystehr: undefined, oystehrZambda: { zambda: { execute: executeZambdaMock } } }),
@@ -604,6 +608,12 @@ describe('InsuranceSection — eligibility date of service', () => {
     expect(getDateOfServiceLabel('2025-03-04', '2026-01-01T12:00:00.000Z')).toBe('DOS 03/04/2025');
     expect(getDateOfServiceLabel('2026-01-01', '2026-01-01T12:00:00.000Z')).toBeUndefined();
     expect(getDateOfServiceLabel(undefined, '2026-01-01T12:00:00.000Z')).toBeUndefined();
+  });
+
+  it('compares the date of service with the check day in the given timezone', () => {
+    const checkedAt = '2026-12-11T05:30:00.000Z'; // Dec 11 in New York, Dec 10 in Los Angeles
+    expect(getDateOfServiceLabel('2026-12-10', checkedAt, 'America/New_York')).toBe('DOS 12/10/2026');
+    expect(getDateOfServiceLabel('2026-12-10', checkedAt, 'America/Los_Angeles')).toBeUndefined();
   });
 });
 

@@ -6,8 +6,8 @@
  *   1. Shape — one snapshot per section and one for the visit note: the new API contract.
  *   2. Adapter — the visit note presented as the two whole-chart shapes the PDF composers read.
  *   3. Boundary — every search a section issues is anchored to the encounter (or to its patient through
- *      _has:Encounter), the foreign patient's resources in the store never surface, the note types keep
- *      the scope the progress note has always shown, and the request budget of the visit note is explicit.
+ *      _has:Encounter), the foreign patient's resources in the store never surface, each note type keeps
+ *      its scope, and the request budget of the visit note is explicit.
  */
 import { Appointment, Condition, Encounter, FhirResource, Patient } from 'fhir/r4b';
 import {
@@ -182,7 +182,7 @@ describe('chart sections — golden fixture', () => {
       expect(everything).not.toContain(FOREIGN_IDS.encounterId);
     });
 
-    it('scopes note types the way the progress note always has: visit lists per encounter, history across the patient', async () => {
+    it('scopes note types per type: visit lists per encounter, history across the patient', async () => {
       const previousEncounter: Encounter = {
         resourceType: 'Encounter',
         id: PREVIOUS_ENCOUNTER_ID,

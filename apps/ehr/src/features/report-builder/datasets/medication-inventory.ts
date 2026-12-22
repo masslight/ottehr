@@ -24,6 +24,7 @@ async function fetchAdHocMedicationInventory({
   oystehrZambda,
   queryClient,
   dateRange,
+  savedReportId,
 }: FetchContext): Promise<AdHocRow[]> {
   const result = await queryClient.fetchQuery({
     queryKey: ['adhoc-medication-inventory', dateRange],
@@ -32,6 +33,7 @@ async function fetchAdHocMedicationInventory({
         datasetId: MEDICATION_INVENTORY_DATASET_ID,
         dateRange,
         options: {},
+        savedReportId,
       }),
     staleTime: ADHOC_QUERY_STALE_MS,
   });
@@ -41,6 +43,7 @@ async function fetchAdHocMedicationInventory({
 
 export const medicationInventoryDataset: AdHocDataset = {
   id: MEDICATION_INVENTORY_DATASET_ID,
+  rowKey: 'entryId',
   label: LABEL,
   description: DESCRIPTION,
   options: layerOptions(MEDICATION_INVENTORY_LAYERS),

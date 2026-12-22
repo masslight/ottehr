@@ -9,7 +9,7 @@ import { findOpenReferralTasks, referralTaskOverdueRequest } from './referral-ta
 
 export const markReferralSent = async (
   referralId: string,
-  faxedVersionId: string | undefined,
+  sentVersionId: string | undefined,
   oystehr: Oystehr
 ): Promise<void> => {
   try {
@@ -20,8 +20,8 @@ export const markReferralSent = async (
     if (!isReferralServiceRequest(serviceRequest)) return;
     const status = getReferralStatus(serviceRequest);
     if (status !== 'not-sent' && status !== 'given-to-patient') return;
-    if (!faxedVersionId || serviceRequest.meta?.versionId !== faxedVersionId) {
-      logChangedSinceFaxed(referralId);
+    if (!sentVersionId || serviceRequest.meta?.versionId !== sentVersionId) {
+      logChangedSinceBuilt(referralId);
       return;
     }
     const sentAt = DateTime.now().toUTC().toISO() ?? new Date().toISOString();
@@ -31,7 +31,7 @@ export const markReferralSent = async (
           method: 'PUT',
           url: `/ServiceRequest/${referralId}`,
           resource: withReferralDetails(serviceRequest, { status: 'sent', sentAt }),
-          ifMatch: makeOptimisticLockIfMatchHeader(faxedVersionId),
+          ifMatch: makeOptimisticLockIfMatchHeader(sentVersionId),
         },
         ...openTasks.map((task) => referralTaskOverdueRequest(task, sentAt)),
       ],
@@ -39,7 +39,7 @@ export const markReferralSent = async (
     console.log(`[referral] marked ServiceRequest/${referralId} sent`);
   } catch (error) {
     if (isFhirVersionConflictError(error)) {
-      logChangedSinceFaxed(referralId);
+      logChangedSinceBuilt(referralId);
       return;
     }
     console.error(`[referral] failed to mark ServiceRequest/${referralId} sent`, error);
@@ -47,5 +47,5 @@ export const markReferralSent = async (
   }
 };
 
-const logChangedSinceFaxed = (referralId: string): void =>
-  console.warn(`[referral] ServiceRequest/${referralId} changed after its fax was built; not marking it sent`);
+const logChangedSinceBuilt = (referralId: string): void =>
+  console.warn(`[referral] ServiceRequest/${referralId} changed after its packet was built; not marking it sent`);

@@ -1,5 +1,6 @@
 import Oystehr from '@oystehr/sdk';
 import { APIGatewayProxyResult } from 'aws-lambda';
+import { CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY } from 'utils/lib/types/api/invoicing.types';
 import { BillingInvoiceStatementInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
 import { MISCONFIGURED_ENVIRONMENT_ERROR } from 'utils/lib/types/errors';
 import { checkOrCreateM2MClientToken } from '../../shared/auth';
@@ -11,7 +12,6 @@ import { getInvoiceEncounterId } from '../invoices';
 import { createBillingClient } from '../shared';
 
 const ZAMBDA_NAME = 'create-billing-invoice-statement';
-const CREATE_GENERATE_STATEMENT_TASK_ZAMBDA_KEY = 'create-generate-statement-task';
 
 let m2mToken: string;
 

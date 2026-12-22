@@ -61,7 +61,7 @@ export function validateRequestParameters(
 
   return {
     userId: params.userId,
-    data: params.data,
+    data: validatedParsed.data.data,
     secrets,
     userToken,
   };

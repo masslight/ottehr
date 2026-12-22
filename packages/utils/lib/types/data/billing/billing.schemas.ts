@@ -24,12 +24,14 @@ import {
   ERA_STATUSES,
   MANUAL_ERA_LIMITS,
   NDC_REGEX,
+  PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH,
   REFRESH_REPORT_KINDS,
   TAG_NAME_FORBIDDEN_CHARACTERS,
   TAG_NAME_FORBIDDEN_CHARACTERS_ERROR,
   X12_ADJUSTMENT_GROUP_CODES,
 } from './billing.constants';
 import { CHARGE_ITEM_DEFINITION_DEFAULTS } from './billing.types';
+import { ClaimFilterConditionSchema } from './claim-filters.schemas';
 import { CLAIM_NOTE_MAX_LENGTH } from './claim-history';
 import {
   CLAIM_STATUS_FIELD_KEYS,
@@ -37,6 +39,7 @@ import {
   ClaimStatusFieldKey,
   isValidClaimStatusValue,
 } from './claim-status';
+import { CLAIMS_LIST_COLUMN_IDS, isClaimsListColumnId } from './claims-list-columns';
 import { RULES_ENGINE_INSURANCES, RULES_ENGINE_SUBMISSION_TYPES } from './rules-engine.constants';
 
 const nonEmptyString = z.string().trim().min(1);
@@ -96,6 +99,12 @@ export const VoidEraInputSchema = z.object({
   eraId: nonEmptyString,
 });
 
+// How a tag filter's included tags match: 'any' keeps a record with at least one of them, 'all'
+// only one with every one. Shared by the claim and ERA searches.
+export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
+export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
+export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
+
 export const SearchErasInputSchema = z.object({
   // ERA-level filters (work for matched + unmatched)
   status: z.enum(ERA_STATUSES).optional(),
@@ -107,6 +116,11 @@ export const SearchErasInputSchema = z.object({
   payerId: nonEmptyString.optional(),
   payerName: nonEmptyString.optional(),
   matchingStatus: nonEmptyString.optional(),
+  // ERA tags, matched the way the claim search matches claim tags
+  tag: oneOrMany(nonEmptyString).optional(),
+  tagMatch: ClaimTagMatchSchema.optional(),
+  // ERAs carrying any of these tags are left out.
+  excludeTag: oneOrMany(nonEmptyString).optional(),
   // Claim-level filters (only ERAs with matched claims satisfying these)
   claimStatus: nonEmptyString.optional(),
   dosFrom: nonEmptyString.optional(),
@@ -133,6 +147,12 @@ export const DeleteBillingTagInputSchema = z.object({
 
 export const TagBillingClaimInputSchema = z.object({
   claimId: z.string().uuid(),
+  action: z.enum(['add', 'remove']),
+  tagName: nonEmptyString,
+});
+
+export const TagBillingEraInputSchema = z.object({
+  eraId: nonEmptyString,
   action: z.enum(['add', 'remove']),
   tagName: nonEmptyString,
 });
@@ -192,10 +212,6 @@ export const ClaimSortSchema = z.object({
   direction: z.enum(['asc', 'desc']),
 });
 
-export const CLAIM_TAG_MATCH_MODES = ['any', 'all'] as const;
-export const ClaimTagMatchSchema = z.enum(CLAIM_TAG_MATCH_MODES);
-export type ClaimTagMatch = z.output<typeof ClaimTagMatchSchema>;
-
 export const SearchBillingClaimsInputSchema = z.object({
   searchText: nonEmptyString.optional(),
   // Limit search to patient names and claim IDs.
@@ -224,18 +240,54 @@ export const SearchBillingClaimsInputSchema = z.object({
   nonInsurancePayerId: oneOrMany(nonEmptyString.uuid()).optional(),
   service: oneOrMany(nonEmptyString).optional(),
   patientId: oneOrMany(nonEmptyString).optional(),
+  cptCode: oneOrMany(nonEmptyString).optional(),
+  modifier: oneOrMany(nonEmptyString).optional(),
+  placeOfService: oneOrMany(nonEmptyString).optional(),
   // Unset keeps the default order: most recently updated first.
   sort: ClaimSortSchema.optional(),
   offset: nonNegativeInt.optional(),
   pageSize: nonNegativeInt.optional(),
 });
 
+// The columns to write, in order: the ones the claims list shows. Unset writes every column. Ids
+// this deployment doesn't know (e.g. a column the app shipped before these zambdas) and repeats are
+// dropped rather than refused, so the export still runs; at least one known column must remain.
+const claimExportColumnsSchema = z
+  .array(z.string())
+  .transform((ids) => [...new Set(ids)].filter(isClaimsListColumnId))
+  .pipe(z.array(z.enum(CLAIMS_LIST_COLUMN_IDS)).min(1, 'Choose at least one column the claims list has'))
+  .optional();
+
 export const ExportBillingClaimsInputSchema = SearchBillingClaimsInputSchema.omit({
   patientNameOnly: true,
   sort: true,
   offset: true,
   pageSize: true,
+}).extend({
+  columns: claimExportColumnsSchema,
 });
+
+export const SearchBillingClaimsInputV2Schema = z
+  .object({
+    searchText: nonEmptyString.optional(),
+    filters: z.array(ClaimFilterConditionSchema),
+    sort: ClaimSortSchema.optional(),
+    offset: nonNegativeInt.optional(),
+    pageSize: nonNegativeInt.optional(),
+  })
+  .strict();
+
+export const ExportBillingClaimsInputV2Schema = z
+  .object({
+    searchText: nonEmptyString.optional(),
+    filters: z.array(ClaimFilterConditionSchema),
+    columns: claimExportColumnsSchema,
+  })
+  .strict();
+
+// Whether a claim search or export body is V2: it carries `filters`.
+export const isClaimSearchV2Body = (body: unknown): boolean =>
+  typeof body === 'object' && body !== null && 'filters' in body;
 
 export const GetBillingClaimsExportStatusInputSchema = z.object({
   taskId: nonEmptyString,
@@ -288,6 +340,14 @@ const claimDiagnosisSchema = z.object({
   display: z.string().optional(),
 });
 
+const priorAuthorizationNumberSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9]+$/, 'Prior authorization number can only contain letters and digits')
+  .max(
+    PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH,
+    `Prior authorization number can't be longer than ${PRIOR_AUTHORIZATION_NUMBER_MAX_LENGTH} characters`
+  );
+
 const claimServiceLineSchema = z.object({
   cptCode: nonEmptyString,
   units: z.number().positive(),
@@ -325,6 +385,7 @@ const claimServiceLineSchema = z.object({
       }
     })
     .optional(),
+  priorAuthorizationNumber: priorAuthorizationNumberSchema.optional(),
 });
 
 export const GetServiceFacilityInputSchema = z.object({
@@ -464,6 +525,7 @@ export const CreateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     license: billingProviderLicenseSchema.optional(),
     taxId: billingTaxIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal('organization'),
@@ -474,6 +536,7 @@ export const CreateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     taxId: billingTaxIdSchema.optional(),
     stripeAccountId: billingStripeAccountIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean().default(false),
   }),
 ]);
 
@@ -499,6 +562,7 @@ export const UpdateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     license: billingProviderLicenseSchema.optional(),
     taxId: billingTaxIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean(),
   }),
   z.object({
     kind: z.literal('organization'),
@@ -511,6 +575,7 @@ export const UpdateBillingProviderInputSchema = z.discriminatedUnion('kind', [
     taxId: billingTaxIdSchema.optional(),
     stripeAccountId: billingStripeAccountIdSchema.optional(),
     address: billingProviderAddressSchema.optional(),
+    isDefaultBillingProvider: z.boolean(),
   }),
 ]);
 
@@ -609,6 +674,7 @@ export const CreateBillingClaimFromEncounterInputSchema = z.object({
 
 export const CreateBillingClaimTaskInputSchema = z.object({
   encounterId: z.string().uuid(),
+  patientId: z.string().uuid(),
 });
 
 export const UpdateBillingClaimTaskInputSchema = z.object({
@@ -725,7 +791,13 @@ const updateBillingResourceUnion = z.discriminatedUnion('resourceType', [
           .optional(),
         nonInsurancePayer: z.object({ id: nonEmptyString.uuid() }).nullable().optional(),
         diagnoses: z.array(claimDiagnosisSchema).optional(),
-        serviceLines: z.array(claimServiceLineSchema).optional(),
+        serviceLines: z
+          .array(
+            claimServiceLineSchema.extend({
+              sequence: z.number().int().positive().optional(),
+            })
+          )
+          .optional(),
         medicareSecondaryReasonCode: nonEmptyString.optional().or(z.literal('')),
         billType: nonEmptyString.min(4).max(4).optional().or(z.literal('')),
         patientDischargeStatusCode: nonEmptyString.max(2).optional().or(z.literal('')),
@@ -736,6 +808,7 @@ const updateBillingResourceUnion = z.discriminatedUnion('resourceType', [
         accidentType: z.array(z.enum([...CLAIM_ACCIDENT_TYPES] as [string, ...string[]])).optional(),
         accidentState: nonEmptyString.optional().or(z.literal('')),
         accidentDate: nonEmptyString.optional().or(z.literal('')),
+        priorAuthorizationNumber: priorAuthorizationNumberSchema.optional().or(z.literal('')),
       })
       .superRefine((data, ctx) => {
         for (const message of claimAccidentProblems(data)) {
@@ -867,7 +940,7 @@ const isoMonth = z
   .string()
   .regex(/^\d{4}-\d{2}$/, 'Expected an ISO month (YYYY-MM)')
   .refine(isCalendarDate, 'Not a valid calendar month');
-const dateWindowIsOrdered = (from?: string, to?: string): boolean => !from || !to || from <= to;
+const dateWindowIsOrdered = (from?: string, to?: string): boolean => !from || !to || Date.parse(from) <= Date.parse(to);
 const DATE_WINDOW_MESSAGE = { message: 'dateFrom must not be after dateTo', path: ['dateFrom'] };
 
 export const GetBillingReportInputSchema = z.object({
@@ -985,13 +1058,31 @@ export const GetBillingInvoiceInputSchema = z.object({
   invoiceId: nonEmptyString.uuid(),
 });
 
-export const ListBillingOutreachTasksInputSchema = z.object({
-  status: nonEmptyString.optional(),
-  // A full billing patient, claim or invoice ID, or the start of a patient's name.
-  searchText: nonEmptyString.optional(),
-  offset: nonNegativeInt.optional(),
-  pageSize: nonNegativeInt.optional(),
-});
+const offsetDateTime = z.string().datetime({ offset: true });
+
+export const ListBillingOutreachTasksInputSchema = z
+  .object({
+    // status, actionType and triggerEvent each take one value or several separated by commas.
+    status: nonEmptyString.optional(),
+    actionType: nonEmptyString.optional(),
+    triggerEvent: nonEmptyString.optional(),
+    dueDateFrom: offsetDateTime.optional(),
+    dueDateTo: offsetDateTime.optional(),
+    createdFrom: offsetDateTime.optional(),
+    createdTo: offsetDateTime.optional(),
+    // A full billing patient, claim or invoice ID, or the start of a patient's name.
+    searchText: nonEmptyString.optional(),
+    offset: nonNegativeInt.optional(),
+    pageSize: nonNegativeInt.optional(),
+  })
+  .refine((data) => dateWindowIsOrdered(data.dueDateFrom, data.dueDateTo), {
+    message: 'dueDateFrom must not be after dueDateTo',
+    path: ['dueDateFrom'],
+  })
+  .refine((data) => dateWindowIsOrdered(data.createdFrom, data.createdTo), {
+    message: 'createdFrom must not be after createdTo',
+    path: ['createdFrom'],
+  });
 
 export const BillingOutreachTaskInputSchema = z.object({
   taskId: nonEmptyString.uuid(),
@@ -1330,6 +1421,27 @@ export const DownloadEraAttachmentInputSchema = z.object({
   documentReferenceId: nonEmptyString,
 });
 
+export const CheckEligibilityInputSchema = z
+  .object({
+    patientId: z.string().uuid(),
+    coverageType: insuranceTypeSchema.optional(),
+    coverageId: z.string().uuid().optional(),
+    billingProviderRef: nonEmptyString.optional(),
+    servicedDate: isoDate.optional(),
+  })
+  .refine((data) => (!data.coverageType || !data.coverageId) && !data.coverageType !== !data.coverageId, {
+    message: 'either "coverageType" or "coverageId" must be defined, but not both',
+    path: ['coverageId'],
+  });
+
+export const GetEligibilityChecksSchema = z.object({
+  patientId: z.string().uuid(),
+});
+
+export const GetEligibilityChecksDetailsSchema = z.object({
+  responseId: z.string().uuid(),
+});
+
 export type GetClaimDetailInput = z.output<typeof GetClaimDetailInputSchema>;
 export type GetClaimHistoryInput = z.output<typeof GetClaimHistoryInputSchema>;
 export type AddClaimNoteInput = z.output<typeof AddClaimNoteInputSchema>;
@@ -1341,11 +1453,14 @@ export type SearchErasInput = z.output<typeof SearchErasInputSchema>;
 export type SaveBillingTagInput = z.output<typeof SaveBillingTagInputSchema>;
 export type DeleteBillingTagInput = z.output<typeof DeleteBillingTagInputSchema>;
 export type TagBillingClaimInput = z.output<typeof TagBillingClaimInputSchema>;
+export type TagBillingEraInput = z.output<typeof TagBillingEraInputSchema>;
 export type SetClaimStatusInput = z.output<typeof SetClaimStatusInputSchema>;
 export type GetPatientDetailInput = z.output<typeof GetPatientDetailInputSchema>;
 export type GetPatientCoveragesInput = z.output<typeof GetPatientCoveragesInputSchema>;
 export type GetBillingBillingProviderInput = z.output<typeof GetBillingProviderInputSchema>;
 export type SearchBillingClaimsInput = z.output<typeof SearchBillingClaimsInputSchema>;
+export type SearchBillingClaimsInputV2 = z.output<typeof SearchBillingClaimsInputV2Schema>;
+export type SearchBillingClaimsRequest = SearchBillingClaimsInput | SearchBillingClaimsInputV2;
 export type ClaimSort = z.output<typeof ClaimSortSchema>;
 export type ClaimSortField = ClaimSort['field'];
 export type GetBillingReportInput = z.output<typeof GetBillingReportInputSchema>;
@@ -1354,6 +1469,8 @@ export type GetBillingPaymentsReportDrilldownInput = z.output<typeof GetBillingP
 export type PatientPaymentsDrilldownParams = z.output<typeof PatientPaymentsDrilldownParamsSchema>;
 export type NetCollectionsDrilldownParams = z.output<typeof NetCollectionsDrilldownParamsSchema>;
 export type ExportBillingClaimsInput = z.output<typeof ExportBillingClaimsInputSchema>;
+export type ExportBillingClaimsInputV2 = z.output<typeof ExportBillingClaimsInputV2Schema>;
+export type ExportBillingClaimsRequest = ExportBillingClaimsInput | ExportBillingClaimsInputV2;
 export type GetBillingClaimsExportStatusInput = z.output<typeof GetBillingClaimsExportStatusInputSchema>;
 export type SearchBillingPatientARClaimsInput = z.output<typeof SearchBillingPatientARClaimsInputSchema>;
 export type GetBillingPatientBalanceInput = z.output<typeof GetBillingPatientBalanceInputSchema>;
@@ -1428,3 +1545,6 @@ export type AddEraAttachmentInput = z.output<typeof AddEraAttachmentInputSchema>
 export type RenameEraAttachmentInput = z.output<typeof RenameEraAttachmentInputSchema>;
 export type DeleteEraAttachmentInput = z.output<typeof DeleteEraAttachmentInputSchema>;
 export type DownloadEraAttachmentInput = z.output<typeof DownloadEraAttachmentInputSchema>;
+export type CheckEligibilityInput = z.output<typeof CheckEligibilityInputSchema>;
+export type GetEligibilityChecksInput = z.output<typeof GetEligibilityChecksSchema>;
+export type GetEligibilityCheckDetailsInput = z.output<typeof GetEligibilityChecksDetailsSchema>;

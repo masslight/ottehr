@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider, QueryObserverResult } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { CoverageCheckWithDetails } from 'utils/lib/types/api/patient-account';
 import {
   BillingCoverageOption,
   ClaimDetailResponse,
@@ -67,6 +69,7 @@ vi.mock('../../src/hooks/useAppClients', () => ({
   }),
 }));
 vi.mock('../../src/hooks/useInvoicingInBillingApp', () => ({ useInvoicingInBillingApp: () => false }));
+vi.mock('../../src/hooks/useGetEligibilityChecks', () => ({ useGetEligibilityChecks: () => [[], () => {}] }));
 
 const { enqueueSnackbarMock } = vi.hoisted(() => ({ enqueueSnackbarMock: vi.fn() }));
 
@@ -100,6 +103,8 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   patientGender: 'female',
   patientId: 'patient-1',
   patientOriginalId: 'patient-orig-1',
+  patientClinicalId: 'patient-clinical-1',
+  patientFriendlyId: 'PID-1',
   patientAddress: '',
   patientAddressParts: emptyAddressParts,
   coverageFhirId: '',
@@ -173,6 +178,7 @@ export const makeClaim = (arStage: string): ClaimDetailResponse => ({
   accidentType: [],
   accidentState: '',
   accidentDate: '',
+  priorAuthorizationNumber: '',
   attachments: [],
 });
 
@@ -230,13 +236,22 @@ const cellTexts = (row: HTMLElement | null): (string | null)[] => {
 };
 
 function renderDetail(): void {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
   render(
-    <MemoryRouter initialEntries={['/claims/claim-1']}>
-      <Routes>
-        <Route path="/claims/:id" element={<ClaimDetail />} />
-        <Route path="/eras/:id" element={<div>ERA page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/claims/claim-1']}>
+        <Routes>
+          <Route path="/claims/:id" element={<ClaimDetail />} />
+          <Route path="/eras/:id" element={<div>ERA page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 
@@ -249,6 +264,13 @@ describe('ClaimDetail — payer links', () => {
   ] as const)(
     'links %s payer %s only when its identity is available',
     async (coverageType, payorId, payorFhirId, href) => {
+      const queryClient = new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+          },
+        },
+      });
       getBillingCoverageMock.mockResolvedValue({
         id: 'coverage-1',
         status: 'active',
@@ -259,14 +281,21 @@ describe('ClaimDetail — payer links', () => {
       } satisfies BillingCoverageOption);
       render(
         <MemoryRouter>
-          <InsuranceSection
-            coverageType={coverageType}
-            getCoverageIdFromClaim={() => 'coverage-1'}
-            claim={makeClaim(AR_STAGE.insurancePayer)}
-            updateResource={vi.fn()}
-            showAddButton={false}
-            onAdd={vi.fn()}
-          />
+          <QueryClientProvider client={queryClient}>
+            <InsuranceSection
+              coverageType={coverageType}
+              getCoverageIdFromClaim={() => 'coverage-1'}
+              claim={makeClaim(AR_STAGE.insurancePayer)}
+              updateResource={vi.fn()}
+              refetchClaim={vi.fn()}
+              showAddButton={false}
+              onAdd={vi.fn()}
+              eligibilityChecks={[]}
+              refetchEligibilityChecks={async (): Promise<QueryObserverResult<CoverageCheckWithDetails[], Error>> => {
+                return {} as QueryObserverResult<CoverageCheckWithDetails[], Error>;
+              }}
+            />
+          </QueryClientProvider>
         </MemoryRouter>
       );
 
@@ -1173,6 +1202,16 @@ describe('ClaimDetail — patient payments', () => {
           method: 'card',
           description: 'partial refund',
           status: 'active',
+          outcome: 'complete',
+        },
+        {
+          paymentNoticeId: 'pn-3',
+          paymentDate: '2026-07-12',
+          amount: -5,
+          method: 'card',
+          description: 'refund awaiting stripe',
+          status: 'active',
+          outcome: 'queued',
         },
       ],
     });
@@ -1193,6 +1232,19 @@ describe('ClaimDetail — patient payments', () => {
       .getAllByRole('cell')
       .map((cell) => cell.textContent);
     expect(refundCells).toEqual(['07/11/2026', 'card', 'partial refund', '-', 'Refunded', '-$20.00']);
+
+    const pendingRefundRow = screen.getByText('refund awaiting stripe').closest('tr');
+    const pendingRefundCells = within(pendingRefundRow as HTMLElement)
+      .getAllByRole('cell')
+      .map((cell) => cell.textContent);
+    expect(pendingRefundCells).toEqual([
+      '07/12/2026',
+      'card',
+      'refund awaiting stripe',
+      '-',
+      'Refund pending',
+      '-$5.00',
+    ]);
   });
 
   it('shows the empty state when the claim has no patient payments', async () => {
@@ -1617,5 +1669,86 @@ describe('ClaimDetail — non-insurance payer section', () => {
         fields: { nonInsurancePayer: null },
       })
     );
+  });
+});
+
+describe('ClaimDetail — prior authorization numbers', () => {
+  const line = {
+    sequence: 1,
+    cptCode: '99213',
+    description: '',
+    modifiers: [],
+    units: 1,
+    charges: 100,
+    serviceDate: '2026-08-14',
+    placeOfService: '20',
+    diagnosisPointers: [],
+    revenueCode: '',
+  };
+
+  beforeEach(() => {
+    getBillingClaimDetailMock.mockReset();
+    updateBillingResourceMock.mockReset();
+    updateBillingResourceMock.mockResolvedValue({ id: 'claim-1' });
+  });
+
+  it('saves the claim-wide number from the Additional Fields section', async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      priorAuthorizationNumber: 'AUTH1',
+    });
+    renderDetail();
+
+    const section = (await screen.findByText('Additional Fields')).closest('.MuiCard-root') as HTMLElement;
+    expect(within(section).getByText('AUTH1')).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: 'Edit' }));
+    await user.type(within(section).getByLabelText('Prior Authorization Number'), '-23');
+    await user.click(within(section).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(updateBillingResourceMock).toHaveBeenCalledWith(oystehrZambdaStub, {
+        resourceType: 'Claim',
+        resourceId: 'claim-1',
+        claimId: 'claim-1',
+        fields: { priorAuthorizationNumber: 'AUTH123' },
+      })
+    );
+  });
+
+  it("saves one line's number from its additional fields dialog, keeping the other lines' numbers", async () => {
+    const user = userEvent.setup();
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      serviceLines: [line, { ...line, sequence: 2, priorAuthorizationNumber: 'AUTH789' }],
+    });
+    renderDetail();
+
+    await user.click(await screen.findByRole('tab', { name: 'Dx, Service Lines & Remits' }));
+    const table = (await screen.findByText(/AUTH789/)).closest('table') as HTMLElement;
+    await user.click(within(table).getAllByRole('button', { name: 'Additional fields' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Additional Fields' });
+    await user.type(within(dialog).getByLabelText('Prior Authorization Number'), 'AUTH456');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateBillingResourceMock).toHaveBeenCalledTimes(1));
+    expect(updateBillingResourceMock.mock.calls[0][1].fields.serviceLines).toEqual([
+      expect.objectContaining({ sequence: 1, priorAuthorizationNumber: 'AUTH456' }),
+      expect.objectContaining({ sequence: 2, priorAuthorizationNumber: 'AUTH789' }),
+    ]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('leaves the line additional fields off institutional claims', async () => {
+    getBillingClaimDetailMock.mockResolvedValue({
+      ...makeClaim(AR_STAGE.insurancePayer),
+      type: 'institutional',
+      serviceLines: [line],
+    });
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Dx, Service Lines & Remits' }));
+    expect(await screen.findByText('99213')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Additional fields' })).not.toBeInTheDocument();
   });
 });
