@@ -1122,6 +1122,12 @@ describe('Visit length on the booking card (L2)', () => {
     expect(onChange).toHaveBeenCalledWith(STEP);
   });
 
+  it('says "Visits must be at least 10 minutes." on the disabled −', async () => {
+    wrap(<LengthStepper value={10} onChange={vi.fn()} />);
+    await userEvent.hover(screen.getByRole('button', { name: 'Shorter' }).parentElement!);
+    expect(await screen.findByText('Visits must be at least 10 minutes.')).toBeTruthy();
+  });
+
   it('draws the visit being booked on the grid at its length', () => {
     wrap(
       <DayGrid
@@ -1596,6 +1602,18 @@ describe('Admin Schedule tab for a provider schedule', () => {
     await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
     expect(saveNote()).toBe('Fix the times on Monday and the overrides to save.');
+  });
+
+  it('"Cancel" closes "Schedule change may affect visits" and saves nothing', async () => {
+    const update = renderTab();
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await userEvent.click(within(workingHours()).getByRole('button', { name: 'Not working (empty)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Schedule change may affect visits')).toBeNull());
+    expect(api.saveProviderHours).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('one Save Changes saves the edits on two weekdays, then the overrides', async () => {

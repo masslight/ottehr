@@ -24,6 +24,7 @@ export default function ScheduleOverridesDialog({
       onClose={handleClose}
       title="Schedule change may affect visits"
       primary={{ label: 'Confirm Schedule Change', onClick: () => handleConfirm(), loading }}
+      dismiss={{ label: 'Cancel' }}
     >
       Your changes will be applied immediately after confirmation. Please make sure that no previously booked visits are
       affected by this schedule change.

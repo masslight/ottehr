@@ -2,7 +2,7 @@ import { IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { ReactElement } from 'react';
 import { STEP } from '../scheduleModel';
 
-export const MIN_LENGTH_HINT = `Visits are at least ${STEP} minutes.`;
+export const MIN_LENGTH_HINT = `Visits must be at least ${STEP} minutes.`;
 
 interface LengthStepperProps {
   /** Unset on the booking card until staff step it: the service picked on Add Visit sets the length. */
