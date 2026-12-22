@@ -1547,6 +1547,57 @@ describe('Admin Schedule tab for a provider schedule', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  const saveNote = (): string =>
+    screen.getByRole('button', { name: 'Save Changes' }).parentElement!.textContent!.replace('Save Changes', '');
+
+  it('shows "No changes to save." next to Save Changes until something changes', async () => {
+    renderTab();
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(saveNote()).toBe('No changes to save.');
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await userEvent.click(within(workingHours()).getByRole('button', { name: 'Not working (empty)' }));
+    expect(saveNote()).toBe('You have unsaved changes.');
+  });
+
+  it('names every weekday with bad times next to Save Changes, Monday to Sunday, until they are fixed', async () => {
+    renderTab(nineToNoon);
+    for (const day of ['Wednesday', 'Monday']) {
+      await userEvent.click(screen.getByRole('tab', { name: day }));
+      await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    }
+    expect(saveNote()).toBe('You have unsaved changes.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(saveNote()).toBe('Fix the times on Monday and Wednesday to save.');
+    // The old warning at the bottom of the page is gone.
+    expect(document.querySelector('.MuiSnackbar-root')).toBeNull();
+    // Fixing Monday drops it from the list; fixing Wednesday too brings back "You have unsaved changes."
+    await typeTime(within(workingHours()).getByLabelText('End'), '12:00 PM');
+    expect(saveNote()).toBe('Fix the times on Wednesday to save.');
+    await userEvent.click(screen.getByRole('tab', { name: 'Wednesday' }));
+    await typeTime(within(workingHours()).getByLabelText('End'), '12:00 PM');
+    expect(saveNote()).toBe('You have unsaved changes.');
+  });
+
+  it('lists 3 weekdays with "and" before the last, and names the overrides too', async () => {
+    renderTab(nineToNoon);
+    for (const day of ['Monday', 'Wednesday', 'Friday']) {
+      await userEvent.click(screen.getByRole('tab', { name: day }));
+      if (day === 'Friday')
+        await userEvent.click(within(workingHours()).getByRole('button', { name: '+ Hours (empty)' }));
+      await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(saveNote()).toBe('Fix the times on Monday, Wednesday and Friday to save.');
+
+    cleanup();
+    renderTab();
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await typeTime(within(workingHours()).getByLabelText('End'), '08:00 AM');
+    await userEvent.click(screen.getByRole('button', { name: '+ override (empty)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(saveNote()).toBe('Fix the times on Monday and the overrides to save.');
+  });
+
   it('one Save Changes saves the edits on two weekdays, then the overrides', async () => {
     const update = renderTab();
     // Only one Save Changes on the tab.

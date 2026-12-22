@@ -1,6 +1,7 @@
 import DeleteIcon from '@mui/icons-material/Delete';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
+  Alert,
   AlertColor,
   Box,
   Button,
@@ -19,7 +20,7 @@ import {
   Typography,
 } from '@mui/material';
 import { DateTime } from 'luxon';
-import React, { Fragment, ReactElement, useEffect, useMemo, useState } from 'react';
+import React, { Fragment, ReactElement, useEffect, useMemo, useRef, useState } from 'react';
 import {
   effectiveDayRanges,
   makeProviderOverrideDay,
@@ -29,7 +30,7 @@ import {
 } from 'utils/lib/utils/scheduleRanges';
 import { HourOfDay, ScheduleExtension, ScheduleOverrideDay, ScheduleOverrides } from 'utils/lib/utils/scheduleUtils';
 import { HoursRangesEditor } from '../../features/provider-schedule/components/HoursRangesEditor';
-import { hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
+import { BAD_TIMES_DETAIL, hasBadRanges, mergeRanges } from '../../features/provider-schedule/scheduleModel';
 import {
   BlankButton,
   DateTimeBlank,
@@ -49,8 +50,31 @@ export interface UpdateOverridesInput {
 
 /** The most days one provider override line may cover. */
 export const MAX_OVERRIDE_RANGE_DAYS = 366;
-const BAD_TIMES_MESSAGE =
-  "Check the times. Times go in 10-minute steps, each end must be after its start, and hours can't overlap.";
+const BAD_TIMES_MESSAGE = `Check the times. ${BAD_TIMES_DETAIL}`;
+const MISSING_DATE_MESSAGE = 'Please select a date for each schedule override';
+
+/** "Monday", "Monday and Wednesday", "Monday, Wednesday and Friday". */
+const formatList = (items: string[]): string =>
+  items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+
+/** Next to "Save Changes" when bad times or override problems stopped it. */
+export const fixToSaveText = (weekdays: string[], overrides: boolean): string =>
+  weekdays.length > 0
+    ? `Fix the times on ${formatList([...weekdays, ...(overrides ? ['the overrides'] : [])])} to save.`
+    : 'Fix the overrides to save.';
+
+/** Which date fields of a line are outlined in red. */
+interface DateMarks {
+  start?: boolean;
+  end?: boolean;
+}
+
+/** One kind of override problem: its warning, the lines' date fields it outlines, and whether it's a missing date. */
+interface OverrideProblem {
+  message: string;
+  marks: Record<number, DateMarks>;
+  missingDate?: boolean;
+}
 
 /**
  * One line of a provider's overrides: a date, or a run of dates from `start` to `end` with the same hours.
@@ -118,9 +142,9 @@ interface ScheduleOverridesProps {
   setToastType: React.Dispatch<React.SetStateAction<AlertColor | undefined>>;
   setSnackbarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   ownerType?: string;
-  /** Provider Working Hours have bad times: Save Changes warns instead of saving until they're fixed. */
-  badWorkingHours?: boolean;
-  /** Save Changes was stopped by `badWorkingHours`: show the admin a weekday with bad times. */
+  /** Changed provider weekdays with bad times, Monday to Sunday ("Monday"): Save Changes saves nothing until fixed. */
+  badWeekdays?: string[];
+  /** Save Changes was stopped by `badWeekdays`: show the admin a weekday with bad times. */
   onBadWorkingHours?: () => void;
   /** A provider's Working Hours were changed this session, so Save Changes has something to save. */
   hoursChanged?: boolean;
@@ -134,7 +158,7 @@ export function ScheduleOverridesComponent({
   setToastType,
   setSnackbarOpen,
   ownerType,
-  badWorkingHours,
+  badWeekdays = [],
   onBadWorkingHours,
   hoursChanged,
 }: ScheduleOverridesProps): ReactElement {
@@ -152,10 +176,23 @@ export function ScheduleOverridesComponent({
     day.ranges?.map((r) => ({ start: parseRangeTime(r.start) ?? 0, end: parseRangeTime(r.end) ?? 0 })) ??
     effectiveDayRanges(day);
 
+  const sectionRef = useRef<HTMLDivElement>(null);
+  // A missing date is outlined once "Save Changes" or "+ override" is clicked, and its warning shows once
+  // "Save Changes" is, so a new line isn't red before the admin picks a date.
+  const [missingDateOutlined, setMissingDateOutlined] = useState(false);
+  const [missingDateWarned, setMissingDateWarned] = useState(false);
+  // "Save Changes" was stopped by a problem, or clicked with nothing to save.
+  const [saveStopped, setSaveStopped] = useState(false);
+  const [nothingToSave, setNothingToSave] = useState(false);
+
   useEffect(() => {
     setOverrides(model.scheduleOverrides);
     setLines(linesFromOverrides(model.scheduleOverrides));
     setClosures(model.closures ?? []);
+    setMissingDateOutlined(false);
+    setMissingDateWarned(false);
+    setSaveStopped(false);
+    setNothingToSave(false);
   }, [model]);
 
   const setToastWarning = (message: string): void => {
@@ -229,8 +266,10 @@ export function ScheduleOverridesComponent({
     setLines((prev) => prev.map((line) => (line.id === id ? { ...line, ...change } : line)));
   const removeLine = (id: number): void => setLines((prev) => prev.filter((line) => line.id !== id));
   const addLine = (): void => {
-    if (lines.some((line) => !line.start)) setToastWarning('Pick a date for the new override first');
-    else setLines([...lines, { id: nextLineId++, start: '', day: providerDay([]) }]);
+    if (lines.some((line) => !line.start)) {
+      setMissingDateOutlined(true);
+      setToastWarning('Pick a date for the new override first');
+    } else setLines([...lines, { id: nextLineId++, start: '', day: providerDay([]) }]);
   };
   // Moving a one-day override to another date starts it from that weekday's normal hours; a range line keeps
   // its hours and covers its new dates.
@@ -245,20 +284,53 @@ export function ScheduleOverridesComponent({
     updateLine(line.id, change);
   };
 
-  const validateLines = (): string | undefined => {
-    if (badWorkingHours) return BAD_TIMES_MESSAGE;
-    if (lines.some((l) => !fromKey(l.start).isValid || (l.end !== undefined && !fromKey(l.end).isValid))) {
-      return 'Please select a date for each schedule override';
-    }
-    if (lines.some((l) => hasBadRanges(rowsOf(l.day)))) return BAD_TIMES_MESSAGE;
-    if (lines.some((l) => lineLength(l) < 1)) return 'Override end date must be after start date';
-    if (lines.some((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS)) {
-      return `An override can cover at most ${MAX_OVERRIDE_RANGE_DAYS} days`;
-    }
-    const dates = lines.flatMap(lineDates);
-    if (new Set(dates).size !== dates.length) return 'Schedule overrides cannot overlap';
-    return undefined;
-  };
+  // Every override problem, in the order the warning names them; checked on every edit.
+  const overrideProblems = ((): OverrideProblem[] => {
+    if (!isProvider) return [];
+    const bothDates = (l: OverrideLine): DateMarks => ({ start: true, end: l.end !== undefined });
+    const marking = (hit: OverrideLine[], mark: (l: OverrideLine) => DateMarks): Record<number, DateMarks> =>
+      Object.fromEntries(hit.map((l) => [l.id, mark(l)]));
+    const missing = lines.filter((l) => !fromKey(l.start).isValid || (l.end !== undefined && !fromKey(l.end).isValid));
+    const tooShort = lines.filter((l) => lineLength(l) < 1);
+    const tooLong = lines.filter((l) => lineLength(l) > MAX_OVERRIDE_RANGE_DAYS);
+    const dateCounts = new Map<string, number>();
+    lines.flatMap(lineDates).forEach((d) => dateCounts.set(d, (dateCounts.get(d) ?? 0) + 1));
+    const overlapping = lines.filter((l) => lineDates(l).some((d) => (dateCounts.get(d) ?? 0) > 1));
+    const problems: (OverrideProblem | false)[] = [
+      missing.length > 0 && {
+        message: MISSING_DATE_MESSAGE,
+        missingDate: true,
+        marks: marking(missing, (l) => ({
+          start: !fromKey(l.start).isValid,
+          end: l.end !== undefined && !fromKey(l.end).isValid,
+        })),
+      },
+      // Bad times are outlined by the time fields themselves.
+      lines.some((l) => hasBadRanges(rowsOf(l.day))) && { message: BAD_TIMES_MESSAGE, marks: {} },
+      tooShort.length > 0 && {
+        message: 'Override end date must be after start date',
+        marks: marking(tooShort, bothDates),
+      },
+      tooLong.length > 0 && {
+        message: `An override can cover at most ${MAX_OVERRIDE_RANGE_DAYS} days`,
+        marks: marking(tooLong, bothDates),
+      },
+      overlapping.length > 0 && {
+        message: 'Schedule overrides cannot overlap',
+        marks: marking(overlapping, bothDates),
+      },
+    ];
+    return problems.filter((p): p is OverrideProblem => !!p);
+  })();
+  const overrideWarning = overrideProblems.find((p) => !p.missingDate || missingDateWarned)?.message;
+  const dateMarks = (id: number): DateMarks =>
+    overrideProblems
+      .filter((p) => !p.missingDate || missingDateOutlined)
+      .reduce<DateMarks>(
+        (all, p) => ({ start: all.start || p.marks[id]?.start, end: all.end || p.marks[id]?.end }),
+        {}
+      );
+  const hasProblems = badWeekdays.length > 0 || overrideProblems.length > 0;
 
   // A provider's lines become one override per date. Legacy whole-hour overrides stay as they are until edited (A3).
   const providerOverrides = (from: OverrideLine[]): Record<string, ScheduleOverrideDay> =>
@@ -280,18 +352,30 @@ export function ScheduleOverridesComponent({
       !!model.closures?.length ||
       !sameOverrides(providerOverrides(lines), providerOverrides(linesFromOverrides(model.scheduleOverrides))));
 
+  // Once every problem is fixed the text goes back to "You have unsaved changes."; once something changes,
+  // "No changes to save." goes.
+  useEffect(() => {
+    if (!hasProblems) setSaveStopped(false);
+  }, [hasProblems]);
+  useEffect(() => {
+    if (providerHasChanges) setNothingToSave(false);
+  }, [providerHasChanges]);
+
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
 
     if (isProvider) {
-      const problem = validateLines();
-      if (problem) {
-        if (badWorkingHours) onBadWorkingHours?.();
-        setToastWarning(problem);
+      setMissingDateOutlined(true);
+      setMissingDateWarned(true);
+      if (hasProblems) {
+        setSaveStopped(true);
+        // Bad times go to a weekday that has them; otherwise the problem is in Schedule Overrides.
+        if (badWeekdays.length > 0) onBadWorkingHours?.();
+        else sectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
         return;
       }
       if (!providerHasChanges) {
-        setToastWarning('No changes to save.');
+        setNothingToSave(true);
         return;
       }
       setIsScheduleOverridesDialogOpen(true);
@@ -387,20 +471,32 @@ export function ScheduleOverridesComponent({
       Save Changes
     </Button>
   );
+  const saveNote =
+    saveStopped && hasProblems ? (
+      <Typography variant="body2" color="error">
+        {fixToSaveText(badWeekdays, overrideProblems.length > 0)}
+      </Typography>
+    ) : providerHasChanges ? (
+      <Typography variant="body2" color="text.secondary">
+        You have unsaved changes.
+      </Typography>
+    ) : (
+      nothingToSave && (
+        <Typography variant="body2" color="text.secondary">
+          No changes to save.
+        </Typography>
+      )
+    );
   const saveRow = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
       {saveButton}
-      {providerHasChanges && (
-        <Typography variant="body2" color="text.secondary">
-          You have unsaved changes.
-        </Typography>
-      )}
+      {isProvider && saveNote}
     </Box>
   );
 
   return (
     <>
-      <Paper>
+      <Paper ref={sectionRef}>
         <form onSubmit={handleOverridesSave}>
           <Box paddingY={2} paddingX={3} marginTop={4}>
             {/* Schedule overrides title */}
@@ -429,6 +525,7 @@ export function ScheduleOverridesComponent({
                 {[...lines].sort(byStartDate).map((line) => {
                   const start = fromKey(line.start);
                   const isRange = line.end !== undefined;
+                  const marks = dateMarks(line.id);
                   const dateBlank = (field: 'start' | 'end', label: string): ReactElement => {
                     const value = fromKey(line[field] ?? '');
                     return (
@@ -438,7 +535,7 @@ export function ScheduleOverridesComponent({
                         value={value.isValid ? value : null}
                         onChange={(next) => changeLineDate(line, field, next)}
                         readOnly={false}
-                        need
+                        invalid={!!marks[field]}
                       />
                     );
                   };
@@ -664,9 +761,16 @@ export function ScheduleOverridesComponent({
 
             {/* Add new override button */}
             {isProvider ? (
-              <Typography component="div" variant="body2" marginTop={2}>
-                <BlankButton ghost label="+ override" readOnly={false} onClick={addLine} />
-              </Typography>
+              <>
+                <Typography component="div" variant="body2" marginTop={2}>
+                  <BlankButton ghost label="+ override" readOnly={false} onClick={addLine} />
+                </Typography>
+                {overrideWarning && (
+                  <Alert severity="warning" sx={{ mt: 2 }} data-testid="override-warning">
+                    {overrideWarning}
+                  </Alert>
+                )}
+              </>
             ) : (
               <Button
                 variant="outlined"
