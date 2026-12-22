@@ -427,6 +427,10 @@ export const freeSegments = (day: ProviderDay, now: Now): CapacityRange[] => {
   return out;
 };
 
+/** A free stretch's shade in a group's Day column: darker where less is open, the same way as Month. */
+export const freeShade = (day: ProviderDay, f: CapacityRange): number =>
+  0.08 + 0.32 * (1 - f.count / Math.max(f.count, capacityAt(day, f.start)));
+
 export const isNotWorking = (day: ProviderDay): boolean => day.ranges.length === 0;
 
 /** Why a day's hours can't be edited from Hours mode, or undefined when they can. */

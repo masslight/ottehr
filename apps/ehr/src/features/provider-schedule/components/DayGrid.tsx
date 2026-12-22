@@ -10,6 +10,7 @@ import {
   fittingGaps,
   formatTime,
   freeSegments,
+  freeShade,
   Gap,
   gridBounds,
   holdsTime,
@@ -294,7 +295,7 @@ function DayColumn({
   // The column fades when Find room has a visit type this provider doesn't offer (F2).
   const noOffer = fitLength > 0 && !!day.fit && !day.fit.offers;
   const visits = useMemo(() => poolLanes(day, layoutVisits(day.visits, day)), [day]);
-  // A group's column shows how many more visits it takes at each time ("2 open"), darker where more.
+  // A group's column shows how many more visits it takes at each time ("2 open"), darker where fewer are open.
   const free = useMemo(() => freeSegments(day, now), [day, now]);
   const offTime = notWorking && !day.elsewhere.length ? [] : subtractRanges([bounds], day.ranges);
 
@@ -373,7 +374,7 @@ function DayColumn({
         free.map((f) =>
           box(
             f,
-            { bgcolor: alpha(theme.palette.success.main, 0.08 + 0.12 * Math.min(f.count, 3)), px: 0.75 },
+            { bgcolor: alpha(theme.palette.success.main, freeShade(day, f)), px: 0.75 },
             `free-${f.start}`,
             <Typography sx={{ fontSize: 11, color: 'success.dark', lineHeight: `${ROW_HEIGHT}px` }}>
               {f.count} open

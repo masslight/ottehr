@@ -11,6 +11,7 @@ import {
   formatRanges,
   formatTime,
   freeSegments,
+  freeShade,
   gridBounds,
   groupCountText,
   groupFitCount,
@@ -178,7 +179,7 @@ function DayLayout({
                 y(f.start),
                 y(f.end) - y(f.start),
                 {
-                  bgcolor: alpha(theme.palette.success.main, 0.08 + 0.12 * Math.min(f.count, 3)),
+                  bgcolor: alpha(theme.palette.success.main, freeShade(day, f)),
                   fontSize: 9,
                   px: 0.5,
                   color: 'success.dark',

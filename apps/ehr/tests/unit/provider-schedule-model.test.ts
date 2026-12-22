@@ -17,6 +17,7 @@ import {
   fittingGaps,
   formatRanges,
   freeSegments,
+  freeShade,
   gridBounds,
   groupCountText,
   groupFitCount,
@@ -370,6 +371,9 @@ describe('provider schedule model', () => {
         [H(9, 10), H(12)],
       ]);
       expect(minutesOpen(lab, BEFORE)).toBe(230);
+      // Darker where fewer are open, the same way as Month: 2 of 2 open is lightest, 1 of 2 darker.
+      expect(freeShade(lab, { start: H(8), end: H(9), count: 2 })).toBeCloseTo(0.08);
+      expect(freeShade(lab, { start: H(8), end: H(9), count: 1 })).toBeCloseTo(0.24);
       // Only the third visit at 9:00 is double-booked.
       expect(layoutVisits(lab.visits, lab).map((v) => [v.visit.patientName, v.doubleBooked])).toEqual([
         ['Ava Brooks', true],
