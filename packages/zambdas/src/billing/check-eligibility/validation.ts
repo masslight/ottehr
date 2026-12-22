@@ -1,12 +1,13 @@
 // cSpell:ignore olicy
 import Oystehr from '@oystehr/sdk';
+import { Coverage } from 'fhir/r4b';
 import { DateTime } from 'luxon';
-import { CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
-import { BillingCoverageOption, ClaimCoverageType } from 'utils/lib/types/data/billing/billing.types';
+import { BillingInsuranceType, CheckEligibilityInputSchema } from 'utils/lib/types/data/billing/billing.schemas';
+import { BillingCoverageOption } from 'utils/lib/types/data/billing/billing.types';
 import { BILLING_PROVIDER_RESOURCE_NOT_FOUND, FHIR_RESOURCE_NOT_FOUND } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
 import { ValidatedZambdaInput } from '../../shared/validation';
-import { getPatientCoverages } from '../get-patient-coverages';
+import { coverageToBillingCoverageOption, getPatientCoverages } from '../get-patient-coverages';
 import { getAllBillingProviders, isDefaultBillingProvider } from '../shared';
 
 export interface ComplexValidationOutput {
@@ -20,25 +21,44 @@ export const complexValidation = async (
   oystehr: Oystehr,
   input: ValidatedZambdaInput<typeof CheckEligibilityInputSchema>
 ): Promise<ComplexValidationOutput> => {
-  const { billingProviderRef, coverageType, patientId } = input;
+  const { billingProviderRef, coverageType, coverageId, patientId } = input;
 
-  const [billingProviderResult, coverageResourcesResult] = await Promise.allSettled([
+  // Coverage input can either be the patient's (not claim's) account-based coverageType or a specific
+  // coverageId. If the latter, we need to validate it is a coverage associated with the patient before
+  // using it for eligibility checks.
+  const [billingProviderResult, coverageResourcesResult, coveragesByPatientSearchResult] = await Promise.allSettled([
     resolveBillingProviderReference(billingProviderRef, oystehr),
     getPatientCoverages(oystehr, { patientId, secrets: input.secrets }),
+    oystehr.fhir.search<Coverage>({
+      resourceType: 'Coverage',
+      params: [
+        {
+          name: 'patient',
+          value: patientId,
+        },
+      ],
+    }),
   ]);
   const billingProvider = settledValueOrThrow(billingProviderResult);
-  const coverageResources = settledValueOrThrow(coverageResourcesResult);
-  const coverageToUse = getCoverageToUse(coverageType, coverageResources.coverages);
+  const patientAccountCoverageResources = settledValueOrThrow(coverageResourcesResult);
+  const coveragesByPatientIdResources = settledValueOrThrow(coveragesByPatientSearchResult).unbundle();
+  let coverageToUse = getCoverageToUse(patientAccountCoverageResources.coverages, coverageType);
+  if (!coverageToUse && coverageId) {
+    const foundCoverage = coveragesByPatientIdResources.find((cov) => cov.id === coverageId);
+    if (foundCoverage) {
+      coverageToUse = await coverageToBillingCoverageOption(oystehr, foundCoverage);
+    }
+  }
   if (!coverageToUse) {
     throw FHIR_RESOURCE_NOT_FOUND('Coverage');
   }
-  const servicedDate = input.servicedDate ? DateTime.fromJSDate(input.servicedDate, { zone: 'UTC' }).toISODate() : null;
+  const servicedDate = input.servicedDate ?? DateTime.now().toISODate();
 
   return {
     patientId,
     billingProvider,
     coverage: coverageToUse,
-    servicedDate: servicedDate ?? DateTime.now().toISODate(),
+    servicedDate,
   };
 };
 
@@ -59,8 +79,9 @@ const resolveBillingProviderReference = async (
 };
 
 function getCoverageToUse(
-  coverageType: ClaimCoverageType,
-  coverages: BillingCoverageOption[]
+  coverages: BillingCoverageOption[],
+  coverageType?: BillingInsuranceType
 ): BillingCoverageOption | undefined {
+  if (!coverageType) return undefined;
   return coverages.find((opt) => opt.insuranceType === coverageType);
 }

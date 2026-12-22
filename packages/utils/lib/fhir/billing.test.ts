@@ -1,3 +1,4 @@
+import { FhirResourceReturnValue } from '@oystehr/sdk';
 import { Coding, CoverageEligibilityResponse } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
 import { CODE_SYSTEM_CPT_MODIFIER, EXTENSION_URL_CPT_MODIFIER } from '../helpers/rcm/constants';
@@ -13,7 +14,12 @@ import { CPT_BILLABLE_UNITS_EXTENSION_URL } from './constants';
 import { INSURANCE_CANDID_PLAN_TYPE_CODES } from './insurance';
 
 describe('parseCoverageEligibilityResponse error classification', () => {
-  const errorResponse = (system: string | undefined, code: string, text: string): CoverageEligibilityResponse => ({
+  const errorResponse = (
+    system: string | undefined,
+    code: string,
+    text: string
+  ): FhirResourceReturnValue<CoverageEligibilityResponse> => ({
+    id: 'cer-1',
     resourceType: 'CoverageEligibilityResponse',
     status: 'active',
     purpose: ['benefits'],
@@ -69,6 +75,7 @@ describe('parseCoverageEligibilityResponse subscriber DOB and address', () => {
 
   const subscriberFor = (elig: Record<string, string | undefined>): Record<string, unknown> | undefined =>
     parseCoverageEligibilityResponse({
+      id: 'cer-1',
       resourceType: 'CoverageEligibilityResponse',
       status: 'active',
       purpose: ['benefits'],

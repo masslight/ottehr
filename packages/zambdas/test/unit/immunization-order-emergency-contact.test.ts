@@ -13,6 +13,10 @@ import {
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
+vi.mock('../../src/ehr/easy-chart-shared/visit-lock', () => ({
+  assertVisitAllowsOrders: vi.fn().mockResolvedValue(undefined),
+}));
+
 // A vaccine from the vaccine list: its id is its CVX code.
 const TDAP_CVX = '115';
 

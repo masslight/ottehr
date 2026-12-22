@@ -163,7 +163,7 @@ test.describe('In-person visit', async () => {
     }) => {
       test.setTimeout(240000); // 4 minutes
 
-      const visitsPage = await openVisitsPage(page);
+      const visitsPage = await openVisitsPage(page, { visitTypes: ['in-person-walk-in', 'in-person-pre-booked'] });
       await visitsPage.selectLocation(ENV_LOCATION_NAME!);
       // The filter defaults to today; an appointment seeded late in the day can land on the
       // next day, where it exists but is hidden by the filter.

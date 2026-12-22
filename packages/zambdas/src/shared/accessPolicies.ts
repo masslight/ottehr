@@ -1,5 +1,11 @@
 import { AccessPolicy } from 'utils/lib/types/api/user.types';
 
+const ERX_MEDICATION_REFERENCE_RULE: AccessPolicy['rule'][number] = {
+  action: ['eRx:SearchMedication', 'eRx:GetMedication'],
+  effect: 'Allow',
+  resource: ['eRx:Medication'],
+};
+
 export const ADMINISTRATOR_RULES: AccessPolicy = {
   rule: [
     {
@@ -86,6 +92,7 @@ export const ADMINISTRATOR_RULES: AccessPolicy = {
       effect: 'Allow',
       resource: ['FHIR:Patient', 'FHIR:Appointment'],
     },
+    ERX_MEDICATION_REFERENCE_RULE,
   ],
 };
 
@@ -375,11 +382,7 @@ export const PROVIDER_RULES: AccessPolicy = {
 // order in-house medications, so today that precheck 403s and silently degrades to "please review
 // manually", and the pharmacy block renders blank. Tracked separately — widen deliberately, not by accident.
 const CLINICIAN_ERX_RULES: AccessPolicy['rule'] = [
-  {
-    action: ['eRx:SearchMedication', 'eRx:GetMedication'],
-    effect: 'Allow',
-    resource: ['eRx:Medication'],
-  },
+  ERX_MEDICATION_REFERENCE_RULE,
   {
     action: ['eRx:SearchAllergen'],
     effect: 'Allow',

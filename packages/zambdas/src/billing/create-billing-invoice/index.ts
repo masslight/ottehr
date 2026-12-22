@@ -25,11 +25,13 @@ import {
   PrepareBillingInvoiceResponse,
   SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY,
 } from 'utils/lib/types/api/invoicing.types';
+import { BILLING_INVOICE_LIMITS } from 'utils/lib/types/data/billing/billing.constants';
 import { CreateBillingInvoiceResponse } from 'utils/lib/types/data/billing/billing.types';
 import { getClaimStatusValues } from 'utils/lib/types/data/billing/claim-status';
 import {
   BILLING_INVOICE_CONFLICT_ERROR,
   FHIR_RESOURCE_NOT_FOUND,
+  INVALID_INPUT_ERROR,
   RESOURCE_INCOMPLETE_FOR_OPERATION_ERROR,
 } from 'utils/lib/types/errors';
 import { settledValueOrThrow } from 'utils/lib/utils/concurrency';
@@ -110,6 +112,19 @@ export async function performEffect(
     await oystehr.zambda.execute({ id: PREPARE_BILLING_INVOICE_ZAMBDA_KEY, encounterId })
   );
 
+  // Checked before the draft, so a memo that is too long saves no invoice and uses no invoice number.
+  const memo = fillInvoiceTemplate(params.memo, {
+    ...visit.placeholders,
+    amountCents: params.amountCents,
+    dueDate: params.dueDate,
+  });
+  if (memo.length > BILLING_INVOICE_LIMITS.memoLength) {
+    throw INVALID_INPUT_ERROR(
+      `Invoice memo can't be longer than ${BILLING_INVOICE_LIMITS.memoLength} characters. ` +
+        `It is ${memo.length} with placeholders filled in.`
+    );
+  }
+
   let invoice = await findOrCreateDraft(oystehr, stripe, claim, params, issuer.organization);
   // Only the request that sends the invoice knows whether its SMS went out.
   let smsSent: boolean | undefined;
@@ -124,7 +139,7 @@ export async function performEffect(
         ],
       });
     }
-    ({ invoice, smsSent } = await sendDraft(oystehr, stripe, invoice, { encounterId, visit, params }));
+    ({ invoice, smsSent } = await sendDraft(oystehr, stripe, invoice, { encounterId, visit, memo, params }));
   }
 
   // Outside the draft step so a retry of a sent invoice schedules outreach an earlier attempt missed.
@@ -237,13 +252,17 @@ async function sendDraft(
   oystehr: Oystehr,
   stripe: Stripe,
   draft: Invoice,
-  context: { encounterId: string; visit: PrepareBillingInvoiceResponse; params: CreateBillingInvoiceParams }
+  context: {
+    encounterId: string;
+    visit: PrepareBillingInvoiceResponse;
+    memo: string;
+    params: CreateBillingInvoiceParams;
+  }
 ): Promise<{ invoice: Invoice; smsSent?: boolean }> {
-  const { encounterId, visit, params } = context;
+  const { encounterId, visit, memo, params } = context;
   const amountCents = getBillingInvoiceClaims(draft)[0].amountCents;
   const dueDate = getBillingInvoiceDueDate(draft)!;
   const placeholders = { ...visit.placeholders, amountCents, dueDate };
-  const memo = fillInvoiceTemplate(params.memo, placeholders);
 
   let invoice = draft;
   let stripeInvoice: Stripe.Invoice;

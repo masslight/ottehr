@@ -264,6 +264,8 @@ export const BILLING_INVOICE_LIMITS = {
   voidReasonLength: 300,
   paymentReferenceLength: 300,
   nioInvoiceClaimCount: 100,
+  // Stripe rejects a longer invoice description. Counted after the memo's placeholders are filled in.
+  memoLength: 500,
 } as const;
 
 export const MEDICARE_SECONDARY_REASON_OPTIONS: Record<string, string> = {

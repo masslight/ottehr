@@ -17,7 +17,9 @@ import {
   PrepareBillingInvoiceResponse,
   SEND_BILLING_INVOICE_SMS_ZAMBDA_KEY,
 } from 'utils/lib/types/api/invoicing.types';
+import { BILLING_INVOICE_LIMITS } from 'utils/lib/types/data/billing/billing.constants';
 import { AR_STAGE, CLAIM_STATUS_TAG_SYSTEMS } from 'utils/lib/types/data/billing/claim-status';
+import { APIErrorCode } from 'utils/lib/types/errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { complexValidation, performEffect } from '../../../src/billing/create-billing-invoice';
 import { humanClaimActor } from '../../../src/billing/provenance';
@@ -409,6 +411,29 @@ describe('create-billing-invoice', () => {
     expect(invoices[0].status).toBe('issued');
     expect(getInvoiceNumber(invoices[0])).toBe('INV-00042');
     expect(mockIssueInvoiceNumber).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a memo that is too long for Stripe once filled in, before saving an invoice', async () => {
+    const { oystehr, invoices } = makeOystehr(makeClaim());
+    const { stripe, invoices: stripeInvoices } = makeStripe();
+    const filledVisitDate = 'Wednesday, July 1, 2026';
+    const longestText = 'x'.repeat(BILLING_INVOICE_LIMITS.memoLength - filledVisitDate.length);
+
+    await expect(createInvoice(oystehr, stripe, { ...params, memo: `${longestText}x{{visit-date}}` })).rejects.toEqual({
+      code: APIErrorCode.INVALID_INPUT,
+      message: "Invoice memo can't be longer than 500 characters. It is 501 with placeholders filled in.",
+    });
+    expect(invoices).toHaveLength(0);
+    expect(mockIssueInvoiceNumber).not.toHaveBeenCalled();
+    expect(stripeInvoices.create).not.toHaveBeenCalled();
+
+    await createInvoice(oystehr, stripe, { ...params, memo: `${longestText}{{visit-date}}` });
+
+    expect(stripeInvoices.create).toHaveBeenCalledWith(
+      expect.objectContaining({ description: `${longestText}${filledVisitDate}` }),
+      expect.anything()
+    );
+    expect(invoices[0].status).toBe('issued');
   });
 
   it('rejects a claim another request already invoiced', async () => {

@@ -33,6 +33,7 @@ import { InHouseMedicationQuickPickData } from 'utils/lib/types/api/quick-picks.
 import { dataTestIds } from '../../../../../../constants/data-test-ids';
 import { Loader } from '../../../../shared/components/Loader';
 import { QuickPicksButton } from '../../../../shared/components/QuickPicksButton';
+import { QuickPickMenuItem } from '../../../../shared/components/QuickPickSearchMenu';
 import { OrderFieldsSelectsOptions } from '../../../hooks/useGetFieldOptions';
 import { getInHouseMedicationMARUrl } from '../../../routing/helpers';
 import { SectionLabel } from '../../procedures/narrative/InlineBlanks';
@@ -40,7 +41,7 @@ import { ButtonRounded } from '../../RoundedButton';
 import { MedicationStatusChip } from '../statuses/MedicationStatusChip';
 import { getFieldLabel, MedicationFieldType, MedicationOrderType, XsVariants } from './fieldsConfig';
 import { InventoryLotSuggestions, MedicationCardField } from './MedicationCardField';
-import { BillingSentences, OrderSentences, QuickPickMenuItem } from './OrderSentences';
+import { BillingSentences, OrderSentences } from './OrderSentences';
 import { InHouseMedicationFieldType, isLikelyMedicationCode } from './utils';
 
 type HardcodedQuickPick = (typeof MEDICAL_HISTORY_CONFIG.inHouseMedications.quickPicks)[number];
