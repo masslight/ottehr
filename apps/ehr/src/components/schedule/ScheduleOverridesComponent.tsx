@@ -273,6 +273,13 @@ export function ScheduleOverridesComponent({
     JSON.stringify(Object.entries(a).sort(([x], [y]) => x.localeCompare(y))) ===
     JSON.stringify(Object.entries(b).sort(([x], [y]) => x.localeCompare(y)));
 
+  // Something for Save Changes to save. Closed Dates left from before still count: saving clears them.
+  const providerHasChanges =
+    isProvider &&
+    (!!hoursChanged ||
+      !!model.closures?.length ||
+      !sameOverrides(providerOverrides(lines), providerOverrides(linesFromOverrides(model.scheduleOverrides))));
+
   const handleOverridesSave = (event: any): void => {
     event.preventDefault();
 
@@ -283,12 +290,7 @@ export function ScheduleOverridesComponent({
         setToastWarning(problem);
         return;
       }
-      // Closed Dates left from before still count: saving clears them.
-      if (
-        !hoursChanged &&
-        !model.closures?.length &&
-        sameOverrides(providerOverrides(lines), providerOverrides(linesFromOverrides(model.scheduleOverrides)))
-      ) {
+      if (!providerHasChanges) {
         setToastWarning('No changes to save.');
         return;
       }
@@ -384,6 +386,16 @@ export function ScheduleOverridesComponent({
     >
       Save Changes
     </Button>
+  );
+  const saveRow = (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+      {saveButton}
+      {providerHasChanges && (
+        <Typography variant="body2" color="text.secondary">
+          You have unsaved changes.
+        </Typography>
+      )}
+    </Box>
   );
 
   return (
@@ -675,7 +687,7 @@ export function ScheduleOverridesComponent({
             {!isProvider && <OfficeClosures closures={closures} setClosures={setClosures} />}
 
             {/* save changes and cancel buttons */}
-            <Box marginTop={5}>{saveButton}</Box>
+            <Box marginTop={5}>{saveRow}</Box>
           </Box>
         </form>
         <ScheduleOverridesDialog

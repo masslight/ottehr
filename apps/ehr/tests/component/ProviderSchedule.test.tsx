@@ -1507,6 +1507,14 @@ describe('Admin Schedule tab for a provider schedule', () => {
     expect(api.saveProviderHours.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
   });
 
+  it('says "You have unsaved changes." next to Save Changes once something changes', async () => {
+    renderTab();
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: 'Monday' }));
+    await userEvent.click(within(workingHours()).getByRole('button', { name: 'Not working (empty)' }));
+    expect(screen.getByText('You have unsaved changes.')).toBeTruthy();
+  });
+
   it('saves only the overrides when no working hours changed', async () => {
     const update = renderTab();
     await userEvent.click(screen.getByRole('button', { name: 'Remove override (empty)' }));
