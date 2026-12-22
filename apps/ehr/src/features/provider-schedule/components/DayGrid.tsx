@@ -113,6 +113,8 @@ export function DayGrid({
   const y = (minute: number): number => ((minute - bounds.start) / STEP) * ROW_HEIGHT;
   const showsToday = columns.some((c) => c.day.date === now.date);
   const [flash, setFlash] = useState<ScrollRequest | undefined>();
+  // The row under the pointer in any column, marked on the time scale.
+  const [hoverMinute, setHoverMinute] = useState<number | undefined>();
 
   // Opens scrolled to the current time on today (req 44).
   useLayoutEffect(() => {
@@ -171,10 +173,14 @@ export function DayGrid({
         {Array.from({ length: rows }, (_, i) => {
           const m = bounds.start + i * STEP;
           const onHour = m % 60 === 0;
+          const hovered = m === hoverMinute;
           return (
             <Typography
               key={m}
               component="div"
+              data-testid="schedule-time-label"
+              data-minute={m}
+              aria-current={hovered ? 'time' : undefined}
               sx={{
                 height: ROW_HEIGHT,
                 fontSize: 10,
@@ -182,8 +188,8 @@ export function DayGrid({
                 pr: 0.75,
                 textAlign: 'right',
                 fontVariantNumeric: 'tabular-nums',
-                color: onHour ? 'text.primary' : 'text.secondary',
-                fontWeight: onHour ? 600 : 400,
+                color: hovered ? 'primary.main' : onHour ? 'text.primary' : 'text.secondary',
+                fontWeight: hovered || onHour ? 600 : 400,
               }}
             >
               {onHour ? formatTime(m).replace(':00', '') : formatTime(m).slice(0, -3)}
@@ -208,6 +214,7 @@ export function DayGrid({
           serviceColorById={serviceColorById}
           flashMinute={flash?.columnKey === c.key ? flash.minute : undefined}
           preview={preview?.day === c.day ? preview : undefined}
+          onHoverMinute={setHoverMinute}
         />
       ))}
     </Box>
@@ -238,6 +245,8 @@ interface DayColumnProps {
   serviceColorById?: (id?: string) => ServiceColor | undefined;
   flashMinute?: number;
   preview?: BookingPreview;
+  /** The row under the pointer, or undefined when it leaves the column. */
+  onHoverMinute: (minute: number | undefined) => void;
 }
 
 const HATCH = 'repeating-linear-gradient(135deg, #ECEEF1 0 6px, #F5F6F8 6px 12px)';
@@ -285,6 +294,7 @@ function DayColumn({
   serviceColorById,
   flashMinute,
   preview,
+  onHoverMinute,
 }: DayColumnProps): ReactElement {
   const theme = useTheme();
   const { day } = column;
@@ -317,8 +327,15 @@ function DayColumn({
   return (
     <Box
       data-testid={`schedule-column-${column.key}`}
-      onMouseMove={(e) => setHover(minuteAt(e))}
-      onMouseLeave={() => setHover(undefined)}
+      onMouseMove={(e) => {
+        const minute = minuteAt(e);
+        setHover(minute);
+        onHoverMinute(minute);
+      }}
+      onMouseLeave={() => {
+        setHover(undefined);
+        onHoverMinute(undefined);
+      }}
       onClick={(e) => {
         const minute = minuteAt(e);
         // A day off and past time book too, after the card's warning (like blocked or after-hours time).
@@ -460,6 +477,7 @@ function DayColumn({
             sx={{ fontSize: 11, fontWeight: 500, lineHeight: `${ROW_HEIGHT - 2}px`, px: 0.5 }}
             color="primary"
           >
+            {formatTime(hover)} ·{' '}
             {isPastTime(day, hover, now)
               ? 'Past · click to book anyway'
               : elsewhereAt(day, hover)

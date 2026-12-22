@@ -180,9 +180,51 @@ describe('Schedule page views', () => {
     // The grid runs 8am–6pm when nobody works; the 12th row is 10:00.
     const rowTop = column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2;
     fireEvent.mouseMove(column, { clientY: rowTop });
-    expect(within(column).getByText('No scheduled hours · click to book anyway')).toBeTruthy();
+    expect(within(column).getByText('10:00 AM · No scheduled hours · click to book anyway')).toBeTruthy();
     fireEvent.click(column, { clientY: rowTop });
     expect(onBook).toHaveBeenCalledWith(whitaker, H(10));
+  });
+
+  it('shows the hovered time in the cue and marks it on the time scale until the pointer leaves', () => {
+    wrap(
+      <DayGrid
+        columns={[
+          { key: LIN, day: lin, header: 'Avery Lin' },
+          { key: WHITAKER, day: days[3], header: 'Sam Whitaker' },
+        ]}
+        now={BEFORE}
+        fitLength={0}
+        interactive
+        onBook={vi.fn()}
+        onVisitClick={vi.fn()}
+        serviceName={() => undefined}
+      />
+    );
+    const labels = screen.getAllByTestId('schedule-time-label');
+    const first = Number(labels[0].getAttribute('data-minute'));
+    const label = (minute: number): HTMLElement =>
+      labels.find((l) => Number(l.getAttribute('data-minute')) === minute)!;
+    const marked = (): string[] =>
+      labels.filter((l) => l.getAttribute('aria-current') === 'time').map((l) => l.textContent!);
+    expect(marked()).toEqual([]);
+
+    // Lin's 11:00 row is open time.
+    const column = screen.getByTestId(`schedule-column-${LIN}`);
+    const top = column.getBoundingClientRect().top;
+    fireEvent.mouseMove(column, { clientY: top + ((H(11) - first) / 10) * ROW_HEIGHT + 2 });
+    expect(within(column).getByText('11:00 AM · Click to book')).toBeTruthy();
+    expect(label(H(11)).getAttribute('aria-current')).toBe('time');
+    expect(marked()).toHaveLength(1);
+
+    // Another column's row marks its own time; a row between hours shows its ":mm" label.
+    fireEvent.mouseLeave(column);
+    const other = screen.getByTestId(`schedule-column-${WHITAKER}`);
+    fireEvent.mouseMove(other, { clientY: top + ((H(9, 40) - first) / 10) * ROW_HEIGHT + 2 });
+    expect(within(other).getByText('9:40 AM · No scheduled hours · click to book anyway')).toBeTruthy();
+    expect(marked()).toEqual(['9:40']);
+
+    fireEvent.mouseLeave(other);
+    expect(marked()).toEqual([]);
   });
 
   it('Week view with all providers loads Monday to Sunday and shows one row per provider', async () => {
@@ -2101,7 +2143,7 @@ describe('Booking past times', () => {
     const column = screen.getByTestId(`schedule-column-${LIN}`);
     const rowTop = column.getBoundingClientRect().top + 12 * ROW_HEIGHT + 2;
     fireEvent.mouseMove(column, { clientY: rowTop });
-    expect(within(column).getByText('Past · click to book anyway')).toBeTruthy();
+    expect(within(column).getByText('10:00 AM · Past · click to book anyway')).toBeTruthy();
     fireEvent.click(column, { clientY: rowTop });
     const card = await screen.findByTestId('schedule-booking-card');
     expect(within(card).getByText('This time is in the past.')).toBeTruthy();
