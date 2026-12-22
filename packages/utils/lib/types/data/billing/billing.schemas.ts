@@ -1421,11 +1421,25 @@ export const DownloadEraAttachmentInputSchema = z.object({
   documentReferenceId: nonEmptyString,
 });
 
-export const CheckEligibilityInputSchema = z.object({
+export const CheckEligibilityInputSchema = z
+  .object({
+    patientId: z.string().uuid(),
+    coverageType: insuranceTypeSchema.optional(),
+    coverageId: z.string().uuid().optional(),
+    billingProviderRef: nonEmptyString.optional(),
+    servicedDate: isoDate.optional(),
+  })
+  .refine((data) => (!data.coverageType || !data.coverageId) && !data.coverageType !== !data.coverageId, {
+    message: 'either "coverageType" or "coverageId" must be defined, but not both',
+    path: ['coverageId'],
+  });
+
+export const GetEligibilityChecksSchema = z.object({
   patientId: z.string().uuid(),
-  coverageType: z.enum(['primary', 'secondary', 'tertiary', 'quaternary']).default('primary'),
-  billingProviderRef: nonEmptyString.optional(),
-  servicedDate: z.date().optional(),
+});
+
+export const GetEligibilityChecksDetailsSchema = z.object({
+  responseId: z.string().uuid(),
 });
 
 export type GetClaimDetailInput = z.output<typeof GetClaimDetailInputSchema>;
@@ -1532,3 +1546,5 @@ export type RenameEraAttachmentInput = z.output<typeof RenameEraAttachmentInputS
 export type DeleteEraAttachmentInput = z.output<typeof DeleteEraAttachmentInputSchema>;
 export type DownloadEraAttachmentInput = z.output<typeof DownloadEraAttachmentInputSchema>;
 export type CheckEligibilityInput = z.output<typeof CheckEligibilityInputSchema>;
+export type GetEligibilityChecksInput = z.output<typeof GetEligibilityChecksSchema>;
+export type GetEligibilityCheckDetailsInput = z.output<typeof GetEligibilityChecksDetailsSchema>;

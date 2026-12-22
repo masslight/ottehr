@@ -276,6 +276,16 @@
           "resource": [
             "RCM:Payer"
           ]
+        },
+        {
+          "action": [
+            "eRx:SearchMedication",
+            "eRx:GetMedication"
+          ],
+          "effect": "Allow",
+          "resource": [
+            "eRx:Medication"
+          ]
         }
       ]
     },

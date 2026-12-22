@@ -81,6 +81,8 @@ export const PATIENT_PHONE_NUMBER = '21' + EightDigitsString;
 export const PATIENT_EMAIL = IS_SMOKE_TEST
   ? `ykulik+${PATIENT_FIRST_NAME}${PATIENT_LAST_NAME}@masslight.com`
   : `john.doe.${EightDigitsString}3@example.com`;
+export const makeUniquePatientEmail = (): string =>
+  `john.doe.${Date.now()}.${Math.random().toString(36).slice(2, 8)}@example.com`;
 export const PATIENT_CITY = 'New York';
 export const PATIENT_LINE = `${EightDigitsString} Test Line`;
 export const PATIENT_LINE_2 = 'Apt 4B';

@@ -53,6 +53,7 @@ import { makeCPTCodeDTO } from '../../../shared/chart-data';
 import { createClinicalOystehrClient, fillMeta } from '../../../shared/helpers';
 import { wrapHandler } from '../../../shared/sentry';
 import { ZambdaInput } from '../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../easy-chart-shared/visit-lock';
 import { validateInput, validateSecrets } from './validation';
 
 // Types
@@ -101,6 +102,7 @@ export const index = wrapHandler(ZAMBDA_NAME, async (unsafeInput: ZambdaInput): 
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
 
   const validatedInput = await validateInput(unsafeInput, oystehr);
+  await assertVisitAllowsOrders(oystehr, validatedInput.body.encounter.id!, ZAMBDA_NAME);
 
   const callerUser = await userMe(validatedInput.callerAccessToken, secrets);
 

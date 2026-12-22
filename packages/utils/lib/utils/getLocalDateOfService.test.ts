@@ -24,7 +24,11 @@ describe('getLocalDateOfService', () => {
 });
 
 describe('mapEligibilityCheckResultToSimpleStatus', () => {
-  const base = { dateISO: '2026-01-01T00:00:00.000Z', servicedDate: '2025-03-04' };
+  const base = {
+    responseId: 'cer-1',
+    dateISO: '2026-01-01T00:00:00.000Z',
+    servicedDate: '2025-03-04',
+  };
 
   it.each([
     [InsuranceEligibilityCheckStatus.eligibilityConfirmed, 'ELIGIBLE'],

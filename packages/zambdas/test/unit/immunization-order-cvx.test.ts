@@ -33,6 +33,10 @@ import {
 import { mapMedicationAdministrationToImmunizationOrder } from '../../src/ehr/immunization/get-orders';
 import { createMockZambdaInput } from './validate-request-parameters/helpers';
 
+vi.mock('../../src/ehr/easy-chart-shared/visit-lock', () => ({
+  assertVisitAllowsOrders: vi.fn().mockResolvedValue(undefined),
+}));
+
 const TDAP_CVX = '115';
 const MMR_CVX = '03';
 const LEGACY_MEDICATION_ID = 'a3f1c2d4-0000-4000-8000-000000000001';
