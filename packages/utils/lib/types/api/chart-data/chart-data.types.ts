@@ -193,6 +193,7 @@ export interface AllergyDTO extends SaveableDTO {
   note?: string;
   current?: boolean;
   lastUpdated?: string;
+  reactions?: string[];
 }
 
 export const EXAM_OBSERVATION_META_SYSTEM = 'exam-observation-field';

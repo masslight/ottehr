@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { Coverage, CoverageEligibilityResponse } from 'fhir/r4b';
 import { DateTime } from 'luxon';
 import {
@@ -140,7 +140,12 @@ export async function indexEligibilityChecks(oystehr: Oystehr, patientRefs: stri
           chunk
         );
 
-        for (const cer of checks) if (cer.id) results.set(cer.id, parseCoverageEligibilityResponse(cer));
+        for (const cer of checks)
+          if (cer.id)
+            results.set(
+              cer.id,
+              parseCoverageEligibilityResponse(cer as FhirResourceReturnValue<CoverageEligibilityResponse>)
+            );
       }
 
       return results;

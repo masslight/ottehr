@@ -7,6 +7,7 @@ import {
   QuestionnaireResponseItem,
   Reference,
 } from 'fhir/r4b';
+import { CoverageCheckWithDetails } from '../../api/patient-account';
 import { InsuranceEligibilityCheckStatus } from '../paperwork/paperwork.types';
 
 export interface GetEligibilityInsuranceData {
@@ -294,6 +295,7 @@ export interface FinancialDetails {
 }
 
 export interface InsuranceCheckStatusWithDate {
+  responseId?: string;
   status: InsuranceEligibilityCheckStatus;
   dateISO: string;
   /** The date of service (yyyy-MM-dd) the check was run for; absent on checks made before it was recorded. */
@@ -336,3 +338,21 @@ export const mapEligibilityCheckResultToSimpleStatus = (
       return { status: 'UNKNOWN', dateISO: result.dateISO, servicedDate: result.servicedDate };
   }
 };
+
+export function getErrorDetailsFromCoverageResponse(
+  eligibilityCheck?: CoverageCheckWithDetails
+): Array<{ code: string; text: string }> | undefined {
+  if (!eligibilityCheck) return undefined;
+
+  // First, try to extract errors from the errors field if available
+  if (eligibilityCheck.errors && eligibilityCheck.errors.length > 0) {
+    return eligibilityCheck.errors.map((error) => {
+      // Extract code and text from FHIR CodeableConcept
+      const code = error.code?.coding?.[0]?.code || error.code?.text || 'UNKNOWN';
+      const text = error.code?.text || 'No error details available';
+      return { code, text };
+    });
+  }
+
+  return undefined;
+}

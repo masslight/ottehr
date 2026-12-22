@@ -50,6 +50,9 @@ vi.mock('../../src/features/visits/in-person/hooks/useMedicationHistory', () => 
 vi.mock('../../src/features/visits/shared/stores/appointment/appointment.store', () => ({
   useAppointmentData: () => ({ mappedData: {}, resources: { encounter: { id: 'enc-ndc-test' } } }),
 }));
+vi.mock('../../src/features/visits/shared/hooks/useAssignedProvider', () => ({
+  useAssignedProvider: () => ({ isAssignedProviderStale: false }),
+}));
 vi.mock('../../src/hooks/useAppClients', () => ({ useApiClients: () => ({ oystehr: {}, oystehrZambda: {} }) }));
 vi.mock('../../src/hooks/useEvolveUser', () => ({ default: () => ({ hasRole: () => false }) }));
 vi.mock('../../src/hooks/useMergedQuickPicks', () => ({

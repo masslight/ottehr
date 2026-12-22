@@ -2,7 +2,7 @@ import { BrowserContext, expect, Page, test } from '@playwright/test';
 import { DateTime } from 'luxon';
 import { InPersonHeader } from 'tests/e2e/page/InPersonHeader';
 import { SideMenu } from 'tests/e2e/page/SideMenu';
-import { ResourceHandler } from '../../../e2e-utils/resource-handler';
+import { makeUniquePatientEmail, ResourceHandler } from '../../../e2e-utils/resource-handler';
 import { expectInHouseMedicationsPage, InHouseMedicationsPage } from '../../page/in-person/InHouseMedicationsPage';
 import { expectAssessmentPage } from '../../page/in-person/InPersonAssessmentPage';
 import { expectOrderMedicationPage } from '../../page/OrderMedicationPage';
@@ -27,7 +27,7 @@ test.beforeAll(async ({ browser }) => {
   context = await browser.newContext();
   page = await context.newPage();
   // Medication creation and ordering only; no paperwork answer is read.
-  await resourceHandler.setResources({ skipPaperwork: true });
+  await resourceHandler.setResources({ skipPaperwork: true, email: makeUniquePatientEmail() });
   await resourceHandler.waitTillAppointmentPreprocessed(resourceHandler.appointment.id!);
   await prepareAppointment(page);
 });
