@@ -347,7 +347,9 @@ describe('location schedules', () => {
 describe('range helpers', () => {
   it('validates 10-minute steps, order and overlaps', () => {
     expect(validateScheduleRanges([{ start: '08:30', end: '12:00' }])).toBeUndefined();
-    expect(validateScheduleRanges([{ start: '08:35', end: '12:00' }])).toMatch(/10-minute/);
+    expect(validateScheduleRanges([{ start: '08:35', end: '12:00' }])).toBe(
+      'minutes must be 00, 10, 20, 30, 40 or 50.'
+    );
     expect(validateScheduleRanges([{ start: '12:00', end: '08:30' }])).toMatch(/end after/);
     expect(
       validateScheduleRanges([

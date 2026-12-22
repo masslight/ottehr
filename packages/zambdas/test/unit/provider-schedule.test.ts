@@ -276,14 +276,10 @@ describe('save-provider-hours: validation', () => {
     const week = await save(
       makeInput({ action: 'set-normal-week', scheduleId: IDS.sickSchedule, week: { monday: ranges } })
     );
-    expect(JSON.parse(week.body).message).toBe(
-      'Monday: start and end times must be on 10-minute steps (like 8:10 or 8:20).'
-    );
+    expect(JSON.parse(week.body).message).toBe('Monday: minutes must be 00, 10, 20, 30, 40 or 50.');
     const date = await save(makeInput({ action: 'set-date', scheduleId: IDS.sickSchedule, date: day(3), ranges }));
     expect(JSON.parse(date.body).message).toBe(
-      `${MONDAY.plus({ days: 3 }).toFormat(
-        'cccc, LLL d'
-      )}: start and end times must be on 10-minute steps (like 8:10 or 8:20).`
+      `${MONDAY.plus({ days: 3 }).toFormat('cccc, LLL d')}: minutes must be 00, 10, 20, 30, 40 or 50.`
     );
   });
 
