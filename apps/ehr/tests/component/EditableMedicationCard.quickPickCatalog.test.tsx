@@ -213,6 +213,17 @@ describe('EditableMedicationCard - quick picks wait for the medication catalog',
     expect(lotDetails()).toEqual(NO_LOT_DETAILS);
   });
 
+  it('shows the quick picks column left of the medications in the order menu', async () => {
+    catalogRequest().resolve(true);
+    const user = userEvent.setup();
+    renderCard(newQueryClient());
+    await user.click(screen.getByTestId('input-medicationId'));
+
+    const [left, right] = screen.getAllByRole('listbox');
+    expect(left).toHaveAccessibleName('Quick picks');
+    expect(right).toHaveAccessibleName('Medications');
+  });
+
   it('lists quick picks in the command palette only once the catalog has loaded', async () => {
     const request = catalogRequest();
     renderCard(newQueryClient());

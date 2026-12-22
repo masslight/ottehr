@@ -1,4 +1,4 @@
-import Oystehr from '@oystehr/sdk';
+import Oystehr, { FhirResourceReturnValue } from '@oystehr/sdk';
 import { CoverageEligibilityResponse } from 'fhir/r4b';
 import { parseCoverageEligibilityResponse } from 'utils/lib/fhir/billing';
 import { InsuranceEligibilityCheckStatus } from 'utils/lib/types/data/paperwork/paperwork.types';
@@ -38,7 +38,7 @@ describe('prevalidationHandler', () => {
     fhir: { batch },
   } as unknown as Oystehr;
 
-  const response: CoverageEligibilityResponse = {
+  const response: FhirResourceReturnValue<CoverageEligibilityResponse> = {
     resourceType: 'CoverageEligibilityResponse',
     id: 'cer-response-1',
     status: 'active',

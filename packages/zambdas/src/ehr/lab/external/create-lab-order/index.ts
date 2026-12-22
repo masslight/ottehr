@@ -9,12 +9,14 @@ import { createClinicalOystehrClient } from '../../../../shared/helpers';
 import { getMyPractitionerId } from '../../../../shared/practitioners';
 import { wrapHandler } from '../../../../shared/sentry';
 import { ZambdaInput } from '../../../../shared/types/common';
+import { assertVisitAllowsOrders } from '../../../easy-chart-shared/visit-lock';
 import { buildExternalLabOrderRequests } from './build-order';
 import { validateRequestParameters } from './validateRequestParameters';
 
 let m2mToken: string;
+const ZAMBDA_NAME = 'create-lab-order';
 
-export const index = wrapHandler('create-lab-order', async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
+export const index = wrapHandler(ZAMBDA_NAME, async (input: ZambdaInput): Promise<APIGatewayProxyResult> => {
   console.group('validateRequestParameters');
   const validatedParameters = validateRequestParameters(input);
   const {
@@ -33,6 +35,8 @@ export const index = wrapHandler('create-lab-order', async (input: ZambdaInput):
 
   m2mToken = await checkOrCreateM2MClientToken(m2mToken, secrets);
   const oystehr = createClinicalOystehrClient(m2mToken, secrets);
+
+  if (encounter.id) await assertVisitAllowsOrders(oystehr, encounter.id, ZAMBDA_NAME);
 
   const userToken = input.headers.Authorization.replace('Bearer ', '');
   let curUserPractitionerId: string | undefined;

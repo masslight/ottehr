@@ -1,49 +1,66 @@
 import { Appointment, Encounter } from 'fhir/r4b';
 import { describe, expect, it } from 'vitest';
-import { APPOINTMENT_LOCKED_META_TAG, ENCOUNTER_LOCKED_META_TAG } from './constants';
-import { buildFollowupEncounterType, FollowupSubtype } from './encounter';
-import { isVisitChartLocked } from './visit-lock';
+import { isCancelledOrNoShowVisit, isCancelledOrNoShowVisitWithoutAttending, isVisitReadOnly } from './visit-lock';
 
-const appointment = (locked: boolean): Appointment => ({
-  resourceType: 'Appointment',
-  id: 'appt-1',
-  status: 'fulfilled',
-  participant: [],
-  ...(locked ? { meta: { tag: [APPOINTMENT_LOCKED_META_TAG] } } : {}),
-});
+const attender = {
+  type: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType', code: 'ATND' }] }],
+  individual: { reference: 'Practitioner/p1' },
+};
 
-const encounter = (options: { subtype?: FollowupSubtype; locked?: boolean } = {}): Encounter => ({
+const encounter = (overrides: Partial<Encounter> = {}): Encounter => ({
   resourceType: 'Encounter',
-  id: 'enc-1',
-  status: 'finished',
+  status: 'planned',
   class: { code: 'AMB' },
-  ...(options.subtype ? { type: buildFollowupEncounterType(options.subtype) } : {}),
-  ...(options.locked ? { meta: { tag: [ENCOUNTER_LOCKED_META_TAG] } } : {}),
+  ...overrides,
+});
+const appointment = (status: Appointment['status']): Appointment => ({
+  resourceType: 'Appointment',
+  status,
+  participant: [],
 });
 
-describe('isVisitChartLocked', () => {
-  it('reads a main visit lock from its Appointment', () => {
-    expect(isVisitChartLocked(encounter(), appointment(true))).toBe(true);
-    expect(isVisitChartLocked(encounter({ locked: true }), appointment(false))).toBe(false);
+describe('isCancelledOrNoShowVisit', () => {
+  it('is true for a cancelled or no-show appointment', () => {
+    expect(isCancelledOrNoShowVisit(encounter(), appointment('cancelled'))).toBe(true);
+    expect(isCancelledOrNoShowVisit(encounter(), appointment('noshow'))).toBe(true);
   });
-
-  it.each<FollowupSubtype>(['annotation', 'free-form'])('reads a %s follow-up lock from its Encounter', (subtype) => {
-    expect(isVisitChartLocked(encounter({ subtype, locked: true }), appointment(false))).toBe(true);
-    expect(isVisitChartLocked(encounter({ subtype }), appointment(true))).toBe(false);
-    expect(isVisitChartLocked(encounter({ subtype, locked: true }), undefined)).toBe(true);
+  it('is true when only the encounter is cancelled', () => {
+    expect(isCancelledOrNoShowVisit(encounter({ status: 'cancelled' }), appointment('fulfilled'))).toBe(true);
   });
-
-  it('reads a scheduled follow-up lock from its Appointment', () => {
-    expect(isVisitChartLocked(encounter({ subtype: 'scheduled' }), appointment(true))).toBe(true);
-    expect(isVisitChartLocked(encounter({ subtype: 'scheduled', locked: true }), appointment(false))).toBe(false);
+  it('is false for an active visit, even with a cancelled appointment', () => {
+    expect(isCancelledOrNoShowVisit(encounter({ status: 'in-progress' }), appointment('cancelled'))).toBe(false);
+    expect(isCancelledOrNoShowVisit(encounter(), appointment('booked'))).toBe(false);
   });
-
-  it('falls back to the Appointment when the encounter is missing', () => {
-    expect(isVisitChartLocked(undefined, appointment(true))).toBe(true);
-    expect(isVisitChartLocked(undefined, undefined)).toBe(false);
+  it('is false without an encounter or appointment', () => {
+    expect(isCancelledOrNoShowVisit(undefined, appointment('cancelled'))).toBe(false);
+    expect(isCancelledOrNoShowVisit(encounter(), undefined)).toBe(false);
   });
+});
 
-  it('is unlocked when a main visit has no Appointment', () => {
-    expect(isVisitChartLocked(encounter(), undefined)).toBe(false);
+describe('isCancelledOrNoShowVisitWithoutAttending', () => {
+  it('is true without an attending provider', () => {
+    expect(isCancelledOrNoShowVisitWithoutAttending(encounter(), appointment('cancelled'))).toBe(true);
+  });
+  it('is false with an attending provider', () => {
+    const withAttender = encounter({ participant: [attender] });
+    expect(isCancelledOrNoShowVisitWithoutAttending(withAttender, appointment('cancelled'))).toBe(false);
+  });
+  it('is true with a stale attending provider', () => {
+    const withAttender = encounter({ participant: [attender] });
+    expect(isCancelledOrNoShowVisitWithoutAttending(withAttender, appointment('noshow'), true)).toBe(true);
+  });
+  it('ignores a stale provider on a visit that is not cancelled or no-show', () => {
+    const withAttender = encounter({ participant: [attender] });
+    expect(isCancelledOrNoShowVisitWithoutAttending(withAttender, appointment('booked'), true)).toBe(false);
+  });
+});
+
+describe('isVisitReadOnly', () => {
+  it('is read-only for a cancelled visit without a provider and editable with one', () => {
+    expect(isVisitReadOnly(encounter(), appointment('cancelled'))).toBe(true);
+    expect(isVisitReadOnly(encounter({ participant: [attender] }), appointment('cancelled'))).toBe(false);
+  });
+  it('is not read-only for an ordinary visit', () => {
+    expect(isVisitReadOnly(encounter(), appointment('booked'))).toBe(false);
   });
 });
