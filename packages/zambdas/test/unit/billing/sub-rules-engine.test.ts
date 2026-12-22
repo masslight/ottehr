@@ -1736,6 +1736,40 @@ describe('sub-rules-engine persistModel', () => {
     expect(requests.some((r: { url: string }) => r.url.includes('rendering-copy'))).toBe(false);
   });
 
+  it('writes nothing when a re-run takes a role from an unchanged rendering provider it already snapshots', async () => {
+    const { oystehr, transaction } = makeOystehrMock();
+    const model = makeModel();
+    model.renderingProvider = {
+      resourceType: 'Practitioner',
+      id: 'rendering-copy',
+      meta: { versionId: '1', tag: [workingCopyTag] },
+      name: [{ family: 'Smith' }],
+      extension: [{ url: SOURCE_IDENTIFIER_SYSTEM, valueReference: { reference: 'Practitioner/doc-src' } }],
+    };
+    model.claim.careTeam = [{ sequence: 1, provider: { reference: 'Practitioner/rendering-copy', display: 'Smith' } }];
+    // The first run: the role's snapshot is minted, then saved (the server assigns its id and meta).
+    expect(writeField(model, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+    const saved = model.careTeamRoleProviders!.referring!;
+    const savedId = 'referring-copy';
+    model.claim.careTeam = model.claim.careTeam!.map((member) =>
+      member.provider.reference === `urn:uuid:${saved.id}`
+        ? { ...member, provider: { ...member.provider, reference: `Practitioner/${savedId}` } }
+        : member
+    );
+    saved.id = savedId;
+    saved.meta = { ...saved.meta, versionId: '1', lastUpdated: '2026-12-01T00:00:00Z' };
+    model.createdCopyIds = undefined;
+
+    // The second run loads that state and applies the same action.
+    const snapshot = snapshotModel(model);
+    expect(writeField(model, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    const written = await persistModel(oystehr, model, snapshot, [AGENT]);
+
+    expect(written).toBe(0);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
   it('creates writer-minted working copies and updates the claim in a single transaction', async () => {
     const { oystehr, transaction } = makeOystehrMock();
     const model = makeModel();

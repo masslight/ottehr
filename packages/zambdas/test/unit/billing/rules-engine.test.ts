@@ -97,6 +97,7 @@ import {
   getClaimCareTeamRoleMember,
   getClaimRenderingCareTeamMember,
   LICENSE_TAG,
+  prepareWorkingCopy,
   PROVIDER_ROLE_TAG,
   setClaimItemOrderingProviders,
   SOURCE_IDENTIFIER_SYSTEM,
@@ -2433,8 +2434,16 @@ describe('referring / ordering / supervising providers', () => {
     expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
     const first = roleCopy(m, 'referring').id!;
 
+    // Taking the same rendering provider again keeps the pending snapshot.
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+    expect(roleCopy(m, 'referring').id).toBe(first);
+    expect(m.createdCopyIds?.size).toBe(1);
+
+    // After a rendering swap, the role's snapshot of the old provider is superseded by a new one.
+    expect(writeField(m, 'renderingProvider.ref', 'Practitioner/doc-ref')).toBe(true);
     expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
     const second = roleCopy(m, 'referring').id!;
+    expect(second).not.toBe(first);
     expect(m.createdCopyIds?.has(first)).toBe(false);
     expect(m.createdCopyIds?.has(second)).toBe(true);
 
@@ -2448,6 +2457,81 @@ describe('referring / ordering / supervising providers', () => {
     expect(writeField(m, 'referringProvider.ref', '')).toBe(true);
     expect(m.createdCopyIds?.has(third)).toBe(false);
     expect(m.careTeamRoleProviders?.referring).toBeUndefined();
+  });
+
+  // A claim saved by an earlier run: its referring member points at a persisted snapshot of the
+  // rendering provider, as loadCareTeamRoleProviders loads it (server meta, server key order).
+  const withSavedReferringSnapshot = (): RulesEngineClaimModel => {
+    const m = withRendering();
+    const { meta: _meta, ...content } = prepareWorkingCopy<Practitioner>(
+      m.renderingProvider as Practitioner,
+      'doc-src'
+    );
+    m.careTeamRoleProviders = {
+      referring: {
+        resourceType: 'Practitioner',
+        id: 'referring-copy',
+        meta: { versionId: '3', lastUpdated: '2026-12-01T00:00:00Z', tag: [BILLING_WORKING_COPY_TAG] },
+        ...Object.fromEntries(Object.entries(content).reverse()),
+      } as Practitioner,
+    };
+    m.claim.careTeam!.push({
+      sequence: 3,
+      provider: { reference: 'Practitioner/referring-copy', display: 'Smith' },
+      role: {
+        coding: [
+          { system: 'https://terminology.fhir.oystehr.com/CodeSystem/rcm-claim-referring-provider-type', code: DN },
+        ],
+      },
+    });
+    return m;
+  };
+
+  it("keeps a saved role's snapshot untouched when the rendering provider has not changed", () => {
+    const m = withSavedReferringSnapshot();
+    const before = structuredClone({ copy: roleCopy(m, 'referring'), careTeam: m.claim.careTeam });
+
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    expect(m.createdCopyIds).toBeUndefined(); // no new copy minted
+    expect(JSON.stringify(roleCopy(m, 'referring'))).toBe(JSON.stringify(before.copy));
+    expect(JSON.stringify(m.claim.careTeam)).toBe(JSON.stringify(before.careTeam));
+  });
+
+  it("refreshes a saved role's snapshot in place when the rendering provider changed", () => {
+    const m = withSavedReferringSnapshot();
+    expect(writeField(m, 'renderingProvider.lastName', 'Smyth')).toBe(true);
+    expect(writeField(m, 'renderingProvider.npi', '1234567893')).toBe(true);
+
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    const copy = roleCopy(m, 'referring');
+    expect(m.createdCopyIds).toBeUndefined();
+    expect(copy.id).toBe('referring-copy');
+    expect(copy.meta?.versionId).toBe('3');
+    expect(copy.meta?.tag).toContainEqual(BILLING_WORKING_COPY_TAG);
+    expect(copy.name?.[0]?.family).toBe('Smyth');
+    expect(npiOf(copy)).toBe('1234567893');
+    expect(copySourceRef(copy)).toBe('Practitioner/doc-src');
+    expect(getClaimCareTeamRoleMember(m.claim, 'referring')?.provider).toEqual({
+      reference: 'Practitioner/referring-copy',
+      display: 'Smyth',
+    });
+  });
+
+  it("mints a new snapshot when a saved role's snapshot is of a different practitioner", () => {
+    const m = withSavedReferringSnapshot();
+    m.careTeamRoleProviders!.referring!.extension = [
+      { url: SOURCE_IDENTIFIER_SYSTEM, valueReference: { reference: 'Practitioner/doc-old' } },
+    ];
+
+    expect(writeField(m, 'referringProvider.ref', { source: 'renderingProvider' })).toBe(true);
+
+    const copy = roleCopy(m, 'referring');
+    expect(copy.id).not.toBe('referring-copy');
+    expect(m.createdCopyIds?.has(copy.id!)).toBe(true);
+    expect(roleRef(m, 'referring')).toBe(`urn:uuid:${copy.id}`);
+    expect(readField(m, 'referringProvider.ref', 'claim')).toBe('Practitioner/doc-src');
   });
 
   it("reads a saved role pointing at its loaded snapshot as the snapshot's source", () => {

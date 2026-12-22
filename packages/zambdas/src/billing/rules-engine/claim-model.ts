@@ -15,6 +15,7 @@ import {
   Practitioner,
   RelatedPerson,
 } from 'fhir/r4b';
+import { isDeepStrictEqual } from 'util';
 import {
   applyClaimNonInsurancePayerTag,
   claimNonInsurancePayerExtension,
@@ -128,6 +129,7 @@ import {
   getPayerClaimControlNumber,
   getProviderLicense,
   getTaxonomy,
+  prepareCopy,
   prepareWorkingCopy,
   removeClaimSupportingInfo,
   resourceDisplayName,
@@ -1000,11 +1002,59 @@ const setCareTeamRoleRef = (model: RulesEngineClaimModel, role: ClaimCareTeamRol
   return true;
 };
 
+// The role's current working copy and the reference its member points at it by, when that copy
+// snapshots the practitioner with the given source id — the one a "claim's rendering provider"
+// action would copy again.
+const sameSourceRoleCopy = (
+  model: RulesEngineClaimModel,
+  role: ClaimCareTeamRole,
+  sourceId: string | undefined
+): { copy: Practitioner; reference: string } | undefined => {
+  const copy = model.careTeamRoleProviders?.[role];
+  if (!copy?.id || !sourceId || copySourceId(copy) !== sourceId) return undefined;
+  const reference = getClaimCareTeamRoleMember(model.claim, role)?.provider?.reference;
+  if (reference !== `urn:uuid:${copy.id}` && reference !== `Practitioner/${copy.id}`) return undefined;
+  return { copy, reference };
+};
+
+// Refresh a role's snapshot from the rendering provider in place, keeping its id (and server meta),
+// so persistModel PUTs it rather than POSTing a new copy. Untouched when the snapshot already matches,
+// so a run over an unchanged claim writes nothing. Compared by the copyable content alone, ignoring
+// key order and the meta the server stamps.
+const refreshRoleCopy = (copy: Practitioner, rendering: Practitioner, sourceId: string): boolean => {
+  if (isDeepStrictEqual(prepareCopy<Practitioner>(copy, sourceId), prepareCopy<Practitioner>(rendering, sourceId))) {
+    return false;
+  }
+  const fresh = prepareWorkingCopy<Practitioner>(rendering, sourceId);
+  const target = copy as unknown as Record<string, unknown>;
+  for (const key of Object.keys(target)) {
+    if (key !== 'id' && key !== 'meta' && key !== 'resourceType') delete target[key];
+  }
+  const { meta: freshMeta, ...content } = fresh;
+  Object.assign(copy, content);
+  copy.meta = { ...copy.meta, tag: freshMeta?.tag };
+  return true;
+};
+
+// Point a role at a snapshot of the claim's rendering provider. A role already pointing at a
+// snapshot of the same practitioner (loaded with the claim, or minted earlier in this run) keeps it,
+// refreshed in place, so re-running the engine does not mint a new copy and orphan the old one.
 const setCareTeamRoleFromRendering = (model: RulesEngineClaimModel, role: ClaimCareTeamRole): boolean => {
   const rendering = model.renderingProvider;
   if (!getClaimRenderingCareTeamMember(model.claim)?.provider?.reference) return false;
   if (rendering?.resourceType !== 'Practitioner') return false;
-  const copy = prepareWorkingCopy<Practitioner>(rendering, copySourceId(rendering) ?? rendering.id);
+  const sourceId = copySourceId(rendering) ?? rendering.id;
+  const existing = sameSourceRoleCopy(model, role, sourceId);
+  if (existing && sourceId) {
+    if (refreshRoleCopy(existing.copy, rendering, sourceId)) {
+      setClaimCareTeamRoleProvider(model.claim, role, {
+        reference: existing.reference,
+        display: resourceDisplayName(existing.copy),
+      });
+    }
+    return true;
+  }
+  const copy = prepareWorkingCopy<Practitioner>(rendering, sourceId);
   const reference = registerCreatedCopy(model, model.careTeamRoleProviders?.[role], copy);
   (model.careTeamRoleProviders ??= {})[role] = copy;
   setClaimCareTeamRoleProvider(model.claim, role, { reference, display: resourceDisplayName(copy) });
