@@ -11,7 +11,7 @@ import {
 } from '@mui/material';
 import { ErxSearchMedicationsResponse } from '@oystehr/sdk';
 import { enqueueSnackbar } from 'notistack';
-import { ReactElement, useCallback, useState } from 'react';
+import { ReactElement, useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { createInHouseMedication } from 'src/api/api';
 import CustomBreadcrumbs from 'src/components/CustomBreadcrumbs';
@@ -66,6 +66,14 @@ export default function AddMedicationPage(): ReactElement {
       }
     }, 800),
     []
+  );
+
+  useEffect(
+    () => () => {
+      debouncedHandleInputChange.clear();
+      debouncedHandleInputChangeForPrecheck.clear();
+    },
+    [debouncedHandleInputChange, debouncedHandleInputChangeForPrecheck]
   );
 
   async function createVaccines(): Promise<void> {
