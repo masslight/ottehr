@@ -49,6 +49,18 @@ export const totalMinutes = (ranges: MinuteRange[]): number => ranges.reduce((su
 export const sameMinuteRanges = (a: MinuteRange[], b: MinuteRange[]): boolean =>
   a.length === b.length && a.every((r, i) => r.start === b[i].start && r.end === b[i].end);
 
+/** The rest of the "Check the times." warning, after its bold first sentence. */
+export const BAD_TIMES_DETAIL =
+  "Minutes must be 00, 10, 20, 30, 40 or 50. Each end must be after its start, and hours can't overlap.";
+
+/** Which times are bad, for their red outline: one off the 10-minute steps on its own, and both times of a
+ * stretch that ends before it starts or overlaps another. */
+export const badTimes = (ranges: MinuteRange[]): { start: boolean; end: boolean }[] =>
+  ranges.map((r, i) => {
+    const wholeStretch = r.end <= r.start || ranges.some((o, j) => j !== i && r.start < o.end && o.start < r.end);
+    return { start: wholeStretch || r.start % STEP !== 0, end: wholeStretch || r.end % STEP !== 0 };
+  });
+
 /** A time off the 10-minute steps, end before start, or two stretches overlapping (req 30). */
 export const hasBadRanges = (ranges: MinuteRange[]): boolean => {
   if (ranges.some((r) => r.start % STEP !== 0 || r.end % STEP !== 0 || r.end <= r.start)) return true;

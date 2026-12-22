@@ -1191,6 +1191,18 @@ describe('Hours editor', () => {
     expect(api.saveProviderHours).not.toHaveBeenCalled();
   });
 
+  it('outlines bad times in red in Edit hours too, with the "Minutes must be 00, 10, …" message', async () => {
+    const provider = fixtureResponse().providers[0];
+    wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
+    const start = screen.getAllByLabelText('Start')[0];
+    await typeTime(start, '08:15 AM');
+    expect(start.getAttribute('data-invalid')).toBe('true');
+    expect(start.getAttribute('data-needed')).toBeNull();
+    expect((await screen.findByText(/Check the times/)).closest('[role="alert"]')!.textContent).toBe(
+      "Check the times. Minutes must be 00, 10, 20, 30, 40 or 50. Each end must be after its start, and hours can't overlap."
+    );
+  });
+
   it('Not working saves the date as a change with no hours (an override, not a closure), like any other hours', async () => {
     const provider = fixtureResponse().providers[0];
     wrap(<DayHoursPanel provider={provider} date={FIXTURE_DATE} onClose={vi.fn()} />);
@@ -1268,6 +1280,57 @@ describe('Hours sentences', () => {
     await typeTime(start, '8:15 AM');
     expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ start: 8 * 60 + 15 })]);
     expect(start.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  const invalid = (el: HTMLElement): boolean => el.getAttribute('data-invalid') === 'true';
+
+  it('outlines a time off the 10-minute mark on its own, and clears it once fixed', async () => {
+    renderEditor();
+    const start = screen.getByLabelText('Start');
+    await typeTime(start, '8:15 AM');
+    expect(invalid(start)).toBe(true);
+    expect(invalid(screen.getByLabelText('End'))).toBe(false);
+    await typeTime(start, '8:20 AM');
+    expect(invalid(start)).toBe(false);
+  });
+
+  it('outlines an old time off the 10-minute mark (8:15) until it is fixed', async () => {
+    renderEditor({ ranges: [{ start: H(8, 15), end: H(12) }] });
+    expect(invalid(screen.getByLabelText('Start'))).toBe(true);
+    expect(invalid(screen.getByLabelText('End'))).toBe(false);
+  });
+
+  it('outlines both times of a set that ends before it starts, and both sets that overlap', async () => {
+    renderEditor({
+      ranges: [
+        { start: H(8, 30), end: H(12) },
+        { start: H(13), end: H(15) },
+        { start: H(16), end: H(18) },
+      ],
+    });
+    const starts = (): HTMLElement[] => screen.getAllByLabelText('Start');
+    const ends = (): HTMLElement[] => screen.getAllByLabelText('End');
+    expect([...starts(), ...ends()].some(invalid)).toBe(false);
+    // The first set now ends before it starts.
+    await typeTime(ends()[0], '08:00 AM');
+    expect(starts().map(invalid)).toEqual([true, false, false]);
+    expect(ends().map(invalid)).toEqual([true, false, false]);
+    await typeTime(ends()[0], '12:00 PM');
+    expect([...starts(), ...ends()].some(invalid)).toBe(false);
+    // The third set now starts inside the second.
+    await typeTime(starts()[2], '02:00 PM');
+    expect(starts().map(invalid)).toEqual([false, true, true]);
+    expect(ends().map(invalid)).toEqual([false, true, true]);
+  });
+
+  it('outlines "midnight" when its set overlaps another', () => {
+    renderEditor({
+      ranges: [
+        { start: H(18), end: H(24) },
+        { start: H(20), end: H(22) },
+      ],
+    });
+    expect(screen.getByRole('button', { name: 'End: midnight' }).closest('[data-invalid]')).toBeTruthy();
   });
 
   it('saves Until midnight as 1440 and reads "to midnight"; a typed 12:00 PM is noon', async () => {

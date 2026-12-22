@@ -9,7 +9,7 @@ import {
   TimeBlankPickerProps,
 } from 'src/features/visits/in-person/components/procedures/narrative/InlineBlanks';
 import { MinuteRange } from 'utils/lib/utils/scheduleRanges';
-import { STEP } from '../scheduleModel';
+import { badTimes, STEP } from '../scheduleModel';
 
 const DAY = 24 * 60;
 
@@ -72,6 +72,8 @@ export function HoursRangesEditor({
   };
 
   const readOnly = Boolean(disabled);
+  // Bad times are outlined in red as soon as they're entered, and clear once fixed.
+  const bad = badTimes(ranges);
   const remove = (index: number): void => onChange(ranges.filter((__, j) => j !== index));
   const times = (range: MinuteRange, i: number): ReactElement => (
     <>
@@ -81,16 +83,24 @@ export function HoursRangesEditor({
         onChange={(clock) => update(i, 'start', clock)}
         readOnly={readOnly}
         need
+        invalid={bad[i].start}
         pickerProps={STEP_PROPS}
       />{' '}
       to{' '}
       {range.end === DAY && endPicker?.index !== i ? (
-        <BlankButton
-          label="End"
-          value="midnight"
-          readOnly={readOnly}
-          onClick={() => setEndPicker({ index: i, open: false })}
-        />
+        <Box
+          component="span"
+          data-invalid={bad[i].end || undefined}
+          sx={bad[i].end ? { outline: (theme) => `1px solid ${theme.palette.error.main}`, borderRadius: '3px' } : {}}
+        >
+          <BlankButton
+            label="End"
+            value="midnight"
+            readOnly={readOnly}
+            invalid={bad[i].end}
+            onClick={() => setEndPicker({ index: i, open: false })}
+          />
+        </Box>
       ) : (
         <ClockTimeBlank
           label="End"
@@ -98,6 +108,7 @@ export function HoursRangesEditor({
           onChange={(clock) => update(i, 'end', clock)}
           readOnly={readOnly}
           need
+          invalid={bad[i].end}
           pickerProps={{
             ...STEP_PROPS,
             shortcuts: UNTIL_MIDNIGHT,

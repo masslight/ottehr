@@ -23,6 +23,7 @@ import { MinuteRange, rangesToMinutes, toScheduleTimeRanges } from 'utils/lib/ut
 import { DOW, ScheduleTimeRange } from 'utils/lib/utils/scheduleUtils';
 import { useProviderScheduleViewQuery, useSaveProviderHoursMutation } from '../providerSchedule.queries';
 import {
+  BAD_TIMES_DETAIL,
   browserShift,
   buildProviderDay,
   datesFrom,
@@ -46,7 +47,7 @@ import { HoursRangesEditor } from './HoursRangesEditor';
 // Save stays enabled: clicking it with bad times saves nothing and turns this message red.
 const badTimes = (tried: boolean): ReactElement => (
   <Alert severity={tried ? 'error' : 'warning'}>
-    <b>Check the times.</b> Times go in 10-minute steps, each end must be after its start, and hours can't overlap.
+    <b>Check the times.</b> {BAD_TIMES_DETAIL}
   </Alert>
 );
 

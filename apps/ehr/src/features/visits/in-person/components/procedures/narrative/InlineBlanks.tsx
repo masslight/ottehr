@@ -713,6 +713,8 @@ interface DateTimeBlankProps {
   onChange: (value: DateTime | null) => void;
   readOnly: boolean;
   need?: boolean;
+  /** Outlined in red: the value has a problem. A time off the picker's minute step is always outlined. */
+  invalid?: boolean;
   dataTestId?: string;
   /** Time only. */
   pickerProps?: TimeBlankPickerProps;
@@ -726,11 +728,13 @@ export const DateTimeBlank: FC<DateTimeBlankProps> = ({
   onChange,
   readOnly,
   need,
+  invalid,
   dataTestId,
   pickerProps,
 }) => {
   const { shortcuts, ...timeProps } = (kind === 'time' && pickerProps) || {};
   const offStep = Boolean(value?.isValid && timeProps.minutesStep && value.minute % timeProps.minutesStep);
+  const bad = Boolean(invalid) || offStep;
   const display =
     value?.isValid && !offStep
       ? kind === 'date'
@@ -753,7 +757,10 @@ export const DateTimeBlank: FC<DateTimeBlankProps> = ({
             inputProps: {
               'aria-label': label,
               'data-testid': dataTestId,
-              'data-needed': !display && need ? true : undefined,
+              'data-needed': !display && need && !bad ? true : undefined,
+              'data-invalid': bad ? true : undefined,
+              // Only when bad: an explicit undefined would hide the picker's own invalid flag.
+              ...(bad && { 'aria-invalid': true }),
               placeholder: label,
             },
             sx: (theme) => {
@@ -772,6 +779,15 @@ export const DateTimeBlank: FC<DateTimeBlankProps> = ({
                   flex: 'none',
                   minWidth: 0,
                   width: `${Math.max(display ? 0 : label.length, kind === 'date' ? 11 : 8)}ch`,
+                  // A bad value is outlined in red, solid, in place of the dashed "needed" outline.
+                  ...(bad && {
+                    border: `1px solid ${theme.palette.error.main}`,
+                    padding: '0 4px',
+                    ...(!display && {
+                      color: theme.palette.error.main,
+                      '&::placeholder': { color: theme.palette.error.main, opacity: 1, fontWeight: 400 },
+                    }),
+                  }),
                 },
                 '& .MuiInputAdornment-root': { ml: 0, flex: 'none', height: 'auto' },
                 // MuiIconButton-edgeEnd sets margin-right: -12px, which pushed the icon over the next word.
@@ -799,10 +815,19 @@ interface ClockTimeBlankProps {
   onChange: (value: string | undefined) => void;
   readOnly: boolean;
   need?: boolean;
+  invalid?: boolean;
   pickerProps?: TimeBlankPickerProps;
 }
 
-export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({ label, value, onChange, readOnly, need, pickerProps }) => {
+export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({
+  label,
+  value,
+  onChange,
+  readOnly,
+  need,
+  invalid,
+  pickerProps,
+}) => {
   const [draft, setDraft] = useState<DateTime | null>(() => parseClockTime(value));
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
@@ -821,6 +846,7 @@ export const ClockTimeBlank: FC<ClockTimeBlankProps> = ({ label, value, onChange
       }}
       readOnly={readOnly}
       need={need}
+      invalid={invalid}
       pickerProps={pickerProps}
     />
   );
